@@ -38,7 +38,6 @@ jobs:
 
           ISO built by Actions run 47336810959 from commit a563e2d0bccd1780e62b0477819e5068a171f4b3; screenshots are from the same image.
           NOTES
-          gh release create v0.1.0-dev.1 --target a563e2d0bccd1780e62b0477819e5068a171f4b3 --title 'Korsi Linux 0.1 development preview' --notes-file /tmp/notes.md --draft --prerelease
           gh release upload v0.1.0-dev.1 image/*.iso image/SHA256SUMS docs/screenshots/desktop.png docs/screenshots/launcher.png
           gh release edit v0.1.0-dev.1 --draft=false
       - name: Record release failure for diagnosis
