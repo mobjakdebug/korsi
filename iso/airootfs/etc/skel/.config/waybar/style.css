@@ -1,0 +1,7 @@
+* { font-family: "DejaVu Sans", sans-serif; font-size: 12px; }
+window#waybar { background: rgba(31, 29, 39, 0.94); color: #f6e8dd; border: 1px solid rgba(230, 167, 106, 0.25); border-radius: 14px; }
+#custom-korsi { color: #f1b780; font-weight: bold; letter-spacing: 2px; }
+#workspaces button { color: #b6a9aa; padding: 0 9px; }
+#workspaces button.active { color: #ffd6ac; background: #514048; border-radius: 9px; }
+#clock { font-weight: bold; }
+#pulseaudio, #network, #battery, #tray { padding: 0 10px; }

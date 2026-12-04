@@ -1,0 +1,27 @@
+# Extra packages layered onto the upstream releng live profile.
+hyprland
+waybar
+wofi
+foot
+mako
+swaybg
+polkit-gnome
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+networkmanager
+network-manager-applet
+blueman
+brightnessctl
+pavucontrol
+thunar
+firefox
+noto-fonts
+ttf-dejavu
+btrfs-progs
+flatpak
+distrobox
+podman

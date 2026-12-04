@@ -1,0 +1,9 @@
+# Research notes
+
+Reviewed 2026-12-04; upstream projects change. These are inspiration, not claims that their code is present in Korsi.
+
+- [Parch Linux](https://github.com/parchlinux) is an Iranian Arch-based project with practical tools. Its [project retrospective](https://parchlinux.com/en/blog/parch-fifth-anniversary) describes MirrorMan, Shelly, ParchDroid and infrastructure work during network restrictions. Its [repository documentation](https://parchlinux.com/en/repo) describes a Flathub proxy. Korsi should investigate accessible mirrors, Persian support, transparent DNS/proxy configuration and offline failure modes, but never silently change DNS or assume a service bypasses every restriction. Parch's documentation gives a permissive third-party repository signature example: **do not copy that trust configuration**. Verify keys and licenses before adopting any code or packages.
+- [Ryoku](https://github.com/Ryoku-dev/ryoku) describes a source-defined system, installer, Hyprland/niri sessions and a Quickshell desktop. Its [desktop documentation](https://github.com/Ryoku-dev/ryoku/tree/main/ryoku) separates shell UI, backend, theming and compositor-specific configuration. Korsi should learn from the clear boundaries and coherent design, not claim its own shell is already equivalent. Inspect exact versions and licenses before reuse.
+- [ArchWiki: archiso](https://wiki.archlinux.org/title/Archiso) documents building from the releng profile, and warns about interrupted builds and bind mounts. Korsi layers its own files onto the archiso profile provided by the build environment rather than vendoring another distro.
+
+Earlier conversation contained unverified claims about package sizes, exact RAM, automatic compatibility, licensing, distro capabilities and update safety. These are hypotheses, not specifications or measured results. Reddit/XDA user research is still needed; we have not surveyed those communities in this initial pass.
