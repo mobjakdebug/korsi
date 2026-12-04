@@ -5,7 +5,7 @@ on:
     branches: ['arena/c1554f9a-korsi']
     paths: ['.github/workflows/boot-test.yml', 'scripts/boot-test.py']
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   boot:
@@ -34,3 +34,15 @@ jobs:
           path: boot-test-output/
           if-no-files-found: warn
           retention-days: 7
+      - name: Commit screenshots to this branch
+        if: success() && github.event_name == 'push'
+        run: |
+          mkdir -p docs/screenshots
+          cp boot-test-output/*.png docs/screenshots/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/screenshots
+          if ! git diff --cached --quiet; then
+            git commit -m 'Capture experimental ISO boot screenshots'
+            git push origin HEAD:${{ github.ref_name }}
+          fi
