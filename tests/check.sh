@@ -17,6 +17,6 @@ printf 'file_permissions=()\n' > "$tmp/releng/profiledef.sh"
 printf 'hyprland\nbase\n' > "$tmp/releng/packages.x86_64"
 ARCHISO_RELENG="$tmp/releng" scripts/prepare-profile.sh "$tmp/profile"
 [[ $(grep -c '^hyprland$' "$tmp/profile/packages.x86_64") == 1 ]]
-[[ -f "$tmp/profile/airootfs/etc/skel/.config/hypr/hyprland.conf" ]]
+[[ -f "$tmp/profile/airootfs/etc/skel/.config/hypr/hyprland.lua" ]]
 bash -n "$tmp/profile/profiledef.sh"
 echo 'Checks passed.'
