@@ -23,6 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          exec > >(tee /tmp/korsi-release.log) 2>&1
           (cd image && sha256sum -c SHA256SUMS)
           cat > /tmp/notes.md <<'NOTES'
           # Korsi Linux development preview
@@ -40,3 +41,13 @@ jobs:
           gh release create v0.1.0-dev.1 --target a563e2d0bccd1780e62b0477819e5068a171f4b3 --title 'Korsi Linux 0.1 development preview' --notes-file /tmp/notes.md --draft --prerelease
           gh release upload v0.1.0-dev.1 image/*.iso image/SHA256SUMS docs/screenshots/desktop.png docs/screenshots/launcher.png
           gh release edit v0.1.0-dev.1 --draft=false
+      - name: Record release failure for diagnosis
+        if: failure()
+        run: |
+          mkdir -p docs/diagnostics
+          tail -n 30 /tmp/korsi-release.log > docs/diagnostics/release-error.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/diagnostics/release-error.txt
+          git commit -m 'Record preview release error' || exit 0
+          git push origin HEAD:${{ github.ref_name }}
