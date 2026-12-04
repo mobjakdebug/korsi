@@ -1,0 +1,36 @@
+name: Boot-test experimental ISO
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/c1554f9a-korsi']
+    paths: ['.github/workflows/boot-test.yml', 'scripts/boot-test.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the successful experimental ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: korsi-linux-experimental-1
+          run-id: 47326789311
+          github-token: ${{ github.token }}
+          path: image
+      - name: Verify checksum
+        run: cd image && sha256sum -c SHA256SUMS
+      - name: Install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 python3-pil
+      - name: Boot and capture screenshots
+        run: python3 scripts/boot-test.py image
+      - name: Upload screenshots and boot logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: korsi-boot-test
+          path: boot-test-output/
+          if-no-files-found: warn
+          retention-days: 7
