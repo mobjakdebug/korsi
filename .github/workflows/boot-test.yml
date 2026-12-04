@@ -1,11 +1,15 @@
 name: Boot-test experimental ISO
 on:
   workflow_dispatch:
-  push:
-    branches: ['arena/c1554f9a-korsi']
-    paths: ['.github/workflows/boot-test.yml', 'scripts/boot-test.py']
+    inputs:
+      run_id:
+        description: 'Successful Build experimental ISO run ID'
+        required: true
+      artifact_name:
+        description: 'Name of the ISO artifact from that run'
+        required: true
 permissions:
-  contents: write
+  contents: read
   actions: read
 jobs:
   boot:
@@ -13,11 +17,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Download the successful experimental ISO
+      - name: Download ISO artifact
         uses: actions/download-artifact@v4
         with:
-          name: korsi-linux-experimental-3
-          run-id: 47336810959
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: image
       - name: Verify checksum
@@ -34,15 +38,3 @@ jobs:
           path: boot-test-output/
           if-no-files-found: warn
           retention-days: 7
-      - name: Commit screenshots to this branch
-        if: success() && github.event_name == 'push'
-        run: |
-          mkdir -p docs/screenshots
-          cp boot-test-output/*.png docs/screenshots/
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add docs/screenshots
-          if ! git diff --cached --quiet; then
-            git commit -m 'Capture experimental ISO boot screenshots'
-            git push origin HEAD:${{ github.ref_name }}
-          fi

@@ -6,7 +6,7 @@ Korsi (کُرسی) is an in-development Arch-based desktop: warm, visually coher
 
 This repository starts with an **experimental x86_64 live ISO**, assembled from the installed Arch `releng` archiso profile. It includes a Hyprland desktop, Waybar, Wofi, Foot, Firefox, NetworkManager, PipeWire, Persian-capable fonts, Flatpak, Podman and Distrobox. The warm visual theme is an initial direction, not the final Korsi Shell. The live user is `korsi`, automatically logged in with passwordless sudo; the session is disposable and **not secure for untrusted networks**.
 
-**This is not yet an installable distro.** There is no installer, Lahaf, Sini, Gozar, snapshot integration, application containers, preconfigured Flatpak remote or Korsi-specific update system yet. Do not install the live environment to disk by copying it. The image and desktop have not yet been boot-tested; use a VM, not your main machine. Read [the roadmap](docs/vision.md) before treating this as a release.
+**This is not yet an installable distro.** There is no installer, Lahaf, Sini, Gozar, snapshot integration, application containers, preconfigured Flatpak remote or Korsi-specific update system yet. Do not install the live environment to disk by copying it. The development preview booted to the desktop and opened its launcher in a QEMU VM; other hardware and functionality are untested. Use a VM, not your main machine. Read [the roadmap](docs/vision.md) before treating this as a release.
 
 ### Live controls
 
@@ -14,6 +14,10 @@ This repository starts with an **experimental x86_64 live ISO**, assembled from 
 - `Super + Q`: close window; `Super + Space`: toggle floating; `Super + F`: fullscreen.
 - `Super + 1–4`: switch workspace; add Shift to move a window. `Super + Shift + E`: exit.
 - Network and audio are available from the top bar. Changes to the live system are lost on reboot.
+
+## Development preview
+
+[Download the experimental pre-release](https://github.com/mobjakdebug/korsi/releases/tag/v0.1.0-dev.1) or view its real VM screenshots: [desktop](docs/screenshots/desktop.png) and [launcher](docs/screenshots/launcher.png). The ISO is unsigned and is not an installer.
 
 ## Build with GitHub Actions
 
