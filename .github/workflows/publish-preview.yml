@@ -1,0 +1,42 @@
+name: Publish first development preview
+on:
+  push:
+    branches: ['arena/c1554f9a-korsi']
+    paths: ['.github/workflows/publish-preview.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: korsi-linux-experimental-3
+          run-id: 47336810959
+          github-token: ${{ github.token }}
+          path: image
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd image && sha256sum -c SHA256SUMS)
+          cat > /tmp/notes.md <<'NOTES'
+          # Korsi Linux development preview
+
+          An early x86_64 Arch-based live environment, tested in a QEMU VM. This is **not an installer or a finished operating system**. Do not use it on your primary machine or assume persistence. Secure Boot is not supported.
+
+          The live `korsi` account logs in automatically and has passwordless sudo. Use only on a trusted network. The image is unsigned; SHA256SUMS detects accidental corruption but is not an authenticity guarantee.
+
+          The Hyprland desktop, top bar, and app launcher appeared in a VM; hardware compatibility, sound, Wi-Fi, screen sharing, installation and recovery have not been validated. Lahaf Studio, Sini, Gozar and snapshots are not implemented.
+
+          Keys: Super+Return opens a terminal, Super+D opens the launcher, Super+E opens files. See the repository README for details.
+
+          ISO built by Actions run 47336810959 from commit a563e2d0bccd1780e62b0477819e5068a171f4b3; screenshots are from the same image.
+          NOTES
+          gh release create v0.1.0-dev.1 --target a563e2d0bccd1780e62b0477819e5068a171f4b3 --title 'Korsi Linux 0.1 development preview' --notes-file /tmp/notes.md --draft --prerelease
+          gh release upload v0.1.0-dev.1 image/*.iso image/SHA256SUMS docs/screenshots/desktop.png docs/screenshots/launcher.png
+          gh release edit v0.1.0-dev.1 --draft=false
