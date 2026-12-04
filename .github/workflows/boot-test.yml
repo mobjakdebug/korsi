@@ -16,8 +16,8 @@ jobs:
       - name: Download the successful experimental ISO
         uses: actions/download-artifact@v4
         with:
-          name: korsi-linux-experimental-1
-          run-id: 47326789311
+          name: korsi-linux-experimental-3
+          run-id: 47336810959
           github-token: ${{ github.token }}
           path: image
       - name: Verify checksum
