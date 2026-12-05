@@ -1,0 +1,12 @@
+{
+  "layer": "top", "position": "top", "height": 38, "margin-top": 10, "margin-left": 14, "margin-right": 14,
+  "modules-left": ["custom/korsi", "hyprland/workspaces"],
+  "modules-center": ["clock"],
+  "modules-right": ["pulseaudio", "network", "battery", "tray"],
+  "custom/korsi": {"format": "  KORSI  ", "on-click": "wofi --show drun"},
+  "clock": {"format": "{:%a  %d %b   ·   %H:%M}"},
+  "network": {"format-wifi": "Wi-Fi  {signalStrength}%", "format-ethernet": "Ethernet", "format-disconnected": "Offline", "on-click": "nm-connection-editor"},
+  "pulseaudio": {"format": "Sound  {volume}%", "format-muted": "Muted", "on-click": "pavucontrol"},
+  "battery": {"format": "Battery  {capacity}%", "format-charging": "Charging  {capacity}%"},
+  "tray": {"spacing": 10}
+}

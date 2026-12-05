@@ -1,0 +1,4 @@
+window { background-color: #201d27; color: #f4e7df; border: 1px solid #b77b69; border-radius: 16px; }
+#input { margin: 12px; padding: 10px; background-color: #302b36; color: #f4e7df; border: 0; border-radius: 9px; }
+#entry { padding: 8px; border-radius: 8px; }
+#entry:selected { background-color: #604953; }

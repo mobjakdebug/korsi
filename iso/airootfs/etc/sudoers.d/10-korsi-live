@@ -1,0 +1,2 @@
+# Live environment only. Never copy this policy to an installed system.
+korsi ALL=(ALL:ALL) NOPASSWD: ALL

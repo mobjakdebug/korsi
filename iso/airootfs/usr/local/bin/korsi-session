@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Return to a usable TTY if the graphical session fails.
+Hyprland || echo 'Korsi desktop could not start. Switch to another TTY for troubleshooting.' >&2
+export KORSI_SESSION_ENDED=1
+exec bash -l

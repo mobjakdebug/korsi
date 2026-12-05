@@ -1,0 +1,40 @@
+name: Boot-test experimental ISO
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Successful Build experimental ISO run ID'
+        required: true
+      artifact_name:
+        description: 'Name of the ISO artifact from that run'
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download ISO artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: image
+      - name: Verify checksum
+        run: cd image && sha256sum -c SHA256SUMS
+      - name: Install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 python3-pil
+      - name: Boot and capture screenshots
+        run: python3 scripts/boot-test.py image
+      - name: Upload screenshots and boot logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: korsi-boot-test
+          path: boot-test-output/
+          if-no-files-found: warn
+          retention-days: 7
