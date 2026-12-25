@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Capture the docs from the in-memory Qt host. No host screenshots or profile access."""
+import os
+from pathlib import Path
+
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+os.environ['QT_QUICK_BACKEND'] = 'software'
+os.environ['QT_SCALE_FACTOR'] = '1'
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtTest import QTest
+
+ROOT = Path(__file__).resolve().parents[1]
+IMAGES = ROOT / 'docs/images'
+
+
+def items(item: QQuickItem):
+    if item.isVisible():
+        yield item
+        for child in item.childItems():
+            yield from items(child)
+
+
+class Preview:
+    def __init__(self):
+        self.engine = QQmlApplicationEngine()
+        self.errors = []
+        self.engine.warnings.connect(self.errors.extend)
+        self.engine.load(str(ROOT / 'Preview.qml'))
+        self.window: QQuickWindow = self.engine.rootObjects()[0]
+        self.window.resize(1440, 900)
+        self.window.requestActivate()
+        QTest.qWait(800)
+
+    def find(self, name):
+        for item in items(self.window.contentItem()):
+            if item.objectName() == name:
+                return item
+        raise RuntimeError(f'No visible {name}')
+
+    def center(self, name):
+        item = self.find(name)
+        return item.mapToScene(item.boundingRect().center()).toPoint()
+
+    def click(self, *names):
+        for name in names:
+            QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, self.center(name))
+            QTest.qWait(280)
+
+    def drag(self, name, delta):
+        start = self.center(name)
+        QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, start)
+        QTest.mouseMove(self.window, start + delta)
+        QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, start + delta)
+
+    def save(self, name):
+        QTest.mouseMove(self.window, QPoint(2, 2))
+        QTest.qWait(650)
+        if self.errors:
+            raise RuntimeError('\n'.join(error.toString() for error in self.errors))
+        path = IMAGES / (name + '.webp')
+        if not self.window.grabWindow().save(str(path), 'WEBP', 96):
+            raise RuntimeError(f'Could not save {path}')
+        print(path.relative_to(ROOT))
+
+
+def main():
+    app = QGuiApplication(['korsi', 'customize'])
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    view = Preview()
+    view.save('lahaf')
+    view.click('apply')  # Done closes an unchanged design.
+    view.save('flow')
+    view.click('dock-terminal')
+    view.drag('title-terminal', QPoint(-180, 16))
+    view.click('bar-quick')
+    view.save('quick')
+    view.click('bar-quick', 'close-terminal', 'dock-studio')
+    view.click('theme-porcelain', 'wall-mist', 'page-layout', 'layout-edge')
+    view.save('edge')
+    view.click('page-appearance', 'theme-contrast', 'wall-prism', 'page-layout', 'layout-focus')
+    view.click('apply', 'apply', 'bar-launcher')
+    view.save('focus')
+    view.click('launch-studio', 'page-appearance', 'theme-tide', 'wall-depth', 'page-layout', 'layout-canvas')
+    view.click('apply', 'apply', 'widget-note-input-edit')
+    view.find('widget-note-input-edit').setProperty('text', 'Studio notes\n\nTry Mist with Porcelain.\nKeep the clock on the left.')
+    view.click('background')
+    QTest.qWait(2100)  # Let the apply notification disappear.
+    view.save('canvas')
+    view.window.close()
+    app.processEvents()
+
+
+if __name__ == '__main__':
+    main()

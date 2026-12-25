@@ -1,0 +1,46 @@
+{
+  "themes": [
+    {
+      "id": "eclipse", "name": "Eclipse", "background": "#14161B", "text": "#F3F5FA", "accent": "#B4ACFF",
+      "panel": "#1C1E25", "surface": "#24262E", "raised": "#30323D", "muted": "#ABB0C0", "border": "#3C3F4B",
+      "onAccent": "#211955", "secondary": "#87CFEE", "danger": "#FFA5AE"
+    },
+    {
+      "id": "porcelain", "name": "Porcelain", "background": "#F7F8FB", "text": "#1B2030", "accent": "#5540BB",
+      "panel": "#FFFFFF", "surface": "#EBECF3", "raised": "#E0E2EF", "muted": "#5A6073", "border": "#CFD1DE",
+      "onAccent": "#FFFFFF", "secondary": "#397EB8", "danger": "#A22D44"
+    },
+    {
+      "id": "tide", "name": "Tide", "background": "#111F23", "text": "#EAF8FA", "accent": "#71DFCE",
+      "panel": "#192B30", "surface": "#22373C", "raised": "#2A4348", "muted": "#ABC5CA", "border": "#375157",
+      "onAccent": "#10322F", "secondary": "#81BFF2", "danger": "#FFA5AE"
+    },
+    {
+      "id": "contrast", "name": "Contrast", "background": "#000000", "text": "#FFFFFF", "accent": "#FFE453",
+      "panel": "#000000", "surface": "#111111", "raised": "#333333", "muted": "#FFFFFF", "border": "#FFFFFF",
+      "onAccent": "#000000", "secondary": "#FFFFFF", "danger": "#FFB8BC"
+    }
+  ],
+  "wallpapers": ["Fold", "Orbit", "Mist", "Dune", "Depth", "Prism"],
+  "layouts": [
+    {"id": "flow", "name": "Flow", "description": "Floating bar and a smart dock", "bar": "top", "dock": "bottom", "clock": false, "notes": false},
+    {"id": "edge", "name": "Edge", "description": "A single taskbar with pinned apps", "bar": "bottom", "dock": "off", "clock": false, "notes": false},
+    {"id": "focus", "name": "Focus", "description": "Compact bar and keyboard launcher", "bar": "top", "dock": "off", "clock": false, "notes": false},
+    {"id": "canvas", "name": "Canvas", "description": "Floating controls and desktop widgets", "bar": "top", "dock": "off", "clock": true, "notes": true}
+  ],
+  "defaults": {
+    "version": 1, "theme": "eclipse", "wallpaper": "fold", "variant": "auto", "layout": "flow",
+    "bar": "top", "barHeight": 40, "dock": "bottom", "dockSize": 44, "autoHide": true,
+    "panelRadius": 16, "opacity": 94, "showDate": true, "clock24": false, "workspaces": true,
+    "clock": false, "notes": false, "windowRadius": 12, "gap": 8, "shadows": true, "borders": true,
+    "reduceMotion": false, "duration": 180, "easing": "cubic"
+  },
+  "choices": {
+    "bar": ["top", "bottom"], "dock": ["bottom", "left", "right", "off"],
+    "variant": ["auto", "light", "dark"], "easing": ["cubic", "quad", "linear"]
+  },
+  "ranges": {
+    "barHeight": [36, 56], "dockSize": [32, 60], "panelRadius": [0, 24], "opacity": [80, 100],
+    "windowRadius": [0, 24], "gap": [0, 32], "duration": [90, 400]
+  }
+}

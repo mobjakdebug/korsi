@@ -1,0 +1,8 @@
+/target/
+/.venv/
+/.cache/
+__pycache__/
+*.qmlc
+*.jsc
+*.user
+/build/

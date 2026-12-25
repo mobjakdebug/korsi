@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Start a window. Never modify the current desktop or install dependencies.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+target=${CARGO_TARGET_DIR:-$root/target}
+backend=''
+for candidate in "$target/release/korsi-core" "$target/debug/korsi-core"; do
+    if [[ -x $candidate && ( -z $backend || $candidate -nt $backend ) ]]; then backend=$(realpath "$candidate"); fi
+done
+
+command_name=${1:-customize}
+case "$command_name" in
+    --help|-h)
+        cat <<'EOF'
+Korsi Desktop 0.1 · Aurora preview
+
+  ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
+  ./korsi safe-mode                               Start with shipped defaults, no writes
+  ./korsi profile list|apply NAME|export|restore   Manage the preview profile
+  ./korsi profile validate|import                  Read a data-only JSON profile on stdin
+  ./korsi doctor                                  Check local tools and profile
+
+KORSI_HOST=qt selects the in-memory Qt host. KORSI_HOST=qs requires Quickshell.
+By default, Korsi prefers Quickshell and falls back to Qt Quick.
+EOF
+        exit 0 ;;
+    --version) echo 'Korsi Desktop 0.1.0 (Aurora preview)'; exit 0 ;;
+    profile)
+        if [[ -z $backend ]]; then
+            echo 'Build the optional profile backend first: cargo build --locked' >&2
+            exit 1
+        fi
+        exec "$backend" "$@" ;;
+    customize|desktop|settings|welcome|doctor) ;;
+    safe-mode) backend=''; command_name=customize ;;
+    *) echo "Unknown command. See ./korsi --help" >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then echo 'Unexpected arguments. See ./korsi --help' >&2; exit 2; fi
+
+host=${KORSI_HOST:-auto}
+case "$host" in auto|qt|qs) ;; *) echo 'KORSI_HOST must be auto, qt or qs' >&2; exit 2 ;; esac
+runtime=''
+dev_bin=$root/build/qt/bin
+if [[ $host != qt ]]; then
+    for tool in quickshell qs "$dev_bin/quickshell"; do
+        if command -v "$tool" &>/dev/null && [[ $("$tool" --version 2>&1) == *Quickshell* ]]; then
+            runtime=$(command -v "$tool"); host=qs; break
+        fi
+    done
+fi
+if [[ $host != qs ]]; then
+    host=qt
+    for tool in qml6 /usr/lib64/qt6/bin/qml /usr/lib/qt6/bin/qml qml "$dev_bin/qml"; do
+        if command -v "$tool" &>/dev/null && [[ $("$tool" --version 2>&1) =~ 6\.([89]|[1-9][0-9]+)\. ]]; then
+            runtime=$(command -v "$tool"); break
+        fi
+    done
+    if [[ -z $runtime ]]; then
+        for tool in "$root/.venv/bin/python" python3; do
+            if "$tool" -c 'import PySide6.QtQuick, sys; sys.exit(PySide6.__version_info__[:2] < (6, 8))' &>/dev/null; then
+                runtime=$(command -v "$tool"); host=pyside; break
+            fi
+        done
+    fi
+fi
+if [[ -z $runtime ]]; then
+    if [[ $host == qs ]]; then
+        echo 'Quickshell is missing. See README.md or try KORSI_HOST=qt.' >&2
+    else
+        echo 'Korsi needs Quickshell or a Qt 6.8+ QML runtime with SVG and WebP support. See README.md.' >&2
+    fi
+    exit 1
+fi
+if [[ $command_name == doctor ]]; then
+    printf 'Preview host: %s (%s)\n' "$runtime" "$host"
+    if [[ $host != qs ]]; then echo 'The standalone Qt preview keeps changes in memory.'; fi
+    if [[ -n $backend ]]; then
+        "$backend" doctor
+    else
+        echo 'Optional Rust backend absent. Profile CLI and persistence are unavailable.'
+    fi
+    if [[ -z ${WAYLAND_DISPLAY:-}${WAYLAND_SOCKET:-}${DISPLAY:-}${QT_QPA_PLATFORM:-} ]]; then
+        echo 'No graphical display detected. Launch the preview from Wayland or X11.'
+    elif [[ $host == pyside ]]; then
+        "$runtime" "$root/tools/qt_preview.py" doctor
+    fi
+    exit 0
+fi
+if [[ -z ${WAYLAND_DISPLAY:-}${WAYLAND_SOCKET:-}${DISPLAY:-}${QT_QPA_PLATFORM:-} ]]; then
+    echo 'The desktop preview needs a Wayland or X11 session. Use ./tools/check.sh qml for headless tests.' >&2
+    exit 1
+fi
+if [[ $host == qs ]]; then
+    export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend"
+    exec "$runtime" -p "$root/shell.qml"
+elif [[ $host == pyside ]]; then
+    exec "$runtime" "$root/tools/qt_preview.py" "$command_name"
+else
+    exec "$runtime" "$root/Preview.qml" -- "$command_name"
+fi

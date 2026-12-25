@@ -1,0 +1,15 @@
+singleton Style 1.0 Style.qml
+Label 1.0 Label.qml
+Icon 1.0 Icon.qml
+Hint 1.0 Hint.qml
+Action 1.0 Action.qml
+CheckMark 1.0 CheckMark.qml
+Choice 1.0 Choice.qml
+MenuRow 1.0 MenuRow.qml
+ScrollPane 1.0 ScrollPane.qml
+Shadow 1.0 Shadow.qml
+Slider 1.0 Slider.qml
+Thumbnail 1.0 Thumbnail.qml
+Tile 1.0 Tile.qml
+Toggle 1.0 Toggle.qml
+NotePad 1.0 NotePad.qml

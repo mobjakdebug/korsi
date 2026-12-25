@@ -1,0 +1,204 @@
+pragma Singleton
+import QtQuick
+import "../../forma" as F
+
+QtObject {
+    id: root
+    readonly property var apps: [
+        {id: "studio", title: "Lahaf Studio", keywords: "customize design appearance layout wallpapers themes", icon: "apps/lahaf", file: "../../lahaf/Studio.qml", w: 880, h: 574},
+        {id: "settings", title: "Korsi Settings", keywords: "sound network display battery bluetooth power wifi system preferences", icon: "apps/settings", file: "../../settings/Settings.qml", w: 716, h: 490},
+        {id: "welcome", title: "Korsi Welcome", keywords: "about aurora version shortcuts help tour", icon: "apps/welcome", file: "../../apps/Welcome.qml", w: 612, h: 428},
+        {id: "files", title: "Files", keywords: "thunar home folders wallpapers pictures", icon: "papirus/folder-blue", file: "../../apps/Files.qml", w: 724, h: 470},
+        {id: "browser", title: "Firefox · Korsi Guide", keywords: "web browser guide shortcuts help", icon: "papirus/firefox", file: "../../apps/Guide.qml", w: 752, h: 502},
+        {id: "terminal", title: "Terminal", keywords: "foot command line", icon: "papirus/utilities-terminal", file: "../../apps/Terminal.qml", w: 656, h: 420},
+        {id: "editor", title: "Text Editor", keywords: "mousepad notes write", icon: "papirus/accessories-text-editor", file: "../../apps/Editor.qml", w: 588, h: 408},
+        {id: "photos", title: "Image Viewer", keywords: "ristretto images gallery photos wallpapers", icon: "papirus/multimedia-photo-viewer", file: "../../apps/Photos.qml", w: 728, h: 506}
+    ]
+    readonly property var pinned: ["browser", "files", "terminal", "editor", "photos", "settings", "studio"]
+    readonly property var dockApps: pinned.concat(Object.keys(tasks).filter(k => !pinned.includes(k)))
+    readonly property var profile: Profiles.draft
+    readonly property bool edge: profile.layout === "edge"
+    readonly property bool canvas: profile.layout === "canvas"
+    readonly property bool compact: profile.layout === "focus"
+    readonly property bool barTop: profile.bar === "top"
+    readonly property int barHeight: profile.barHeight + (edge ? 8 : compact ? -4 : 0)
+    readonly property int margin: edge ? 0 : compact ? 8 : 12
+    readonly property color chrome: F.Style.alpha(F.Style.panel, F.Style.contrast ? 1 : profile.opacity / 100)
+
+    property date now: new Date()
+    readonly property Timer clockTimer: Timer {
+        interval: Math.max(80, 60020 - (root.now.getTime() % 60000))
+        running: true
+        onTriggered: {
+            root.now = new Date()
+            restart()
+        }
+    }
+    readonly property string timeText: Qt.formatTime(now, profile.clock24 ? "HH:mm" : "h:mm AP")
+    readonly property string dateText: Qt.formatDate(now, "ddd, MMM d")
+
+    // These controls belong to the preview. Nothing here talks to a host service.
+    property int volume: 64
+    property int brightness: 100
+    property int previousVolume: 64
+    property bool wifi: true
+    property bool bluetooth: false
+    property bool dnd: false
+    property bool powerSaver: false
+    property string previousTheme: "eclipse"
+    onProfileChanged: if (profile.theme !== "contrast") previousTheme = profile.theme
+    property string note: ""
+    property string guidePage: "home"
+    property string filesPlace: "wallpapers"
+    property string transcript: ""
+    property var commands: []
+    property bool showLight: Profiles.lightWallpaper
+    property int photo: 0
+    property string studioPage: "appearance"
+    property bool previewing: false
+    property bool showingDesktop: false
+    readonly property bool hidingWindows: previewing || showingDesktop
+    property string settingsPage: "system"
+    property string panel: ""
+    property real menuX: 0
+    property real menuY: 0
+    property bool closeAfterSave: false
+    property var notifications: []
+    property int unread: 0
+    signal toast(string message)
+    signal fullscreenRequested()
+    signal exitRequested()
+
+    function toggleMute() {
+        if (volume) {
+            previousVolume = volume
+            volume = 0
+        } else volume = previousVolume
+    }
+
+    function notify(title, message, action) {
+        notifications = [{title, message, action, at: new Date()}].concat(notifications.slice(0, 19))
+        if (panel !== "notifications") {
+            unread = Math.min(notifications.length, unread + 1)
+            if (!dnd) toast(message)
+        }
+    }
+
+    function togglePanel(name) {
+        panel = panel === name ? "" : name
+        if (panel === "notifications") unread = 0
+    }
+
+    function app(id) {
+        return apps.find(a => a.id === id)
+    }
+
+    function icon(id) {
+        return F.Style.asset("icons/" + app(id).icon + ".svg")
+    }
+
+    function file(id) {
+        return Qt.resolvedUrl(app(id).file)
+    }
+
+    // A single preview window per app. A task's z-order survives a workspace switch.
+    property int workspace: 0
+    property int sequence: 0
+    property var tasks: ({})
+    readonly property string activeId: {
+        if (hidingWindows) return ""
+        let best = ""
+        for (const k of Object.keys(tasks)) {
+            const task = tasks[k]
+            if (!task.minimized && task.workspace === workspace && (!best || task.z > tasks[best].z)) best = k
+        }
+        return best
+    }
+    readonly property bool maximized: !hidingWindows && Object.values(tasks).some(t => !t.minimized && t.workspace === workspace && t.maximized)
+
+    function update(id, changes) {
+        const next = Object.assign({}, tasks)
+        next[id] = Object.assign({}, next[id], changes)
+        tasks = next
+    }
+
+    function switchTo(index) {
+        if (!Number.isInteger(index) || index < 0 || index > 3) return
+        panel = ""
+        previewing = false
+        showingDesktop = false
+        workspace = index
+    }
+
+    function moveActiveTo(index) {
+        if (!activeId || !Number.isInteger(index) || index < 0 || index > 3 || workspace === index) return
+        update(activeId, {workspace: index, z: ++sequence})
+        switchTo(index)
+    }
+
+    function open(id) {
+        if (!app(id)) return
+        panel = ""
+        previewing = false
+        showingDesktop = false
+        if (tasks[id]) workspace = tasks[id].workspace
+        if (activeId !== id) update(id, {workspace: workspace, z: ++sequence, minimized: false})
+    }
+
+    function customize(page = "appearance") {
+        studioPage = page
+        open("studio")
+    }
+
+    function preview() {
+        panel = ""
+        showingDesktop = false
+        previewing = true
+    }
+
+    function settings(page = "system") {
+        settingsPage = page
+        open("settings")
+    }
+
+    function showPhoto(index) {
+        showLight = Profiles.lightWallpaper
+        photo = index
+        open("photos")
+    }
+
+    function toggleApp(id) {
+        if (activeId === id && !panel) minimize(id)
+        else open(id)
+    }
+
+    function minimize(id) {
+        if (tasks[id]) update(id, {minimized: true})
+    }
+
+    function maximize(id) {
+        open(id)
+        update(id, {maximized: !tasks[id].maximized})
+    }
+
+    function close(id) {
+        if (!tasks[id]) return
+        if (id === "studio" && Profiles.dirty) {
+            if (!Profiles.saving) panel = "confirm"
+            return
+        }
+        const next = Object.assign({}, tasks)
+        delete next[id]
+        if (id === "terminal") { transcript = ""; commands = [] }
+        if (id === "studio") previewing = false
+        tasks = next
+        panel = ""
+    }
+
+    function showDesktop() {
+        panel = ""
+        // Leave z-order and manually minimized windows untouched.
+        showingDesktop = !!activeId
+        previewing = false
+    }
+}
