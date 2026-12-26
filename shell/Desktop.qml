@@ -97,6 +97,8 @@ Item {
     }
     Widgets {
         id: widgets
+        onCalendarRequested: Session.togglePanel("calendar")
+        onNotesRequested: Session.open("editor")
         x: desktop.normalArea.x
         y: desktop.normalArea.y
         width: desktop.normalArea.width

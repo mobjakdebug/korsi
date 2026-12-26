@@ -9,8 +9,9 @@ case $mode in
 esac
 
 ./tools/catalog.sh --check
-for script in korsi tools/*.sh; do bash -n "$script"; done
-if command -v shellcheck &>/dev/null; then shellcheck korsi tools/*.sh; fi
+scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel)
+for script in "${scripts[@]}"; do bash -n "$script"; done
+if command -v shellcheck &>/dev/null; then shellcheck "${scripts[@]}"; fi
 
 if [[ $mode != qml ]]; then
     cargo fmt --all --check
@@ -23,10 +24,18 @@ export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen}
 export QT_QUICK_BACKEND=${QT_QUICK_BACKEND:-software}
 export PATH="$PATH:$PWD/build/qt/bin:/usr/lib64/qt6/bin:/usr/lib/qt6/bin"
 if command -v qmllint &>/dev/null; then
-    qmllint -W 0 Preview.qml {apps,forma,lahaf,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
+    qmllint -W 0 Preview.qml {apps,forma,lahaf,session,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
     qs_import=${QS_QML_IMPORT_PATH:-$PWD/build/qt/qml}
     if [[ -f $qs_import/Quickshell/qmldir ]]; then
-        qmllint -W 0 -I "$qs_import" shell.qml
+        qmllint -W 0 -I "$qs_import" shell.qml shell/host/*.qml
+        if [[ -f $qs_import/Quickshell/Services/Notifications/qmldir ]]; then
+            qmllint -W 0 -I "$qs_import" session.qml session/host/{Backend,Output,Devices}.qml
+            for pair in Services/Pipewire:Audio Services/UPower:Battery Services/SystemTray:Tray Networking:Network Bluetooth:BluetoothRadio; do
+                if [[ -f $qs_import/Quickshell/${pair%:*}/qmldir ]]; then
+                    qmllint -W 0 -I "$qs_import" "session/host/${pair#*:}.qml"
+                fi
+            done
+        fi
     else
         echo 'Quickshell metadata unavailable. Set QS_QML_IMPORT_PATH to also lint shell.qml.'
     fi

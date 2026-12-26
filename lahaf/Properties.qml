@@ -7,6 +7,7 @@ import "../shell/models"
 Column {
     id: root
     required property string page
+    property bool nested: false
     spacing: 8
     readonly property var rows: ({
         bar: [
@@ -21,11 +22,11 @@ Column {
         dock: [
             {key: "dock", label: "Position", options: ["Bottom", "Left", "Right", "Off"]},
             {key: "dockSize", label: "Icon size"},
-            {key: "autoHide", label: "Smart hiding", description: "Hide the dock under maximized windows. Move to the edge to reveal it."}
+            {key: "autoHide", label: "Smart hiding", description: nested ? "Hide beside tiled windows. Move to the edge to reveal it." : "Hide the dock under maximized windows. Move to the edge to reveal it."}
         ],
         widgets: [
             {key: "clock", label: "Clock and date", description: "Select the desktop clock to open the calendar.", symbol: "clock-3"},
-            {key: "notes", label: "Notes", description: "A scratchpad shared with Text Editor for this session.", symbol: "sticky-note"}
+            {key: "notes", label: "Notes", description: nested ? "A local scratchpad for this session." : "A scratchpad shared with Text Editor for this session.", symbol: "sticky-note"}
         ],
         windows: [
             {key: "gap", label: "Window gap"},
@@ -133,7 +134,8 @@ Column {
                 return "Contrast keeps panels opaque and window borders visible, and turns off shadows."
             if (root.page === "motion" && Session.powerSaver) return "Power saver has paused animations."
             if (root.page === "dock" && Session.edge) return "Edge includes a taskbar. You can add a separate dock here."
-            if (root.page === "widgets") return "Use Preview desktop to see your widgets without any windows in the way."
+            if (root.page === "widgets") return root.nested ? "Preview desktop hides Studio. Switch to an empty workspace to see both widgets."
+                                                           : "Use Preview desktop to see your widgets without any windows in the way."
             if (root.page === "bar" && Session.canvas) return "Canvas places the date on the clock widget."
             return ""
         }

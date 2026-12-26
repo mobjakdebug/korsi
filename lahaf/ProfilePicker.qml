@@ -9,8 +9,8 @@ Column {
     spacing: 18
     F.Label {
         width: parent.width; wrapMode: Text.WordWrap; color: F.Style.muted
-        text: Profiles.persistent ? "Apply saves the active profile to this account. Copies are kept until you close the preview."
-                                  : "This preview keeps profiles in memory until you close it."
+        text: Profiles.persistent ? "Apply saves the active profile to this account. Copies last for this session."
+                                  : "Profiles stay in memory until this session ends."
     }
     Row {
         spacing: 8
@@ -18,7 +18,7 @@ Column {
             objectName: "copy-profile"
             text: "Save a copy"; symbol: "copy"
             enabled: Profiles.copies.length < 12
-            hint: enabled ? "Copy the current design" : "This preview keeps up to 12 copies."
+            hint: enabled ? "Copy the current design" : "You can keep up to 12 copies."
             onClicked: Profiles.duplicate()
         }
         F.Action {

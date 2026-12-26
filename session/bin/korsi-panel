@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Niri invokes this inside its own display. Quickshell filters IPC by display.
+set -euo pipefail
+exec "$KORSI_QS" -p "$KORSI_ROOT/session.qml" ipc call korsi toggle "$1"

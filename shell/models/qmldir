@@ -1,2 +1,4 @@
 singleton Profiles 1.0 Profiles.qml
 singleton Session 1.0 Session.qml
+singleton Live 1.0 Live.qml
+singleton Alerts 1.0 Alerts.qml

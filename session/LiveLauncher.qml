@@ -1,0 +1,163 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic as Controls
+import "../forma" as F
+import "../shell/models"
+import "../shell/models/Calculator.js" as Calculator
+
+Item {
+    id: root
+    implicitWidth: 572; implicitHeight: 474
+    readonly property bool recent: Live.recent
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property var actions: [
+        {name: "Lahaf Studio", action: "studio", keywords: "customize appearance themes layout wallpapers", symbol: "palette"},
+        {name: "Quick settings", action: "quick", keywords: "wifi audio bluetooth brightness power", symbol: "sliders-horizontal"},
+        {name: "Overview", action: "overview", keywords: "windows workspaces", symbol: "columns-2"},
+        {name: "Calendar", action: "calendar", keywords: "date today", symbol: "calendar"},
+        {name: "Notifications", action: "notifications", keywords: "history messages", symbol: "bell"},
+        ...(Live.tray ? [{name: "System tray", action: "tray", keywords: "background apps status", symbol: "grid-2x2"}] : []),
+        {name: "Notes", action: "notes", keywords: "scratchpad", symbol: "sticky-note"},
+        {name: "Leave session", action: "session", keywords: "exit quit logout", symbol: "log-out"}
+    ]
+    readonly property var results: {
+        const calc = Calculator.calculate(query)
+        if (calc !== null && !recent) return [{name: calc, action: "calculator", symbol: "calculator"}]
+        const entries = recent ? Live.documents : Live.applications.concat(actions)
+        if (!query) return entries
+        const terms = query.split(/\s+/)
+        // Preserve catalog order (or recency) within a rank. Qt's JavaScript
+        // sort can reorder equal matches while typing the next character.
+        const exact = [], prefixes = [], other = []
+        for (const e of entries) {
+            const words = [e.name, e.generic, e.id, e.keywords].join(" ").toLowerCase()
+            if (!terms.every(term => words.includes(term))) continue
+            const name = e.name.toLowerCase()
+            if (name === query) exact.push(e)
+            else if (name.startsWith(query)) prefixes.push(e)
+            else other.push(e)
+        }
+        return exact.concat(prefixes, other)
+    }
+    property int selected: 0
+    onResultsChanged: { selected = 0; if (list) list.positionViewAtBeginning() }
+    onRecentChanged: {
+        search.clear()
+        search.forceActiveFocus()
+    }
+    function select(delta) {
+        const n = results.length
+        if (n) { selected = (selected + delta + n) % n; list.positionViewAtIndex(selected, ListView.Contain) }
+    }
+    function activate(entry) {
+        if (!entry) return
+        if (entry.path) Live.command(["recent", "open", entry.path])
+        else if (entry.id) Live.command(["apps", "launch", entry.id])
+        else if (entry.action === "calculator") { search.text = entry.name; search.selectAll() }
+        else if (entry.action === "overview") Live.command(["niri", "overview"])
+        else Live.toggle(entry.action, Live.output)
+    }
+    Shortcut { sequence: "Ctrl+R"; onActivated: Live.recent = !Live.recent }
+    Shortcut {
+        sequence: "Ctrl+P"
+        onActivated: {
+            const entry = root.results[root.selected]
+            if (entry && entry.id) Live.pin(entry)
+        }
+    }
+    Controls.TextField {
+        id: search
+        objectName: "live-search"
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
+        height: 48; focus: true; maximumLength: 128
+        placeholderText: root.recent ? "Search recent documents…" : "Search apps, actions or calculate…"
+        Accessible.name: "Search the desktop"
+        color: F.Style.text; placeholderTextColor: F.Style.muted
+        selectionColor: F.Style.accent; selectedTextColor: F.Style.accentInk
+        font.family: /[\u0600-\u06ff]/.test(text) ? F.Style.persian : F.Style.font
+        font.pixelSize: 15; leftPadding: 44; rightPadding: 44
+        background: Rectangle {
+            radius: 10; color: F.Style.surface
+            border.color: search.activeFocus ? F.Style.accent : F.Style.border
+        }
+        F.Icon { anchors.left: parent.left; anchors.leftMargin: 15; anchors.verticalCenter: parent.verticalCenter; symbol: "search"; color: F.Style.muted }
+        F.Action {
+            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+            visible: !!search.text; symbol: "x"; flat: true; hint: "Clear search"
+            onClicked: { search.clear(); search.forceActiveFocus() }
+        }
+        Keys.onDownPressed: root.select(1)
+        Keys.onUpPressed: root.select(-1)
+        onAccepted: root.activate(root.results[root.selected])
+    }
+    F.Choice {
+        x: 18; y: 78; label: "Search"; cellWidth: 106
+        objectName: "live-search-mode"
+        options: [{name: "Applications", id: "apps"}, {name: "Recent", id: "recent", hint: "Recent documents · Ctrl+R"}]
+        value: root.recent ? "recent" : "apps"
+        onPicked: value => Live.recent = value === "recent"
+    }
+    F.Label {
+        anchors.right: parent.right; anchors.rightMargin: 24; y: 88
+        visible: root.width >= 450
+        text: "↑ ↓   Navigate      ↵   Open"; size: 12; color: F.Style.muted
+    }
+    ListView {
+        id: list
+        clip: true; x: 16; y: 124; width: root.width - 32; height: Math.max(0, root.height - y - 60)
+        boundsBehavior: Flickable.StopAtBounds
+        model: root.results
+        spacing: 2
+        F.ListHover { view: list; onMoved: index => root.selected = index }
+        delegate: F.Tile {
+            id: row
+            required property int index
+            required property var modelData
+            readonly property bool app: !!modelData.id
+            readonly property bool pinned: app && Live.pins.includes(modelData.id)
+            objectName: "live-result-" + index
+            width: list.width - 6; height: 56; corners: 9
+            active: root.selected === index
+            text: modelData.name
+            onClicked: root.activate(modelData)
+            onVisualFocusChanged: if (visualFocus) { root.selected = index; list.positionViewAtIndex(index, ListView.Contain) }
+            AppIcon { visible: row.app; x: 12; y: 10; app: row.app ? row.modelData : null }
+            F.Icon { visible: !row.app; x: 19; y: 17; size: 22; symbol: row.modelData.symbol || "file-text"; color: F.Style.accent }
+            Column {
+                anchors { left: parent.left; leftMargin: 62; right: parent.right; rightMargin: 58; verticalCenter: parent.verticalCenter }
+                spacing: 3
+                F.Label { width: parent.width; text: row.text; weight: Font.DemiBold }
+                F.Label {
+                    width: parent.width; size: 12; color: F.Style.muted
+                    text: row.app ? row.modelData.generic || row.modelData.id : row.modelData.path || (row.modelData.action === "calculator" ? "Enter to select result" : "Desktop action")
+                    elide: row.modelData.path ? Text.ElideLeft : Text.ElideRight
+                }
+            }
+            F.Action {
+                visible: row.app; enabled: !Live.pinning
+                anchors { verticalCenter: parent.verticalCenter; right: parent.right; rightMargin: 12 }
+                flat: true; selected: row.pinned
+                symbol: row.pinned && hovered ? "pin-off" : "pin"; iconSize: 16
+                hint: row.pinned ? "Unpin from dock · Ctrl+P" : "Pin to dock · Ctrl+P"
+                opacity: row.pinned || row.active || hovered || visualFocus ? 1 : 0.5
+                onClicked: Live.pin(row.modelData)
+            }
+        }
+        Controls.ScrollBar.vertical: Controls.ScrollBar { width: 5 }
+        F.Label {
+            anchors.centerIn: parent; visible: !root.results.length; color: F.Style.muted
+            text: root.recent ? Live.readingDocuments ? "Reading recent documents…" : "No recent documents found." : "No matches. Try a name or 42 × 3."
+        }
+    }
+    Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 56; width: parent.width; height: 1; color: F.Style.divider }
+    Row {
+        x: 16; y: root.height - 46; spacing: 6
+        F.Action { flat: true; text: "Customize"; symbol: "palette"; onClicked: Live.toggle("studio", Live.output) }
+        F.Action { flat: true; text: "Overview"; symbol: "columns-2"; onClicked: Live.command(["niri", "overview"]) }
+    }
+    F.Action {
+        anchors { right: parent.right; rightMargin: 20; bottom: parent.bottom; bottomMargin: 12 }
+        symbol: "power"; hint: "Session"; flat: true
+        onClicked: Live.toggle("session", Live.output)
+    }
+}

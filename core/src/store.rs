@@ -1,8 +1,8 @@
-use crate::{Result, profile};
+use crate::{Result, applications, profile};
 use serde_json::Value;
 use std::env;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
@@ -12,7 +12,7 @@ const BACKUP: &str = "previous.json";
 pub struct Store(pub PathBuf);
 
 impl Store {
-    pub fn user() -> Result<Self> {
+    fn directory(name: &str) -> Result<Self> {
         let base = env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -23,7 +23,15 @@ impl Store {
                     .map(|p| p.join(".config"))
             })
             .ok_or("set HOME or XDG_CONFIG_HOME to an absolute path")?;
-        Ok(Store(base.join("korsi/preview")))
+        Ok(Store(base.join("korsi").join(name)))
+    }
+
+    pub fn user() -> Result<Self> {
+        Self::directory("preview")
+    }
+
+    pub fn dock() -> Result<Self> {
+        Self::directory("dock")
     }
 
     fn read(&self, name: &str) -> Result<Value> {
@@ -118,15 +126,71 @@ impl Store {
     }
 
     pub fn restore(&self) -> Result<()> {
+        self.recover(|name| self.read(name))
+    }
+
+    fn recover(&self, read: impl Fn(&str) -> Result<Value>) -> Result<()> {
         let dir = self.lock()?;
-        let backup = self.read(BACKUP)?;
+        let backup = read(BACKUP)?;
         // Keep the valid backup if the active file is absent or malformed.
         let old = match self.0.join(ACTIVE).symlink_metadata() {
             Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Ok(meta) if meta.is_file() => self.export().ok(),
+            Ok(meta) if meta.is_file() => read(ACTIVE).ok(),
             Ok(_) => return Err("expected a regular file: current.json".into()),
             Err(e) => return Err(e.into()),
         };
         self.commit(&dir, old.as_ref(), &backup)
+    }
+
+    fn read_pins(&self, name: &str) -> Result<Vec<String>> {
+        let path = self.0.join(name);
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == ErrorKind::NotFound && name == ACTIVE => {
+                return Ok(applications::defaults(&applications::installed_ids()));
+            }
+            Ok(m) if m.is_file() && m.len() <= profile::LIMIT => (),
+            _ => return Err("cannot read dock pins".into()),
+        }
+        let pins: Vec<String> = serde_json::from_reader(File::open(path)?.take(profile::LIMIT))?;
+        if pins.len() > 12
+            || pins
+                .iter()
+                .enumerate()
+                .any(|(i, id)| !applications::valid_id(id) || pins[..i].contains(id))
+        {
+            return Err("invalid dock pins".into());
+        }
+        Ok(pins)
+    }
+
+    pub fn pins(&self) -> Result<Value> {
+        Ok(serde_json::to_value(self.read_pins(ACTIVE)?)?)
+    }
+
+    pub fn pin(&self, id: &str, add: bool) -> Result<Value> {
+        if !applications::valid_id(id) {
+            return Err("invalid desktop ID".into());
+        }
+        let installed = applications::installed_ids();
+        if add && !installed.contains(id) {
+            return Err("application is unavailable".into());
+        }
+        let dir = self.lock()?;
+        let mut pins = self.read_pins(ACTIVE)?;
+        let old = serde_json::to_value(&pins)?;
+        pins.retain(|entry| installed.contains(entry) && (add || entry != id));
+        if add && !pins.iter().any(|p| p == id) {
+            if pins.len() == 12 {
+                return Err("the dock already has 12 pins".into());
+            }
+            pins.push(id.into());
+        }
+        let new = serde_json::to_value(pins)?;
+        self.commit(&dir, Some(&old), &new)?;
+        Ok(new)
+    }
+
+    pub fn restore_pins(&self) -> Result<()> {
+        self.recover(|name| Ok(serde_json::to_value(self.read_pins(name)?)?))
     }
 }

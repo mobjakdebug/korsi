@@ -5,6 +5,7 @@ import "../shell/models"
 
 Item {
     id: studio
+    property bool nested: false
     objectName: "lahaf-studio"
     readonly property var pages: [
         {id: "appearance", title: "Appearance", symbol: "palette"},
@@ -61,11 +62,16 @@ Item {
             objectName: "preview-desktop"
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 }
             text: studio.railWidth >= 190 ? "Preview desktop" : studio.railWidth >= 100 ? "Preview" : ""
-            hint: text ? "Hide windows temporarily" : "Preview desktop"
+            hint: studio.nested ? "Hide Studio · Alt+, to return" : text ? "Hide windows temporarily" : "Preview desktop"
             symbol: "eye"
             size: 13
             ink: F.Style.muted
-            onClicked: Session.preview()
+            onClicked: {
+                if (studio.nested) {
+                    Live.panel = ""
+                    Live.message("Previewing changes · Alt+, to return to Studio")
+                } else Session.preview()
+            }
         }
     }
     F.ScrollPane {
@@ -107,7 +113,7 @@ Item {
     Component { id: appearance; Appearance {} }
     Component { id: layouts; LayoutPicker {} }
     Component { id: profiles; ProfilePicker {} }
-    Component { id: properties; Properties { page: studio.page.id } }
+    Component { id: properties; Properties { page: studio.page.id; nested: studio.nested } }
 
     function resetPage() {
         const fields = {

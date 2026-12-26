@@ -15,9 +15,10 @@ version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' core/Cargo.toml)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 name=korsi-"$version"
 files=(
-    .gitignore README.md THIRD_PARTY.md Cargo.{toml,lock} Preview.qml korsi shell.qml
+    .gitignore README.md THIRD_PARTY.md Cargo.{toml,lock} Preview.qml korsi shell.qml session.qml
+    session/*.qml session/host/*.qml session/*.sh session/bin/korsi-panel session/niri.kdl
     core/Cargo.toml core/{src,tests}/*.rs
-    {apps,forma,lahaf,settings,shell,shell/components,shell/models,shell/panels}/*.qml
+    {apps,forma,lahaf,settings,shell,shell/components,shell/host,shell/models,shell/panels}/*.qml
     {forma,lahaf,shell/models}/qmldir shell/models/*.js themes/{aurora.json,Catalog.js}
     assets/brand/*.{ico,svg,txt} assets/fonts/*.{ttf,txt} assets/shadow.png
     assets/icons/{apps,lucide,papirus}/*.svg assets/icons/{lucide,papirus}/*LICENSE

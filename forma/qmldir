@@ -1,5 +1,6 @@
 singleton Style 1.0 Style.qml
 Label 1.0 Label.qml
+ListHover 1.0 ListHover.qml
 Icon 1.0 Icon.qml
 Hint 1.0 Hint.qml
 Action 1.0 Action.qml

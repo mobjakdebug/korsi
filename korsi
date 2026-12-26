@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start a window. Never modify the current desktop or install dependencies.
+# The default opens a preview. Starting a nested compositor is explicit.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 target=${CARGO_TARGET_DIR:-$root/target}
@@ -9,28 +9,59 @@ for candidate in "$target/release/korsi-core" "$target/debug/korsi-core"; do
 done
 
 command_name=${1:-customize}
+devices=0
+session_tools=(niri dbus-run-session dbus-update-activation-environment gio)
+# A local development prefix may supply missing programs. Prefer installed
+# tools and desktop entries, and keep this path out of the windowed preview.
+if [[ $command_name =~ ^(doctor|session|apps)$ && -d $root/build/wayland/bin ]]; then
+    export PATH="$PATH:$root/build/wayland/bin"
+    if [[ -d $root/build/wayland/share/applications ]]; then
+        export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$root/build/wayland/share"
+    fi
+fi
 case "$command_name" in
     --help|-h)
         cat <<'EOF'
-Korsi Desktop 0.1 · Aurora preview
+Korsi Desktop 0.2 · Aurora
 
   ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
   ./korsi safe-mode                               Start with shipped defaults, no writes
-  ./korsi profile list|apply NAME|export|restore   Manage the preview profile
+  ./korsi session [--devices]                     Start a nested Niri Wayland session
+  ./korsi info                                    Show the saved desktop design
+  ./korsi profile list|apply NAME|export|restore   Manage the shared design
   ./korsi profile validate|import                  Read a data-only JSON profile on stdin
+  ./korsi apps list|pins|restore-pins              Inspect installed apps or recover the dock
   ./korsi doctor                                  Check local tools and profile
 
 KORSI_HOST=qt selects the in-memory Qt host. KORSI_HOST=qs requires Quickshell.
 By default, Korsi prefers Quickshell and falls back to Qt Quick.
+The session requires Quickshell, Niri and korsi-core. --devices enables real
+system controls. Launched applications always run as your user.
 EOF
         exit 0 ;;
-    --version) echo 'Korsi Desktop 0.1.0 (Aurora preview)'; exit 0 ;;
-    profile)
+    --version) echo 'Korsi Desktop 0.2.0 (Aurora)'; exit 0 ;;
+    info|profile|apps)
+        if [[ $command_name == apps && ! ${2:-} =~ ^(list|pins|restore-pins)$ ]]; then
+            echo 'Usage: ./korsi apps list|pins|restore-pins' >&2; exit 2
+        fi
         if [[ -z $backend ]]; then
-            echo 'Build the optional profile backend first: cargo build --locked' >&2
+            echo 'Build the Rust backend first: ./tools/build.sh' >&2
             exit 1
         fi
+        if [[ $command_name == apps ]]; then export XDG_CURRENT_DESKTOP=Korsi:niri; fi
         exec "$backend" "$@" ;;
+    session)
+        if [[ ${2:-} == --devices ]]; then devices=1; shift; fi
+        if [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} || ${XDG_RUNTIME_DIR:-} != /* || ! -d $XDG_RUNTIME_DIR || ! -O $XDG_RUNTIME_DIR ]]; then
+            echo 'Start ./korsi session inside a graphical session with your own XDG_RUNTIME_DIR.' >&2; exit 1
+        fi
+        if [[ -z $backend || $("$backend" --version) != 'korsi-core 0.2.0' ]]; then
+            echo 'Build the 0.2 session backend first: ./tools/build.sh' >&2; exit 1
+        fi
+        for tool in "${session_tools[@]}"; do
+            command -v "$tool" >/dev/null || { echo "Missing session tool: $tool" >&2; exit 1; }
+        done
+        ;;
     customize|desktop|settings|welcome|doctor) ;;
     safe-mode) backend=''; command_name=customize ;;
     *) echo "Unknown command. See ./korsi --help" >&2; exit 2 ;;
@@ -38,6 +69,7 @@ esac
 if (( $# > 1 )); then echo 'Unexpected arguments. See ./korsi --help' >&2; exit 2; fi
 
 host=${KORSI_HOST:-auto}
+if [[ $command_name == session ]]; then host=qs; fi
 case "$host" in auto|qt|qs) ;; *) echo 'KORSI_HOST must be auto, qt or qs' >&2; exit 2 ;; esac
 runtime=''
 dev_bin=$root/build/qt/bin
@@ -64,16 +96,42 @@ if [[ $host != qs ]]; then
     fi
 fi
 if [[ -z $runtime ]]; then
-    if [[ $host == qs ]]; then
+    if [[ $command_name == session ]]; then
+        echo 'The nested session needs Quickshell with Wayland and notification support. See README.md.' >&2
+    elif [[ $host == qs ]]; then
         echo 'Quickshell is missing. See README.md or try KORSI_HOST=qt.' >&2
     else
         echo 'Korsi needs Quickshell or a Qt 6.8+ QML runtime with SVG and WebP support. See README.md.' >&2
     fi
     exit 1
 fi
+if [[ $command_name == session ]]; then
+    # Keep the host compositor, its configuration and its session bus untouched.
+    unset NIRI_SOCKET NIRI_CONFIG WAYLAND_SOCKET QS_CONFIG_PATH KORSI_BRIGHTNESSCTL KORSI_POWERPROFILESCTL
+    export KORSI_BACKEND="$backend" KORSI_QS="$runtime" KORSI_ROOT="$root" KORSI_DEVICES="$devices"
+    export PATH="$root/session/bin:$PATH" NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY=1
+    exec dbus-run-session -- bash "$root/session/run.sh"
+fi
 if [[ $command_name == doctor ]]; then
     printf 'Preview host: %s (%s)\n' "$runtime" "$host"
     if [[ $host != qs ]]; then echo 'The standalone Qt preview keeps changes in memory.'; fi
+    if [[ $host != qs ]]; then echo 'Nested session: select a Quickshell runtime with Wayland and notifications.'; fi
+    if command -v niri >/dev/null; then
+        if version=$(niri --version); then printf 'Nested compositor: %s\n' "$version"
+        else echo 'Nested session: cannot run niri. Check its runtime libraries.'; fi
+    fi
+    for tool in "${session_tools[@]}"; do
+        if ! command -v "$tool" >/dev/null; then printf 'Nested session: missing %s\n' "$tool"; fi
+    done
+    if [[ -z $backend || $("$backend" --version) != 'korsi-core 0.2.0' ]]; then
+        echo 'Nested session: build korsi-core 0.2.0 with ./tools/build.sh.'
+    fi
+    if ! command -v xwayland-satellite >/dev/null || ! command -v Xwayland >/dev/null; then
+        echo 'Optional X11 applications in Niri need Xwayland and xwayland-satellite.'
+    fi
+    if [[ ${XDG_RUNTIME_DIR:-} != /* || ! -d $XDG_RUNTIME_DIR || ! -O $XDG_RUNTIME_DIR ]]; then
+        echo 'Nested session: an XDG_RUNTIME_DIR owned by the current user is required.'
+    fi
     if [[ -n $backend ]]; then
         "$backend" doctor
     else

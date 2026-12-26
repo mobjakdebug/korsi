@@ -208,6 +208,22 @@ Item {
             compare(Session.panel, "")
         }
 
+        function test_launcher_pointer_and_keys() {
+            keySequence("Ctrl+Space")
+            input("wall")
+            settle()
+            const option = control("result-2")
+            mouseMove(option, 30, 18)
+            tryCompare(option, "active", true)
+            input("p")
+            settle()
+            verify(control("result-0").active)
+            keyClick(Qt.Key_Down)
+            verify(control("result-1").active)
+            keyClick(Qt.Key_Return)
+            compare(Session.activeId, "files")
+        }
+
         function test_files_image_viewer_and_guide() {
             click("dock-files")
             click("files-brand")

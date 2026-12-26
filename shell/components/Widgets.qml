@@ -5,6 +5,8 @@ import "../models"
 
 FocusScope {
     id: widgets
+    signal calendarRequested()
+    signal notesRequested()
     Loader {
         active: Session.profile.clock
         x: 20; y: 20
@@ -28,23 +30,23 @@ FocusScope {
                 anchors.fill: parent
                 text: "Open calendar"
                 corners: Session.profile.panelRadius
-                onClicked: Session.togglePanel("calendar")
+                onClicked: widgets.calendarRequested()
             }
         }
     }
     Loader {
         active: Session.profile.notes
-        x: widgets.width - width - 20; y: 20
+        x: widgets.width - width - 20; y: Session.profile.clock && widgets.width < 550 ? 170 : 20
         sourceComponent: Surface {
             objectName: "widget-notes"
-            width: Math.min(280, widgets.width - 314)
-            height: Math.min(212, widgets.height - 40)
+            width: Math.min(280, widgets.width - (Session.profile.clock && widgets.width >= 550 ? 314 : 40))
+            height: Math.min(212, widgets.height - parent.y - 20)
             F.Icon { x: 18; y: 18; symbol: "sticky-note"; color: F.Style.accent }
             F.Label { x: 46; y: 18; text: "Notes"; size: 14; weight: Font.DemiBold }
             F.Action {
                 anchors { top: parent.top; right: parent.right; margins: 10 }
-                flat: true; symbol: "expand"; iconSize: 16; hint: "Open Text Editor"
-                onClicked: Session.open("editor")
+                flat: true; symbol: "expand"; iconSize: 16; hint: "Expand notes"
+                onClicked: widgets.notesRequested()
             }
             F.NotePad {
                 anchors { fill: parent; margins: 18; topMargin: 52 }

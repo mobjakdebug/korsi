@@ -10,7 +10,7 @@ The [brand directory](../assets/brand/) includes both outlined wordmarks, launch
 
 ## Color
 
-[`Style.qml`](../forma/Style.qml) binds a named palette from the [Aurora catalog](../themes/aurora.json). Use its semantic properties in controls so a change of palette updates every open preview.
+[`Style.qml`](../forma/Style.qml) binds a named palette from the [Aurora catalog](../themes/aurora.json). Use its semantic properties in controls so a palette change reaches all surfaces in the active shell or preview.
 
 | Palette | Background | Panel | Text | Accent | Text on accent |
 | --- | --- | --- | --- | --- | --- |
@@ -28,8 +28,8 @@ The tests check a 4.5:1 minimum for text, muted, accent and danger against four 
 - Use **Inter** for interface text, **JetBrains Mono** for Terminal and shortcuts, and **Vazirmatn** for Persian text, including کرسی. The bundled fonts load through `FontLoader`. The prototype’s interface language is English.
 - Work on a 4 px grid. Typical sizes are 12–13 px for supporting text, 14 px for body text, 15–16 px for group titles and 20–27 px for headings. Base control corners are 6 px. Default panel and window radii are 16 and 12 px respectively.
 - `Action` is a button, `Tile` a keyboard-operable target, and `MenuRow` a labeled row with an optional leading image or symbol. Supply meaningful text or a hint for icon-only buttons. `Toggle`, `Choice` and `Slider` report user intent to the model. They should never write profiles directly.
-- `ScrollPane` reveals focused descendants when a narrow window clips content. `Thumbnail` uses the small previews. `NotePad` accepts plain text. `Icon` tints local Lucide SVGs. The launcher and dock combine Korsi and Papirus application artwork.
-- Standard transitions use 180 ms and cubic easing. Short feedback uses half the configured duration. Panel and dock transitions default to 220 ms. Reduce motion or the preview power saver sets transition durations to zero. Shadows use a shared nine-slice texture.
+- `ScrollPane` reveals focused descendants when a narrow window clips content. `Thumbnail` uses the small previews. `NotePad` accepts plain text. `Icon` tints local Lucide SVGs. The Wayland launcher and dock use installed app icons with local Papirus and Lucide fallbacks. The preview uses Korsi and Papirus artwork.
+- Standard transitions use 180 ms and cubic easing. Short feedback uses half the configured duration. Panel and dock transitions default to 220 ms. Reduce motion or an active power saver sets shell transition durations to zero. Shadows use a shared nine-slice texture.
 
 Example from a component one directory below the repository root:
 
@@ -56,6 +56,8 @@ F.Toggle {
 | [Canvas](images/canvas.webp) | Separate top-left and top-right controls | Off | Clock and Notes |
 
 Layouts provide starting positions. The bar can move between top and bottom, and the dock between left, right, bottom and off. Edge retains its pinned taskbar if you add a dock. In Canvas, the date appears on the clock widget. The active palette and wallpaper stay independent of the layout.
+
+In the Wayland shell, narrower bars drop the date before the time and keep device details available in Quick settings. The visible workspace indicators follow the active workspace. When the bar and dock share the bottom edge, a hover at the edge reveals the dock above the bar. In the launcher, moving the pointer selects a result. Typing or using the arrow keys keeps the keyboard selection even if the list moves under the pointer.
 
 ## Wallpapers
 

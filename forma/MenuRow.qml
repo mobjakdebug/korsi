@@ -10,13 +10,14 @@ Tile {
     property int size: 14
     property int iconSize: 18
     property int inset: 12
+    property int trailingSpace: 0
 
     implicitHeight: 40
     implicitWidth: 180
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: root.inset
-        anchors.rightMargin: root.inset
+        anchors.rightMargin: root.inset + root.trailingSpace
         spacing: 12
         Image {
             visible: root.image.toString() !== ""

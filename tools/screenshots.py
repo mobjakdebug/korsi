@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Capture the docs from the in-memory Qt host. No host screenshots or profile access."""
+"""Capture the Qt preview or convert screenshots from the disposable Niri test."""
+import argparse
 import os
 from pathlib import Path
 
@@ -8,7 +9,7 @@ os.environ['QT_QUICK_BACKEND'] = 'software'
 os.environ['QT_SCALE_FACTOR'] = '1'
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -67,9 +68,25 @@ class Preview:
         print(path.relative_to(ROOT))
 
 
+def convert_session(directory):
+    for name in ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional']:
+        image = QImage(str(directory / (name + '.png')))
+        if (image.width(), image.height()) != (1280, 800):
+            raise RuntimeError(f'Missing or unexpected {name}.png in {directory}')
+        path = IMAGES / ('live-' + name + '.webp')
+        if not image.save(str(path), 'WEBP', 96):
+            raise RuntimeError(f'Could not save {path}')
+        print(path.relative_to(ROOT))
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--session', type=Path, metavar='DIR', help='Convert PNGs from tools/session-check.sh --capture DIR')
+    options = parser.parse_args()
     app = QGuiApplication(['korsi', 'customize'])
     IMAGES.mkdir(parents=True, exist_ok=True)
+    if options.session:
+        return convert_session(options.session)
     view = Preview()
     view.save('lahaf')
     view.click('apply')  # Done closes an unchanged design.

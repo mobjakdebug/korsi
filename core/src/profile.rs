@@ -1,9 +1,10 @@
-//! Data-only preview profiles. No commands, user-selected paths or QML can be
+//! Data-only desktop profiles. No commands, user-selected paths or QML can be
 //! supplied by a profile. The allowlist is shared with the Forma controls.
 use crate::Result;
 use serde_core::de::{Deserializer, Error, MapAccess, Visitor};
 use serde_json::{Map, Value};
-use std::{fmt, io::Read, sync::LazyLock};
+use std::io::{self, IsTerminal, Read};
+use std::{env, fmt, sync::LazyLock};
 
 pub const LIMIT: u64 = 16 * 1024;
 
@@ -103,4 +104,36 @@ pub fn preset(mut profile: Value, id: &str) -> Result<Value> {
     }
     validate(&profile)?;
     Ok(profile)
+}
+
+/// Show only the saved appearance, without disclosing home paths or device data.
+pub fn show(profile: &Value) {
+    let name = |key: &str| {
+        let mut value = profile[key].as_str().unwrap().to_owned();
+        value[..1].make_ascii_uppercase(); // validated ASCII catalog IDs and enums
+        value
+    };
+    let details = [
+        format!("Korsi Desktop {}", env!("CARGO_PKG_VERSION")),
+        "───────────────────".into(),
+        "Edition     Aurora".into(),
+        format!("Theme       {}", name("theme")),
+        format!("Layout      {}", name("layout")),
+        format!("Wallpaper   {}", name("wallpaper")),
+        format!("Bar         {}", name("bar")),
+        format!("Dock        {}", name("dock")),
+    ];
+    if !io::stdout().is_terminal() || env::var("TERM").as_deref() == Ok("dumb") {
+        println!("{}", details.join("\n"));
+        return;
+    }
+    let (ink, reset) = if env::var_os("NO_COLOR").is_some() {
+        ("", "")
+    } else {
+        ("\x1b[38;2;180;172;255m", "\x1b[0m")
+    };
+    let mark = include_str!("../../assets/brand/terminal.txt");
+    for (line, detail) in mark.lines().zip(details) {
+        println!("{ink}{line:<22}{reset}{detail}");
+    }
 }

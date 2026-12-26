@@ -1,0 +1,45 @@
+// Nested Korsi session only. No systemd environment import or host config includes.
+input {
+    keyboard {
+        xkb { layout "us,ir"; }
+    }
+}
+hotkey-overlay { skip-at-startup; }
+layout {
+    center-focused-column "on-overflow"
+    default-column-width { proportion 0.64; }
+}
+include optional=true "appearance.kdl"
+// These persistent workspaces also make the first four shortcuts usable on
+// an empty desktop. Niri can still create and remove additional workspaces.
+workspace "One"
+workspace "Two"
+workspace "Three"
+workspace "Four"
+binds {
+    Mod+Space repeat=false hotkey-overlay-title="Applications" { spawn "korsi-panel" "launcher"; }
+    Mod+Comma repeat=false hotkey-overlay-title="Lahaf Studio" { spawn "korsi-panel" "studio"; }
+    Mod+N repeat=false hotkey-overlay-title="Notifications" { spawn "korsi-panel" "notifications"; }
+    Mod+S repeat=false hotkey-overlay-title="Quick settings" { spawn "korsi-panel" "quick"; }
+    Mod+T repeat=false hotkey-overlay-title="System tray" { spawn "korsi-panel" "tray"; }
+    Mod+Shift+Space repeat=false { switch-layout "next"; }
+    Mod+O repeat=false { toggle-overview; }
+    Mod+Q repeat=false { close-window; }
+    Mod+F repeat=false { maximize-column; }
+    Mod+Shift+F repeat=false { fullscreen-window; }
+    Mod+V repeat=false { toggle-window-floating; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up { focus-workspace-up; }
+    Mod+Down { focus-workspace-down; }
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+Shift+1 { move-window-to-workspace 1; }
+    Mod+Shift+2 { move-window-to-workspace 2; }
+    Mod+Shift+3 { move-window-to-workspace 3; }
+    Mod+Shift+4 { move-window-to-workspace 4; }
+    Mod+Shift+Slash { show-hotkey-overlay; }
+    Mod+Shift+E { quit; }
+}

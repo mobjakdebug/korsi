@@ -1,4 +1,4 @@
-# Testing and rebuilding Korsi 0.1
+# Testing and rebuilding Korsi 0.2
 
 Run these commands from the repository root. The checks use disposable configuration paths. There is no requirement to replace your session or change real device settings.
 
@@ -11,8 +11,8 @@ Run these commands from the repository root. The checks use disposable configura
 
 - `check.sh` compares the generated QML catalog with the JSON and terminal art, checks Bash syntax and runs ShellCheck when installed. The Rust checks require Cargo, rustfmt and Clippy. The Qt checks default to the `offscreen` platform and software renderer. For just one side, run `./tools/check.sh qml` or `./tools/check.sh rust`.
 - For Qt Quick tests use Qt 6.8+ with Qt Test, Quick Test, Quick Controls Basic, Templates, Layouts, SVG and WebP. The script looks for `qmltestrunner` on the path, in the optional local prefix and in common Linux Qt 6 directories. It can also run via PySide6 Essentials installed in `.venv` as described in the [quick start](../README.md#start-here).
-- `qmllint` runs with a zero-warning limit when available. For `shell.qml` it also needs Quickshell type metadata. Set `QS_QML_IMPORT_PATH` to the directory **containing** `Quickshell/qmldir` if the metadata lives outside `build/qt/qml`. The two `Process.onExited` handlers have line-local suppressions for Quickshell 0.3.1’s missing `QProcess::ExitStatus` metadata. Live host tests exercise both handlers.
-- `build.sh` checks the catalog and builds the optional release helper with the locked dependencies. Cargo can download the crates on first build. Set `CARGO_NET_OFFLINE=true` when they are already cached. The launcher looks under `CARGO_TARGET_DIR` or `target/` and selects the more recently built debug or release helper.
+- `qmllint` runs with a zero-warning limit when available. For `shell.qml` and `session.qml` it also needs Quickshell type metadata. Set `QS_QML_IMPORT_PATH` to the directory **containing** `Quickshell/qmldir` if the metadata lives outside `build/qt/qml`. The script detects each optional service module separately. `Process.onExited` handlers and `PanelWindow` declarations have local suppressions for Quickshell 0.3.1’s incomplete type metadata. The integration checks exercise these types at runtime.
+- `build.sh` checks the catalog and builds the Rust helper with the locked dependencies. It is required for the Wayland shell and optional for the preview. Cargo can download the crates on first build. Set `CARGO_NET_OFFLINE=true` when they are cached. The launcher looks under `CARGO_TARGET_DIR` or `target/` and selects the more recently built debug or release helper.
 
 | Suite | Coverage |
 | --- | --- |
@@ -20,11 +20,13 @@ Run these commands from the repository root. The checks use disposable configura
 | [`tst_forma.qml`](../tests/tst_forma.qml) | Font loading and pointer/keyboard control interaction |
 | [`tst_models.qml`](../tests/tst_models.qml) | Catalog, validation, bounded history and copies, rollback, notifications, tasks and calculator grammar |
 | [`tst_desktop.qml`](../tests/tst_desktop.qml) | Live edits, modal focus, launcher, apps, notes, workspaces, window geometry, dock positions, quick controls and a compact viewport |
+| [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, all four bars with a full set of indicators, window grouping, dock overflow, keyboard and pointer selection, on-demand recent documents, alerts, missing devices and Studio confirmation |
 | [`core/tests/profiles.rs`](../core/tests/profiles.rs) | Real CLI round trips, invalid JSON, size limit, permissions, concurrent writers, staging failures and recovery |
+| [`core/tests/session.rs`](../core/tests/session.rs) | XDG app discovery, GIO arguments, dock recovery, XBEL privacy filters, Niri event stream, actions, large IDs and KDL generation |
 
 For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. These are functional checks, not hardware performance measurements.
 
-## Quickshell integration
+## Quickshell preview
 
 ```sh
 ./tools/host-check.sh x11
@@ -35,6 +37,42 @@ These tests require Linux, Cargo, Quickshell, Python 3, `dbus-run-session`, Xvfb
 
 The test drives the preview at 1440 × 900, checks the profile through the CLI, reopens the host, obstructs a temporary file to check rollback, verifies safe mode, and corrupts a disposable profile to check recovery. Its coordinates assume the default font metrics and scale. Review them if the Studio layout changes. No real Niri session, physical monitor, power device or Fedora install is involved.
 
+## Nested Niri session
+
+```sh
+./tools/session-check.sh
+./tools/session-check.sh --wayland
+./tools/session-check.sh --audio
+./tools/session-check.sh --services --xwayland --capture build/session
+KORSI_TEST_RENDERER=opengl ./tools/session-check.sh --wayland
+```
+
+Run the [wrapper](../tools/session-check.sh) as a regular user. It builds the backend and creates a disposable home, XDG directories, X server and session bus. [The test](../tests/session.py) starts the same `./korsi session` entry point as a user. Niri creates the inner Wayland display. The shell gets its own notification bus; the disposable outer bus stands in for the system bus. Input stays on the test display. The wrapper removes the working directories on exit. A capture directory is kept only when requested.
+
+The base test needs the X11 preview tools above, Niri with a nested backend, Quickshell with Wayland and Notifications support, Qt Wayland, `dbus-update-activation-environment`, GIO (`gio` and `gdbus`), shared MIME data, Foot, Grim and a recent `notify-send` with actions and replacement IDs. It assumes the default 1280 × 800 Niri `winit` output and US keyboard at startup. The tested versions include Niri 26.04, Quickshell 0.3.1 and Qt 6.9.3 on x86-64 Linux.
+
+Development machines can supply local tools under `build/qt/bin/` and `build/wayland/bin/`. For `session`, `doctor` and `apps`, the launcher appends an existing `build/wayland/bin/` to `PATH` and includes that prefix’s application directory in the XDG search when present. Installed programs and desktop IDs take precedence. These local runtimes are excluded from Git and the source archive.
+
+| Option | Additional dependencies and coverage |
+| --- | --- |
+| `--wayland` | Weston 13 with its X11 backend, kiosk shell and Pixman. Niri runs as a Wayland client inside Weston. The default direct X11 host also tests resizing. |
+| `--audio` | PipeWire, `pw-metadata`, `wpctl` and the Quickshell PipeWire module. A private server provides one null sink. Temporary stand-ins record brightness and power requests. |
+| `--services` | Includes `--audio`. Add the Networking, Bluetooth, UPower and SystemTray modules, Python D-Bus, PyGObject and python-dbusmock. `KORSI_DBUS_PYTHON` selects an interpreter with those modules. Simulate connected radios, radio switches, device loss and battery charging. A [StatusNotifier client](../tests/tray.py) exercises the tray and its nested menu. |
+| `--xwayland` | Xwayland, Xwayland Satellite (tested with 0.8.3) and `xmessage`. Checks that the X11 window appears inside Niri. |
+| `--capture DIR` | Save PNGs from the nested Wayland output, including the last visible state on failure. Choose a directory under `build/`. |
+
+The default Qt Quick renderer for this test is software. `KORSI_TEST_RENDERER=opengl` selects the OpenGL path using Mesa software rendering. Neither mode measures graphics hardware performance.
+
+### What the session test verifies
+
+1. Query Niri’s layer and workspace state. Click the bar, switch English/Persian layouts and enter and leave overview.
+2. Open an XBEL document via a private MIME association and launch Foot through a desktop entry. Pin, unpin, focus a window on another workspace and cycle between two windows in a group. Reveal the dock at the left, right and bottom edges, including when it shares the bottom edge with the bar.
+3. Send D-Bus notifications. Check grouping, unread state, Do not disturb, expiration, replacement IDs, actions in the banner and center, and transient messages. Test optional services or verify that controls are disabled.
+4. Change the theme and all four layouts in Studio. Check generated KDL, undo, redo, save, discard, clock and notes. Obstruct a staging file and verify rollback without changing the saved profile.
+5. Stop only the test shell and verify a new process loads the saved design, restores the dock and leaves the terminal open with keyboard focus. Compare a wallpaper sample at 100% and 125%, change scale halfway through a launcher search and verify that Escape releases the keyboard grab.
+
+The fixtures exercise real protocols with disposable clients and virtual devices. Physical radios, backlights, multi-monitor hotplug, suspend, secure locking, login integration and Fedora deployment require separate validation.
+
 ## Manual checks and screenshots
 
 1. Launch `./korsi safe-mode`. Try each theme, layout and wallpaper variant. Preview the desktop, return, undo and redo, then close Studio and try both Discard and Apply.
@@ -42,7 +80,7 @@ The test drives the preview at 1440 × 900, checks the profile through the CLI, 
 3. Open the launcher, use keyboard search and try an arithmetic expression. Move a window between workspaces. Type in Canvas Notes and switch to Text Editor. Check that the text survives switching tasks.
 4. Test reduced motion, high contrast and keyboard navigation at 720 × 500 and at a larger size. Check focus rings, text clipping, tooltips and the date panel. Check the host console for QML diagnostics.
 
-With PySide6 Essentials installed, `python3 tools/screenshots.py` regenerates the six [desktop screenshots](images/) from the standalone offscreen window. Use `.venv/bin/python` if using the local virtual environment. The script manipulates QML controls and captures only the preview. The displayed clock and calendar use local time.
+With PySide6 Essentials installed, `python3 tools/screenshots.py` regenerates the six [preview screenshots](images/) from the standalone offscreen window. After `./tools/session-check.sh --services --xwayland --capture build/session`, run `python3 tools/screenshots.py --session build/session` to convert the eight Wayland screenshots to `live-*.webp`. Use `.venv/bin/python` if using the local virtual environment. The displayed clock and calendar use local time.
 
 ## Rebuilding the artwork
 
@@ -63,4 +101,11 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.1.0.tar.gz` using Bash, GNU tar and gzip. It packages the QML, Rust workspace, documentation, tests, tools, notices and artwork. The source list excludes development binaries, caches, the Git directory and local user profiles. Run from an extracted tree with any of the documented Qt hosts. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp.
+`./tools/build.sh --source` creates `build/korsi-0.2.0.tar.gz` using Bash, GNU tar and gzip. It packages both QML hosts, session scripts and Niri configuration, the Rust workspace, documentation, tests, tools, notices and artwork. The source list excludes development binaries, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp.
+
+```sh
+./tools/build.sh --source
+sha256sum build/korsi-0.2.0.tar.gz > build/source.sha256
+./tools/build.sh --source
+sha256sum --check build/source.sha256
+```

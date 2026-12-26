@@ -10,7 +10,7 @@ Item {
     property bool showHeader: true
     readonly property string prompt: "korsi@aurora  ~  ›  "
     readonly property string info: [
-        "Korsi Desktop 0.1",
+        "Korsi Desktop 0.2",
         "─────────────────",
         "Edition     Aurora preview",
         "Theme       " + F.Style.palette.name,
@@ -35,7 +35,7 @@ Item {
         case "help":
             result = "help · info · clear · date · exit\nkorsi profile list · korsi customize · korsi settings"
             break
-        case "info": case "fastfetch": result = info; break
+        case "info": case "korsi info": case "fastfetch": result = info; break
         case "date": result = new Date().toLocaleString(); break
         case "korsi profile list": result = Profiles.layouts.map(l => l.id).join("\n"); break
         case "korsi customize": Session.customize(); break

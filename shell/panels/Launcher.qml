@@ -125,6 +125,7 @@ Item {
         model: root.query ? root.results : []
         boundsBehavior: Flickable.StopAtBounds
         spacing: 2
+        F.ListHover { view: list; onMoved: index => root.selected = index }
         delegate: F.MenuRow {
             required property var modelData
             required property int index
@@ -137,7 +138,6 @@ Item {
             suffix: modelData.id === "calculator" ? "Enter to select result" : modelData.symbol ? "Action" : modelData.icon ? "Application" : "Wallpaper"
             active: root.selected === index
             onClicked: root.activate(modelData)
-            onHoveredChanged: if (hovered) root.selected = index
         }
         F.Label {
             anchors.centerIn: parent

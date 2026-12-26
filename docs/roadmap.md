@@ -1,6 +1,6 @@
 # Korsi Linux roadmap
 
-**Aurora** is the codename for the 1.0 target. The working milestone is **0.1**, the design foundation and interactive desktop prototype. The following gates describe future work; no release dates or performance figures are implied.
+**Aurora** is the codename for Korsi Linux 1.0. **0.2** brings the shell to a nested Niri session. You can try it while keeping your existing desktop and login choices. Fedora 45 on x86-64 UEFI remains the distribution target.
 
 ## 0.1 · Design foundation
 
@@ -10,11 +10,24 @@
 - [x] Keyboard navigation, simulated workspaces and applications, in-memory drafts and optional local Rust profile storage.
 - [x] Automated asset, control, interaction and recovery checks; screenshots from the running preview.
 
-## Integration gates after the prototype
+## 0.2 · Working shell
 
-1. **Wayland session.** Run a separate, opt-in Niri session. Replace simulated workspaces and app windows with compositor state and desktop-entry launching. Test monitor changes, fractional scaling, input methods, locking and recovery from a shell crash. Keep other login sessions available.
-2. **Desktop services.** Integrate audio, display, connectivity, battery and notifications through existing Linux services. Show missing capabilities clearly. Require explicit user action for persistent or privileged changes. Keep profiles data-only and versioned with tested migrations.
-3. **Distribution and hardware.** Validate package availability and dependencies on Fedora 45. Establish package provenance, upgrade and rollback tests, and a repeatable x86-64 UEFI image build. Test live media and installation on disposable virtual disks before any physical machine work.
-4. **Release readiness.** Resolve project-wide licensing, review upstream notices, complete keyboard and assistive-technology testing and document supported hardware. Measure startup, idle resource use, power and interactive latency under recorded conditions before publishing comparisons.
+| Step | Goal | How to verify it |
+| --- | --- | --- |
+| 1. Session | Start Niri with its own configuration and D-Bus session. Keep applications alive across a shell crash. | `./korsi session` starts a nested desktop. The [session test](../tests/session.py) restarts Quickshell and types into the surviving terminal. |
+| 2. Bar | Follow real workspaces, window focus, keyboard layouts, the clock and system tray. | Change workspaces from the bar and Niri, switch between English and Persian and activate a tray menu item. |
+| 3. Launcher and dock | Discover installed apps, open local recent documents on demand and persist favorites separately. | Launch Foot, move it to another workspace, pin it and focus it from the dock. Check an X11 window with `--xwayland`. |
+| 4. Notifications | Accept D-Bus messages, group by app and support actions, replacements, expiration and Do not disturb. | The session test sends real notifications and verifies the action returned to the sender. |
+| 5. Quick settings | Keep device access opt-in. Reflect actual service state and disable missing capabilities. | `--services` checks a private audio sink, simulated radios and battery, and backlight and power command fixtures. |
+| 6. Integration | Share a validated design with the preview. Document reproducible checks and a portable source archive. | Exercise Studio, recovery, scaling and the [test matrix](testing.md). Compare two source builds with the same timestamp. |
 
-Keep the desktop usable offline. No telemetry, advertising, mandatory account or bundled AI is planned. No prototype operation should install software globally, modify another desktop session or perform disk maintenance.
+The nested shell is a development environment. Device tests use virtual services. The [architecture](architecture.md) describes the host boundaries and which changes persist.
+
+## Remaining gates toward 1.0
+
+1. **Daily use.** Verify physical displays, mixed scales, hotplug, sleep and resume, input methods, accessibility and secure locking. Exercise native and Xwayland apps, portals and session startup on a real workstation. Preserve existing login sessions.
+2. **Personalization and settings.** Expand Studio and Settings beyond the current controls. Keep profiles data-only and versioned, with migration and rollback tests. Verify hardware controls, permission failures and service loss on representative machines.
+3. **Distribution and hardware.** Validate package availability on Fedora 45. Establish provenance, upgrade and rollback tests, and a repeatable x86-64 UEFI image build. Boot and install on disposable virtual disks before any physical machine work.
+4. **Release readiness.** Resolve project-wide licensing, review upstream notices, complete keyboard and assistive-technology testing and document supported hardware. Measure startup, idle resource use, power and interaction latency under recorded conditions before publishing comparisons.
+
+Keep the desktop usable offline, without telemetry, advertising, mandatory accounts or bundled AI. Require explicit user action for system changes. No milestone should silently install software, replace another desktop or perform disk maintenance.

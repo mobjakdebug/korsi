@@ -1,0 +1,198 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.Notifications
+import "../../shell/host"
+import "../../shell/models"
+
+Scope {
+    id: root
+    readonly property bool ready: profile.ready
+    readonly property string core: profile.backend
+    ProfileBridge {
+        id: profile
+        onRecovery: text => Live.message(text)
+        onReadyChanged: if (ready) styleDelay.restart()
+    }
+    Connections {
+        target: Profiles
+        function onDraftChanged() { if (root.ready) styleDelay.restart() }
+        function onFinished(success, message) {
+            Live.panel = success && Live.closeAfterSave ? "" : "studio"
+            Live.closeAfterSave = false
+            Live.message(message)
+        }
+    }
+    Connections {
+        target: Session
+        function onToast(message) { Live.message(message) }
+    }
+    Timer {
+        id: styleDelay
+        interval: 150
+        onTriggered: {
+            if (style.running) restart()
+            else style.exec([root.core, "niri", "style", JSON.stringify(Profiles.draft)])
+        }
+    }
+    Process {
+        id: style
+        onExited: (code, status) => { // qmllint disable signal-handler-parameters
+            if (code || status) Live.message("Couldn't update Niri's window appearance.")
+        }
+    }
+
+    Process {
+        id: stream
+        command: [root.core, "niri", "watch"]
+        running: true
+        stdout: SplitParser {
+            onRead: data => {
+                if (!data) return
+                try { Live.update(JSON.parse(data)); retry.interval = 400 }
+                catch (error) { stream.running = false }
+            }
+        }
+        onRunningChanged: if (!running) {
+            Live.disconnect()
+            retry.restart()
+        }
+    }
+    Timer {
+        id: retry
+        interval: 400
+        onTriggered: { interval = Math.min(8000, interval * 2); stream.running = true }
+    }
+    Process {
+        id: niri
+        onExited: (code, status) => { // qmllint disable signal-handler-parameters
+            if (code || status) Live.message("Niri couldn't complete that action.")
+        }
+    }
+    Process {
+        id: launch
+        onExited: (code, status) => { // qmllint disable signal-handler-parameters
+            if (code || status) Live.message("Couldn't open the selection. Check the installed app.")
+        }
+    }
+    component ReadArray: Process {
+        id: task
+        signal finished(var values)
+        stdout: StdioCollector { id: output }
+        onExited: (code, status) => { // qmllint disable signal-handler-parameters
+            let data = null
+            if (!code && !status) {
+                try { data = JSON.parse(output.text) } catch (error) { data = null }
+            }
+            task.finished(Array.isArray(data) ? data : null)
+        }
+    }
+    ReadArray {
+        id: catalog
+        command: [root.core, "apps", "list"]
+        running: true
+        onFinished: data => {
+            if (data) Live.applications = data
+            else Live.message("Couldn't read the application list.")
+        }
+    }
+    ReadArray {
+        id: pins
+        command: [root.core, "apps", "pins"]
+        running: true
+        onFinished: data => {
+            Live.pinning = false
+            if (data) Live.pins = data
+            else Live.message("Couldn't read or save the dock. Check ./korsi apps pins.")
+        }
+    }
+    ReadArray {
+        id: recent
+        command: [root.core, "recent", "list"]
+        onFinished: data => {
+            Live.readingDocuments = false
+            if (!Live.recent) return
+            if (data) Live.documents = data
+            else Live.message("Couldn't read recent documents.")
+        }
+    }
+    Connections {
+        target: Live
+        function onRefreshApps() { if (!catalog.running) catalog.running = true }
+        function onReadDocuments() {
+            if (recent.running) return
+            Live.readingDocuments = true
+            recent.running = true
+        }
+        function onChangePin(appId, add) {
+            if (pins.running) { Live.pinning = false; return }
+            pins.exec([root.core, "apps", add ? "pin" : "unpin", appId])
+        }
+        function onCommand(args) {
+            const proc = args[0] === "niri" ? niri : launch
+            if (proc.running) { Live.message("An action is still in progress."); return }
+            Live.panel = ""
+            proc.exec([root.core].concat(args))
+        }
+    }
+
+    NotificationServer {
+        bodySupported: true
+        actionsSupported: true
+        persistenceSupported: true
+        onNotification: notification => {
+            const id = notification.id
+            notification.tracked = true
+            notification.closed.connect(reason => Alerts.closed(id, reason === NotificationCloseReason.Expired))
+            // Replacements keep the same D-Bus ID and update several properties.
+            const replace = () => {
+                if (Alerts.history.some(n => n.id === id && n.source)) Alerts.post(notification)
+            }
+            const changed = () => Qt.callLater(replace)
+            notification.summaryChanged.connect(changed)
+            notification.bodyChanged.connect(changed)
+            notification.appNameChanged.connect(changed)
+            notification.actionsChanged.connect(changed)
+            notification.expireTimeoutChanged.connect(changed)
+            notification.urgencyChanged.connect(changed)
+            notification.transientChanged.connect(changed)
+            Alerts.post(notification)
+        }
+    }
+    Component.onCompleted: Live.devicesRequested = Quickshell.env("KORSI_DEVICES") === "1"
+    Loader {
+        active: Live.devicesRequested
+        source: "Devices.qml"
+        onLoaded: Live.devices = item
+    }
+    // The StatusNotifier watcher belongs to the nested session bus only.
+    // Some Quickshell packages omit this module; the bar works without it.
+    Loader {
+        source: "Tray.qml"
+        onLoaded: Live.tray = item
+    }
+
+    IpcHandler {
+        target: "korsi"
+        function toggle(name: string): void { if (root.ready) Live.toggle(name) }
+        // Keep window titles, document paths, messages and device names private.
+        function state(): string {
+            return JSON.stringify({connected: Live.connected, panel: Live.panel,
+                workspace: (Live.workspaces.find(w => w.focused) || {}).id || "",
+                focused: Live.focused ? Live.focused.id : "", windows: Live.windows.length,
+                outputs: Quickshell.screens.length, keyboard: Live.keyboard.current_idx,
+                apps: Live.applications.length, pins: Live.pins.length, dock: Live.dock.length,
+                tray: Live.tray ? Live.tray.items.length : -1,
+                documents: Live.documents.length, recent: Live.recent,
+                notifications: Alerts.history.length, groups: Alerts.groups.length, unread: Alerts.unread,
+                activeNotifications: Alerts.history.filter(n => !!n.source).length,
+                popup: !!Alerts.popup, quiet: Alerts.quiet, status: !!Live.status, devices: !!Live.devices,
+                audio: !!Live.devices && !!Live.devices.audio, battery: !!Live.devices && Live.devices.battery >= 0,
+                wifi: !!Live.devices && Live.devices.hasWifi, bluetooth: !!Live.devices && Live.devices.hasBluetooth,
+                wifiConnected: !!Live.devices && Live.devices.wifiConnected, connections: Live.devices ? Live.devices.connections : 0,
+                charging: !!Live.devices && Live.devices.charging, persistent: Profiles.persistent,
+                layout: Profiles.draft.layout, dirty: Profiles.dirty, saving: Profiles.saving})
+        }
+    }
+}

@@ -72,6 +72,17 @@ fn catalog() -> Value {
 }
 
 #[test]
+fn info_reports_the_saved_design_without_escapes_or_paths() {
+    let env = Sandbox::new();
+    env.apply("canvas");
+    let out = env.call(&["info"], b"", true);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains(concat!("Korsi Desktop ", env!("CARGO_PKG_VERSION"))));
+    assert!(text.contains("Canvas") && text.contains("Off"));
+    assert!(!text.contains(['/', '\x1b']));
+}
+
+#[test]
 fn reads_and_validation_do_not_create_a_profile() {
     let env = Sandbox::new();
     let profile = env.export();
