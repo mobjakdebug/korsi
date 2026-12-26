@@ -2,14 +2,17 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../forma" as F
 import "../models"
+import "../models/Geometry.js" as Geometry
 
 FocusScope {
     id: widgets
+    readonly property var boxes: Geometry.widgets(Session.profile, width, height)
     signal calendarRequested()
     signal notesRequested()
     Loader {
         active: Session.profile.clock
-        x: 20; y: 20
+        x: widgets.boxes.clock.x; y: widgets.boxes.clock.y
+        scale: widgets.boxes.clock.scale; transformOrigin: Item.TopLeft
         sourceComponent: Surface {
             objectName: "widget-clock"
             width: 252; height: 132
@@ -36,11 +39,11 @@ FocusScope {
     }
     Loader {
         active: Session.profile.notes
-        x: widgets.width - width - 20; y: Session.profile.clock && widgets.width < 550 ? 170 : 20
+        x: widgets.boxes.notes.x; y: widgets.boxes.notes.y
+        scale: widgets.boxes.notes.scale; transformOrigin: Item.TopLeft
         sourceComponent: Surface {
             objectName: "widget-notes"
-            width: Math.min(280, widgets.width - (Session.profile.clock && widgets.width >= 550 ? 314 : 40))
-            height: Math.min(212, widgets.height - parent.y - 20)
+            width: 280; height: 212
             F.Icon { x: 18; y: 18; symbol: "sticky-note"; color: F.Style.accent }
             F.Label { x: 46; y: 18; text: "Notes"; size: 14; weight: Font.DemiBold }
             F.Action {

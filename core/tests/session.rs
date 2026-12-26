@@ -368,6 +368,8 @@ fn kdl_is_a_validated_private_include_and_unchanged_styles_do_not_reload() {
         "focus-ring { on;",
         "shadow { off;",
         "animations { off;",
+        "Mod+Space repeat=false",
+        "Mod+Comma repeat=false",
     ] {
         assert!(kdl.contains(token), "{kdl}");
     }
@@ -389,4 +391,26 @@ fn kdl_is_a_validated_private_include_and_unchanged_styles_do_not_reload() {
     symlink(s.0.join("gio"), &file).unwrap();
     s.run(&style, false);
     assert!(file.is_symlink());
+}
+
+#[test]
+fn style_uses_fixed_shortcuts_and_palette_accents() {
+    let s = Session::new();
+    let mut p = s.run(&["profile", "defaults"], true);
+    p["accent"] = json!("rose");
+    p["launcherKey"] = json!("k");
+    p["studioKey"] = json!("i");
+    let file = s.0.join("korsi.test/appearance.kdl");
+    for (theme, expected) in [
+        ("tide", "#FFADC8"),
+        ("porcelain", "#A11B52"),
+        ("contrast", "#FFE453"),
+    ] {
+        p["theme"] = json!(theme);
+        s.run(&["niri", "style", &p.to_string()], true);
+        let kdl = fs::read_to_string(&file).unwrap();
+        assert!(kdl.contains(expected) && kdl.contains("Mod+K ") && kdl.contains("Mod+I "));
+    }
+    p["studioKey"] = json!("anything else");
+    s.run(&["niri", "style", &p.to_string()], false);
 }

@@ -11,10 +11,17 @@ FocusScope {
     readonly property int reserve: Session.barHeight + Session.margin + 8
     readonly property int available: height - reserve - 12
     focus: true
-    Shortcut { sequences: ["Escape", "Ctrl+W"]; onActivated: Live.dismiss() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: Live.panel === "studio"; onActivated: Profiles.undo() }
-    Shortcut { sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]; enabled: Live.panel === "studio"; onActivated: Profiles.redo() }
-    Shortcut { sequence: "Ctrl+S"; enabled: Live.panel === "studio"; onActivated: Profiles.apply() }
+    Binding {
+        target: Live; property: "interactive"
+        value: scene.activeFocus && !!content.item && !enter.running
+        restoreMode: Binding.RestoreValue
+    }
+    Shortcut { sequence: "Escape"; enabled: !Designs.dialogOpen; onActivated: Live.dismiss() }
+    Shortcut { sequence: "Ctrl+W"; onActivated: Live.dismiss() }
+    readonly property bool editing: Live.panel === "studio" && !Designs.dialogOpen
+    Shortcut { sequence: "Ctrl+Z"; enabled: scene.editing; onActivated: Profiles.undo() }
+    Shortcut { sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]; enabled: scene.editing; onActivated: Profiles.redo() }
+    Shortcut { sequence: "Ctrl+S"; enabled: scene.editing; onActivated: Profiles.apply() }
     Rectangle { anchors.fill: parent; color: "#49040812"; visible: scene.centered }
     MouseArea {
         anchors.fill: parent; acceptedButtons: Qt.AllButtons
@@ -25,9 +32,11 @@ FocusScope {
         focus: true
         width: Math.min(content.implicitWidth, scene.width - 24)
         height: Math.min(content.implicitHeight, scene.available)
-        x: scene.centered || (Live.panel === "calendar" && !Session.edge) ? Math.round((scene.width - width) / 2)
+        x: Live.panel === "context" ? Math.max(12, Math.min(Session.menuX, scene.width - width - 12))
+            : scene.centered || (Live.panel === "calendar" && !Session.edge) ? Math.round((scene.width - width) / 2)
             : Math.min(scene.width - 12, (scene.width + (Session.compact ? 920 : scene.width)) / 2) - width
-        y: scene.centered ? Math.round((Session.barTop ? scene.reserve : 12) + (scene.available - height) * 0.44)
+        y: Live.panel === "context" ? Math.max(Session.barTop ? scene.reserve : 12, Math.min(Session.menuY, scene.height - height - (Session.barTop ? 12 : scene.reserve)))
+            : scene.centered ? Math.round((Session.barTop ? scene.reserve : 12) + (scene.available - height) * 0.44)
             : Session.barTop ? scene.reserve : scene.height - scene.reserve - height
         F.Shadow { depth: 10; visible: Session.profile.shadows && !F.Style.contrast }
         Rectangle {
@@ -42,6 +51,7 @@ FocusScope {
             sourceComponent: {
                 switch (Live.panel) {
                 case "launcher": return launcher
+                case "context": return contextMenu
                 case "quick": return quick
                 case "calendar": return calendar
                 case "notifications": return notifications
@@ -69,13 +79,14 @@ FocusScope {
         F.Label { id: statusText; anchors.centerIn: parent; width: parent.width - 32; size: 13; text: Live.status }
     }
     Component { id: launcher; LiveLauncher {} }
+    Component { id: contextMenu; Panels.ContextMenu { nested: true } }
     Component { id: quick; LiveSettings {} }
     Component { id: notifications; AlertCenter {} }
     Component { id: calendar; Panels.CalendarPanel {} }
     Component {
         id: studio
         Item {
-            implicitWidth: 880; implicitHeight: 586
+            implicitWidth: 1112; implicitHeight: 632
             Image {
                 x: 18; y: 14; width: 28; height: 28
                 sourceSize: Qt.size(28, 28); source: F.Style.asset("icons/apps/lahaf.svg")
@@ -89,10 +100,10 @@ FocusScope {
                 F.Action {
                     primary: true; symbol: "check"; height: 32
                     text: Profiles.saving ? "Saving…" : Profiles.dirty ? "Apply" : "Done"
-                    enabled: !Profiles.saving
+                    enabled: !Profiles.busy
                     onClicked: Profiles.dirty ? Profiles.apply() : Live.dismiss()
                 }
-                F.Action { symbol: "x"; flat: true; hint: "Close Studio"; enabled: !Profiles.saving; onClicked: Live.dismiss() }
+                F.Action { symbol: "x"; flat: true; hint: "Close Studio"; enabled: !Profiles.busy; onClicked: Live.dismiss() }
             }
             Rectangle { y: 55; height: 1; width: parent.width; color: F.Style.divider }
             Studio { anchors.fill: parent; anchors.topMargin: 56; nested: true; enabled: !Profiles.saving }
@@ -139,7 +150,7 @@ FocusScope {
             implicitWidth: 434; implicitHeight: 216
             Image { x: 24; y: 24; width: 42; height: 42; source: F.Style.asset(F.Style.light ? "brand/korsi-dark.svg" : "brand/korsi.svg") }
             F.Label { x: 80; y: 22; text: "Korsi Desktop"; size: 21; weight: Font.DemiBold }
-            F.Label { x: 80; y: 52; text: "Aurora 0.2  ·  Nested Wayland session"; size: 13; color: F.Style.muted }
+            F.Label { x: 80; y: 52; text: "Aurora 0.3  ·  Nested Wayland session"; size: 13; color: F.Style.muted }
             F.Label {
                 x: 24; y: 90; width: parent.width - 48; wrapMode: Text.WordWrap; color: F.Style.muted
                 text: "Save your work before leaving. Niri will ask for confirmation before closing these windows."

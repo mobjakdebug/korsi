@@ -55,6 +55,13 @@ TestCase {
                     checkPair(palette, ink, surface)
             }
             checkPair(palette, "onAccent", "accent")
+            for (const id of Profiles.choices.accent) {
+                const colors = Object.assign({}, palette, {accent: F.Style.accentFor(palette, id)})
+                if (palette.id === "contrast" || id === "auto") compare(colors.accent, palette.accent)
+                for (const surface of ["background", "panel", "surface", "raised"])
+                    checkPair(colors, "accent", surface)
+                checkPair(colors, "onAccent", "accent")
+            }
         }
     }
 }

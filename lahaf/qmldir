@@ -3,3 +3,8 @@ Appearance 1.0 Appearance.qml
 LayoutPicker 1.0 LayoutPicker.qml
 Properties 1.0 Properties.qml
 ProfilePicker 1.0 ProfilePicker.qml
+Stage 1.0 Stage.qml
+MiniDesktop 1.0 MiniDesktop.qml
+BarModules 1.0 BarModules.qml
+History 1.0 History.qml
+PerformancePanel 1.0 PerformancePanel.qml

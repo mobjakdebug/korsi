@@ -74,6 +74,16 @@ def click(x, y, button=1):
     time.sleep(0.14)
 
 
+def drag(x, y, dx, dy):
+    xdo('mousemove', '--window', WINDOW, x, y, 'mousedown', 1)
+    try:
+        for step in range(1, 7):
+            xdo('mousemove', '--window', WINDOW, x + dx * step // 6, y + dy * step // 6)
+            time.sleep(0.04)
+    finally:
+        xdo('mouseup', 1)
+
+
 def capture(name):
     if CAPTURE:
         # Avoid both tooltips and Niri's upper-left hot corner at fractional scale.
@@ -280,7 +290,7 @@ def panel_ready(name):
     # Wayland surface its keyboard grab before sending another key.
     wait(lambda: any(layer['namespace'] == 'korsi-panel' and layer['keyboard_interactivity'] == 'Exclusive'
                      for layer in niri('layers')), 'keyboard grab for ' + name)
-    time.sleep(0.26)
+    expect(panel=name, interactive=True)
 
 
 def panel(sequence, name):
@@ -294,20 +304,75 @@ def close_panel():
     wait(lambda: not any(layer['namespace'] == 'korsi-panel' for layer in niri('layers')), 'release grab')
 
 
+def studio_page(name, *, bottom=False):
+    # At 1280x800 Studio moves up 48 px when the bar is at the bottom.
+    pages = ['appearance', 'layout', 'bar', 'dock', 'widgets', 'windows',
+             'motion', 'shortcuts', 'profiles', 'history', 'performance']
+    click(172, 188 + 42 * pages.index(name) - (48 if bottom else 0))
+    expect(panel='studio', page=name)
+
+
+def test_live_controls(first, second):
+    # Start on the wallpaper so there is always a route back to Studio,
+    # including when the host desktop claims the user's chosen shortcuts.
+    click(450, 330, 3)
+    panel_ready('context')
+    capture('context')
+    click(552, 358)
+    panel_ready('studio')
+    expect(page='appearance')
+    appearance = next(HOME.glob('korsi.*/appearance.kdl'))
+    original = appearance.read_text()
+    click(1120, 394)  # Rose
+    wait(lambda: '#FFADC8' in appearance.read_text(), 'custom focus ring')
+    click(1160, 706)  # Increase only Korsi's scale
+    expect(uiScale=105)
+    assert niri('outputs')['winit']['logical']['scale'] == 1
+    capture('scaled-studio')
+    key('ctrl+z')
+    expect(uiScale=100)
+    studio_page('shortcuts')
+    click(1013, 277)  # Alt+K
+    click(1114, 365)  # Alt+U
+    click(1082, 434)  # Workspace swipe
+    wait(lambda: all(f'Mod+{key} ' in appearance.read_text() for key in ('K', 'U')), 'changed shortcuts')
+    capture('shortcuts')
+    click(172, 702)  # View desktop
+    expect(panel='', dirty=True)
+    drag(452, 32, -135, 0)
+    expect(workspace=second)
+    drag(318, 32, 135, 0)
+    expect(workspace=first)
+    panel('alt+k', 'launcher')
+    close_panel()
+    panel('alt+u', 'studio')
+    for _ in range(4):
+        key('ctrl+z')
+    expect(dirty=False)
+    wait(lambda: appearance.read_text() == original, 'undo the accent and both shortcuts')
+    studio_page('performance')
+    click(1100, 339)  # Explicit frame test, before the power saver test
+    expect(timed=True, measuring=False)
+    capture('timing')
+    studio_page('appearance')
+    close_panel()
+    print('Wallpaper menu, custom accent, interface scale, shortcuts, workspace swipe and frame timing passed.', flush=True)
+
+
 def test_dock_edges():
     # Preview each position while a tiled app covers the work area. Walk
     # through the real layer-shell input masks, including a shared bottom edge.
     for side, choice, x, y, button_x, button_y in [
-            ('left', 830, 0, 425, 47, 365), ('right', 918, 1279, 425, 1233, 365),
-            ('bottom', 748, 640, 799, 573, 701)]:
+            ('left', 968, 0, 425, 47, 365), ('right', 1047, 1279, 425, 1233, 365),
+            ('bottom', 889, 640, 799, 573, 701)]:
         panel('alt+comma', 'studio')
-        click(294, 342)  # Dock
+        studio_page('dock')
         click(choice, 277)
         if side == 'bottom':
-            click(294, 298)  # Bar
-            click(1007, 277)  # Bottom
+            studio_page('bar')
+            click(1126, 249)  # Bottom
         expect(dirty=True)
-        click(286, 630 if side == 'bottom' else 676)  # Preview desktop
+        click(172, 654 if side == 'bottom' else 702)  # View desktop
         expect(panel='')
         time.sleep(0.35)
         xdo('mousemove', '--window', WINDOW, x, y)
@@ -320,7 +385,7 @@ def test_dock_edges():
     panel('alt+comma', 'studio')
     key('ctrl+z')  # Restore the top bar; the dock is already back at the bottom.
     expect(dirty=False)
-    click(295, 210)  # Appearance
+    studio_page('appearance')
     close_panel()
     print('Tiled-window dock reveal at both sides and above the bottom bar passed.', flush=True)
 
@@ -390,25 +455,57 @@ def test_studio():
     capture('studio')
     appearance = next(HOME.glob('korsi.*/appearance.kdl'))
     saved = appearance.read_text()
-    click(811, 344)  # Tide
+    click(904, 337)  # Tide
     expect(dirty=True)
     wait(lambda: '#71DFCE' in appearance.read_text(), 'Tide focus ring')
     key('ctrl+z')
     expect(dirty=False)
     wait(lambda: appearance.read_text() == saved, 'restore KDL')
     key('ctrl+shift+z')
-    click(802, 601)  # Depth
-    click(306, 256)  # Layout
-    click(905, 562)  # Canvas
+    click(995, 579)  # Depth
+    studio_page('layout')
+    click(1091, 485)  # Canvas
     expect(layout='canvas', dirty=True)
+    studio_page('widgets')
+    drag(338, 280, 76, 62)
+    expect(dirty=True)
+    key('ctrl+z')  # One drag is one edit.
+    capture('widgets')
+    studio_page('profiles')
+    click(879, 270)  # Save a copy
+    xdo('type', 'Evening')
+    key('Return')
+    expect(designs=1, dirty=True)
+    copy = json.loads(run('./korsi', 'profile', 'export', 'Evening'))
+    assert (copy['layout'], copy['theme'], copy['wallpaper']) == ('canvas', 'tide', 'depth'), copy
+    assert copy['clockX'] == copy['clockY'] == 0
+    assert json.loads(run('./korsi', 'profile', 'export'))['layout'] == 'flow'
+    studio_page('history')
+    capture('history')
+    studio_page('performance')
+    click(994, 260)
+    expect(measuring=True)
+    expect(measured=True)
+    click(856, 493)  # Set baseline
+    expect(baseline=True)
+    # Retain the reference but exclude all samples from the old draft. Return
+    # to the same page for the comparison, then undo before applying the copy.
+    studio_page('widgets')
+    click(1148, 472)  # Hide Notes
+    expect(measured=False, measuring=True, baseline=True)
+    studio_page('performance')
+    expect(measured=True, baseline=True)
+    capture('performance')
+    key('ctrl+z')
+    expect(measured=False, measuring=True, baseline=True)
     key('Escape')
-    expect(panel='confirm')
+    expect(panel='confirm', measuring=False, measured=False, baseline=False)
     key('Escape')
     expect(panel='studio')
     key('ctrl+s')
     expect(dirty=False, saving=False)
     data = json.loads(run('./korsi', 'profile', 'export'))
-    assert (data['layout'], data['theme'], data['wallpaper']) == ('canvas', 'tide', 'depth'), data
+    assert data == copy, data
     close_panel()
     wait(lambda: all(layer['namespace'] != 'korsi-dock' for layer in niri('layers')), 'hidden dock')
     key('alt+1')
@@ -427,21 +524,21 @@ def test_studio():
     panel_ready('calendar')
     close_panel()
     panel('alt+comma', 'studio')
-    click(303, 211)  # Appearance
-    click(660, 344)  # Porcelain
-    click(950, 494)  # Mist
-    click(306, 256)  # Layout
-    click(905, 360)  # Edge
+    studio_page('appearance')
+    click(1088, 277)  # Porcelain
+    click(1117, 503)  # Mist
+    studio_page('layout')
+    click(1091, 341)  # Edge
     expect(layout='edge', dirty=True)
     capture('edge')
-    click(303, 163)  # Appearance (the bar is now at the bottom)
-    click(991, 284)  # Contrast
-    click(966, 558)  # Prism
-    click(306, 210)  # Layout
-    click(540, 513)  # Focus
+    studio_page('appearance', bottom=True)
+    click(1088, 289)  # Contrast
+    click(1117, 531)  # Prism
+    studio_page('layout', bottom=True)
+    click(902, 437)  # Focus
     expect(layout='focus', dirty=True)
     wait(lambda: '#FFE453' in appearance.read_text(), 'Contrast focus ring')
-    click(288, 662)  # Preview desktop
+    click(172, 698)  # View desktop
     expect(panel='', dirty=True)
     panel('alt+space', 'launcher')
     wait(lambda: all(l['namespace'] != 'korsi-banner' for l in niri('layers')), 'preview message')
@@ -460,16 +557,20 @@ def test_studio():
     blocked = Path(os.environ['XDG_CONFIG_HOME']) / 'korsi/preview/.current.json.tmp'
     blocked.mkdir()
     panel('alt+comma', 'studio')
-    click(550, 339)  # Flow
+    click(341, 610)  # Flow in the live preview
     expect(layout='flow', dirty=True)
     key('ctrl+s')
     expect(panel='studio', layout='canvas', dirty=False, saving=False)
     assert json.loads(run('./korsi', 'profile', 'export')) == data
     blocked.rmdir()
+    key('ctrl+shift+z')
+    expect(layout='flow', dirty=True)
+    key('ctrl+z')
+    expect(layout='canvas', dirty=False)
     close_panel()
     key('alt+2')
     expect(windows=1)
-    print('Studio edits, all layouts, generated KDL, undo/redo, save, discard and rollback passed.', flush=True)
+    print('Studio, layouts, generated KDL, library, measurement, undo/redo, save, discard and rollback passed.', flush=True)
 
 
 def verify(args):
@@ -500,6 +601,7 @@ def verify(args):
     key('alt+o')
     wait(lambda: not niri('overview-state')['is_open'], 'close overview')
     print('Bar, workspace IPC and English/Persian switching passed.', flush=True)
+    test_live_controls(initial['workspace'], str(second['id']))
 
     panel('alt+space', 'launcher')
     capture('launcher')
@@ -632,7 +734,7 @@ def verify(args):
     assert len(instances) == 1, instances
     pid = instances[0]['pid']
     os.kill(pid, signal.SIGKILL)
-    expect(connected=True, windows=1, pins=1, layout='canvas', notifications=0)
+    expect(connected=True, windows=1, pins=1, layout='canvas', notifications=0, designs=1, measuring=False)
     assert json.loads(run(QS, '-p', 'session.qml', 'list', '-j'))[0]['pid'] != pid
     wait(lambda: any(layer['namespace'] == 'korsi-wallpaper' and layer['keyboard_interactivity'] == 'OnDemand'
                      for layer in niri('layers')), 'Canvas notes ready after restart')
@@ -687,10 +789,88 @@ def wayland_host(stack):
     return match.group(1)
 
 
+@contextmanager
+def nested(env, *options):
+    global WINDOW
+    with process(['./korsi', 'session', *options], 'session', env) as session:
+        sock = wait(lambda: next(HOME.glob('niri.*.sock'), None), 'Niri IPC socket')
+        os.environ.update(NIRI_SOCKET=str(sock), WAYLAND_DISPLAY=sock.name.split('.')[1], QT_QPA_PLATFORM='wayland')
+        try:
+            if 'DISPLAY' in env:
+                WINDOW = wait(lambda: run('xdotool', 'search', '--onlyvisible', '--name', '^niri$', check=False), 'nested display').splitlines()[0]
+            assert '1280x800' in xdo('getwindowgeometry', WINDOW)
+            xdo('windowfocus', WINDOW)
+            xdo('mousemove', '--window', WINDOW, 6, 6)
+            yield
+            check_log()
+        except BaseException:
+            print('Last state:', state(), '\n', shell_log()[-2400:], file=sys.stderr)
+            capture('failure')
+            raise
+        finally:
+            run('niri', 'msg', 'action', 'quit', '-s', check=False)
+            session.wait(timeout=8)
+        assert session.returncode == 0 and not list(HOME.glob('korsi.*'))
+
+
+def test_recovery(env):
+    config = Path(os.environ['XDG_CONFIG_HOME']) / 'korsi'
+    active = config / 'preview/current.json'
+    saved = json.loads(active.read_bytes())
+
+    def contents():
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in config.rglob('*') if p.is_file()}
+
+    before = contents()
+    with nested(env, '--safe-mode'):
+        expect(connected=True, apps=1, layout='flow', designs=0, persistent=False, safe=True,
+               devices=False, pins=0, damaged=False)
+        panel('alt+space', 'launcher')
+        xdo('type', 'foot')
+        key('ctrl+p')
+        expect(pins=1)
+        close_panel()
+        panel('alt+comma', 'studio')
+        click(586, 604)  # Focus in the live preview
+        expect(dirty=True, layout='focus')
+        studio_page('profiles')
+        click(879, 270)
+        xdo('type', 'Temporary')
+        key('Return')
+        expect(designs=1)
+        key('ctrl+s')
+        expect(dirty=False, persistent=False)
+        close_panel()
+    assert contents() == before, 'Safe mode changed a persistent store'
+
+    # Prepare a known recovery point, then damage the disposable active file.
+    run('./korsi', 'profile', 'apply', 'edge')
+    active.write_bytes(b'{broken')
+    before = contents()
+    with nested(env):
+        expect(connected=True, apps=1, layout='flow', designs=1, persistent=False, safe=False,
+               pins=1, damaged=True)
+        panel('alt+comma', 'studio')
+        studio_page('profiles')
+        capture('recovery')
+        assert contents() == before, 'Startup silently changed a damaged profile'
+        click(922, 325)  # Recover previous design
+        key('space')  # Confirm
+        expect(damaged=False, layout='canvas', persistent=True, dirty=False)
+        assert json.loads(active.read_bytes()) == saved
+        wait(lambda: '#71DFCE' in next(HOME.glob('korsi.*/appearance.kdl')).read_text(), 'recovered focus ring')
+        close_panel()
+    print('Nested safe mode, temporary pins and copies, damaged startup and confirmed recovery passed.', flush=True)
+
+
 def main(args):
     global WINDOW
     os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = os.environ['DBUS_SESSION_BUS_ADDRESS']
     application()
+    manual = Path(os.environ['XDG_CONFIG_HOME']) / 'niri/config.kdl'
+    manual.parent.mkdir(parents=True)
+    manual.write_text('// Manually maintained host configuration.\n')
+    unchanged = manual.stat().st_mtime_ns, manual.read_bytes()
     with ExitStack() as stack:
         if args.services:
             virtual_devices(stack)
@@ -701,24 +881,10 @@ def main(args):
             WINDOW = wayland_host(stack)
             env.pop('DISPLAY')
             env['WAYLAND_DISPLAY'] = 'test-host'
-        session = stack.enter_context(process(['./korsi', 'session'] + (['--devices'] if args.audio or args.services else []), 'session', env))
-        sock = wait(lambda: next(HOME.glob('niri.*.sock'), None), 'Niri IPC socket')
-        os.environ.update(NIRI_SOCKET=str(sock), WAYLAND_DISPLAY=sock.name.split('.')[1], QT_QPA_PLATFORM='wayland')
-        try:
-            if not args.wayland:
-                WINDOW = wait(lambda: run('xdotool', 'search', '--onlyvisible', '--name', '^niri$', check=False), 'nested display').splitlines()[0]
-            assert '1280x800' in xdo('getwindowgeometry', WINDOW)
-            xdo('windowfocus', WINDOW)
-            xdo('mousemove', '--window', WINDOW, 6, 6)
+        with nested(env, *(['--devices'] if args.audio or args.services else [])):
             verify(args)
-        except BaseException:
-            print('Last state:', state(), '\n', shell_log()[-2400:], file=sys.stderr)
-            capture('failure')
-            raise
-        finally:
-            run('niri', 'msg', 'action', 'quit', '-s', check=False)
-            session.wait(timeout=8)
-        assert session.returncode == 0 and not list(HOME.glob('korsi.*'))
+        test_recovery(env)
+        assert (manual.stat().st_mtime_ns, manual.read_bytes()) == unchanged
 
 
 if __name__ == '__main__':

@@ -5,12 +5,11 @@ dir=$(mktemp -d "$XDG_RUNTIME_DIR/korsi.XXXXXXXX")
 trap 'rm -rf -- "$dir"' EXIT
 export KORSI_SESSION_DIR=$dir
 cp -- "$KORSI_ROOT/session/niri.kdl" "$dir/config.kdl"
-if profile=$("$KORSI_BACKEND" profile export); then
-    "$KORSI_BACKEND" niri style "$profile"
-else
-    # A corrupt profile is left untouched. The shell will offer recovery.
-    touch "$dir/appearance.kdl"
+if [[ $KORSI_SAFE == 1 ]] || ! profile=$("$KORSI_BACKEND" profile export); then
+    # Keep both shortcuts available even with a missing or damaged profile.
+    profile=$("$KORSI_BACKEND" profile defaults)
 fi
+"$KORSI_BACKEND" niri style "$profile"
 niri validate -c "$dir/config.kdl"
 niri -c "$dir/config.kdl" -- bash "$KORSI_ROOT/session/start.sh"
 if [[ -f $dir/shell-failed ]]; then

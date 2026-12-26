@@ -24,7 +24,20 @@ Item {
             desktop.height = 800
             Profiles.persistent = false
             Profiles.saving = false
-            Profiles.copies = []
+            Profiles.previous = null
+            Profiles.damaged = false
+            Designs.copies = []
+            Designs.previous = []
+            Designs.connected = false
+            Designs.damaged = false
+            Designs.pending = ""
+            Designs.canRestore = false
+            Designs.error = ""
+            Performance.available = false
+            Performance.enabled = false
+            Performance.failed = false
+            Performance.baseline = null
+            Performance.reset()
             verify(Profiles.load(Profiles.defaults))
             Session.tasks = ({})
             Session.switchTo(0)
@@ -69,6 +82,338 @@ Item {
 
         function input(text) {
             for (let i = 0; i < text.length; ++i) keyClick(text[i])
+        }
+
+        function drag(name, dx, dy) {
+            settle()
+            const item = control(name)
+            // The miniature is scaled, and the actual Studio window can move
+            // when its dock or bar changes. Move the pointer in desktop space.
+            const pt = item.mapToItem(desktop, item.width / 2, item.height / 2)
+            mouseDrag(desktop, pt.x, pt.y, dx, dy)
+            settle()
+        }
+
+        function test_interactive_preview_and_comparison() {
+            click("dock-studio")
+            const mini = control("mini-desktop")
+            drag("move-bar", 0, 220)
+            compare(Session.studioPage, "bar")
+            compare(Profiles.draft.bar, "bottom")
+            compare(Profiles.past.length, 1)
+            click("undo")
+            drag("move-dock", -219, -135)
+            compare(Session.studioPage, "dock")
+            compare(Profiles.draft.dock, "left")
+            compare(Profiles.past.length, 1)
+            click("preset-canvas")
+            compare(Profiles.draft.layout, "canvas")
+            click("compare-design")
+            compare(mini.design.layout, "flow")
+            verify(!mini.editable)
+            compare(Profiles.draft.layout, "canvas")
+            click("compare-design")
+            verify(mini.editable)
+            drag("move-clock", 89, 80)
+            compare(Session.studioPage, "widgets")
+            verify(Profiles.draft.clockX > 10 && Profiles.draft.clockY > 12)
+            compare(Profiles.past.length, 3)
+            drag("size-clock", 23, 14)
+            verify(Profiles.draft.clockSize > 100)
+            compare(Profiles.past.length, 4)
+            click("undo")
+            compare(Profiles.draft.clockSize, 100)
+            drag("move-notes", -38, 95)
+            verify(Profiles.draft.notesX < 100 && Profiles.draft.notesY > 0)
+            drag("size-notes", -20, -10)
+            verify(Profiles.draft.notesSize < 100)
+            compare(Profiles.past.length, 5)
+            click("compare-design")
+            click("apply")
+            verify(mini.editable && !Profiles.dirty)
+            compare(mini.design.layout, "canvas")
+            compare(Profiles.saved.notesSize, Profiles.draft.notesSize)
+        }
+
+        function test_bar_drag_keyboard_and_swipe() {
+            click("dock-studio")
+            click("page-bar")
+            drag("module-launcher", 176, 0)
+            compare(Profiles.draft.barOrder.split(",")[3], "launcher")
+            const brand = control("bar-launcher")
+            verify(brand.mapToItem(desktop, 0, 0).x > desktop.width / 2)
+            verify(control("module-launcher").activeFocus)
+            keyClick(Qt.Key_Left)
+            settle()
+            compare(Profiles.draft.barOrder.split(",")[2], "launcher")
+            const center = brand.mapToItem(desktop, brand.width / 2, brand.height / 2)
+            verify(Math.abs(center.x - desktop.width / 2) < 2)
+            click("module-later")
+            compare(Profiles.draft.barOrder.split(",")[3], "launcher")
+            click("reset-page")
+            compare(Profiles.draft.barOrder, Profiles.defaults.barOrder)
+            mouseDrag(control("bar"), 440, 20, -120, 0)
+            compare(Session.workspace, 0)
+            click("page-shortcuts")
+            click("toggle-barSwipe")
+            mouseDrag(control("bar"), 440, 20, -120, 0)
+            compare(Session.workspace, 1)
+            mouseDrag(control("bar"), 440, 20, 120, 0)
+            compare(Session.workspace, 0)
+            verify(Session.activeId === "studio")
+        }
+
+        function test_shortcuts_accent_font_and_scale() {
+            click("dock-studio")
+            click("accent-rose")
+            compare(F.Style.accent.toString(), "#ffadc8")
+            click("theme-porcelain")
+            compare(F.Style.accent.toString(), "#a11b52")
+            click("theme-contrast")
+            compare(F.Style.accent.toString(), "#ffe453")
+            verify(!control("accent-amber").enabled)
+            click("theme-tide")
+            click("option-font-vazirmatn")
+            compare(F.Style.font, F.Style.persian)
+            control("scale-up").forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            compare(Profiles.draft.uiScale, 105)
+            compare(desktop.scale, 1.05)
+            compare(Session.scaleFor(720, 500), 1)
+            keySequence("Ctrl+Z")
+            compare(desktop.scale, 1)
+            click("page-shortcuts")
+            click("option-launcherKey-k")
+            click("option-studioKey-u")
+            keySequence("Ctrl+S")
+            click("apply")
+            keySequence("Ctrl+U")
+            compare(Session.activeId, "studio")
+            keySequence("Ctrl+K")
+            compare(Session.panel, "launcher")
+            keyClick(Qt.Key_Escape)
+            click("page-shortcuts")
+            click("reset-page")
+            compare(Session.launcherKey, "Space")
+            compare(Session.studioKey, ",")
+        }
+
+        function test_named_designs_and_json() {
+            click("dock-studio")
+            click("theme-tide")
+            click("page-profiles")
+            click("copy-profile")
+            const name = control("design-field")
+            verify(name.activeFocus && Designs.dialogOpen)
+            keyClick(Qt.Key_Escape)
+            verify(!name.visible && !Designs.dialogOpen && !Session.panel)
+            click("copy-profile")
+            name.text = "✦"
+            click("confirm-design")
+            verify(!!Designs.error && !Designs.copies.length)
+            name.forceActiveFocus()
+            name.selectAll()
+            input("flow")
+            keyClick(Qt.Key_Return)
+            verify(!!Designs.error && !Designs.copies.length)
+            keySequence("Ctrl+A")
+            input("desk")
+            keyClick(Qt.Key_Return)
+            settle()
+            compare(Designs.copies[0].name, "desk")
+            verify(!Designs.dialogOpen)
+            click("remove-copy-0")
+            keyClick(Qt.Key_Escape)
+            verify(!Designs.dialogOpen && !Session.panel && Designs.copies.length === 1)
+            click("rename-copy-0")
+            input("work")
+            click("confirm-design")
+            compare(Designs.copies[0].name, "work")
+            click("export-design")
+            const json = control("design-json").text
+            compare(Profiles.parse(json).theme, "tide")
+            click("cancel-design")
+            click("discard-profile")
+            click("replace-copy-0")
+            click("confirm-design")
+            compare(Designs.copies[0].data.theme, "eclipse")
+            click("restore-library")
+            click("confirm-design")
+            compare(Designs.copies[0].data.theme, "tide")
+            click("import-design")
+            const inputArea = control("design-json")
+            inputArea.text = '{"command":"not allowed"}'
+            click("confirm-design")
+            verify(!!Designs.error && !Profiles.dirty)
+            inputArea.text = json
+            click("confirm-design")
+            verify(!Designs.dialogOpen && Profiles.dirty)
+            compare(Profiles.draft.theme, "tide")
+            keySequence("Ctrl+Z")
+            verify(!Profiles.dirty)
+        }
+
+        function test_library_conflict() {
+            Designs.connected = true
+            Designs.load({revision: "before", copies: [{name: "Day", data: Profiles.defaults}]})
+            click("dock-studio")
+            click("theme-tide")
+            click("page-profiles")
+            click("remove-copy-0")
+            click("confirm-design")
+            verify(Profiles.busy && Designs.dialogOpen)
+            Designs.finish(true, {conflict: {revision: "newer", copies: [{name: "Night", data: Profiles.defaults}]}})
+            settle()
+            verify(!Profiles.busy && !Designs.dialogOpen && !!Designs.error)
+            compare(control("use-copy-0").text, "Night")
+            compare(Designs.revision, "newer")
+            compare(Profiles.draft.theme, "tide")
+            verify(Profiles.dirty)
+        }
+
+        function test_compact_json_keyboard() {
+            desktop.width = 720
+            desktop.height = 500
+            Profiles.edit("gap", 32)
+            Profiles.edit("barHeight", 56)
+            Profiles.edit("dockSize", 60)
+            Session.customize("profiles")
+            settle()
+            const pane = control("studio-pane")
+            const inView = item => item.mapToItem(pane, 0, 0).y >= 0
+                && item.mapToItem(pane, 0, item.height).y <= pane.height
+            click("import-design")
+            const editor = control("design-json")
+            const preview = control("confirm-design")
+            verify(editor.activeFocus)
+            tryVerify(() => inView(editor) && inView(preview))
+            keyClick(Qt.Key_Tab)
+            verify(preview.activeFocus)
+            compare(editor.text, "")
+            keyClick(Qt.Key_Space)
+            settle()
+            verify(!!Designs.error && inView(preview))
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            verify(editor.activeFocus)
+            editor.text = JSON.stringify(Profiles.defaults, null, 2)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Space)
+            verify(!Designs.dialogOpen && !Profiles.dirty)
+            settle()
+            click("export-design")
+            verify(control("design-json").activeFocus)
+            tryVerify(() => inView(control("cancel-design")))
+            keyClick(Qt.Key_Tab)
+            verify(control("confirm-design").activeFocus)
+            keyClick(Qt.Key_Escape)
+            verify(!Designs.dialogOpen)
+        }
+
+        function test_review_and_recovery() {
+            click("dock-studio")
+            click("theme-tide")
+            click("wall-depth")
+            click("review-changes")
+            compare(Session.studioPage, "history")
+            click("history-step-0")
+            verify(!Profiles.dirty && Profiles.future.length === 2)
+            click("history-step-1")
+            compare(Profiles.draft.theme, "tide")
+            compare(Profiles.draft.wallpaper, "fold")
+            click("history-revert")
+            verify(!Profiles.dirty && !Profiles.future.length)
+            click("undo")
+            Profiles.persistent = true
+            click("apply")
+            verify(Profiles.saving)
+            Profiles.complete(false)
+            verify(!Profiles.dirty && !!Profiles.problem)
+            click("redo")
+            compare(Profiles.draft.theme, "tide")
+            verify(!Profiles.problem)
+        }
+
+        function test_performance_panel() {
+            Performance.available = true
+            Session.powerSaver = false
+            click("dock-studio")
+            tryCompare(control("window-studio"), "opacity", 1)
+            click("page-performance")
+            verify(!Performance.active)
+            click("measure-frames")
+            tryVerify(() => Performance.frameInterval > 0, 4000)
+            const measured = Performance.frameInterval
+            click("measure-shell")
+            verify(Performance.active)
+            for (let i = 0; i < 6; ++i) Performance.record({pssKiB: (20 + i) * 1024, cpu: i})
+            click("remember-performance")
+            compare(Performance.baseline.cpu, 3)
+            compare(Performance.baseline.frameInterval, measured)
+            for (let i = 0; i < 5; ++i) Performance.record({pssKiB: 23 * 1024 + 42, cpu: 2.99})
+            compare(control("difference-cpu").text, "0.0 pp")
+            compare(control("difference-memory").text, "0.0 MiB")
+            click("remember-performance")
+            for (let i = 0; i < 5; ++i) Performance.record({pssKiB: 23 * 1024 + 56, cpu: 2.94})
+            compare(control("difference-cpu").text, "-0.1 pp")
+            compare(control("difference-memory").text, "+0.1 MiB")
+            click("page-appearance")
+            click("theme-tide")
+            verify(Performance.active && !Performance.ready)
+            click("page-performance")
+            control("reduce-effects").forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            verify(!Profiles.draft.shadows && Profiles.draft.reduceMotion && Profiles.draft.opacity === 100)
+            verify(!control("measure-frames").enabled)
+            click("undo")
+            verify(Profiles.draft.shadows && !Profiles.draft.reduceMotion && Profiles.draft.opacity === 94)
+            click("preview-desktop")
+            verify(!Performance.active)
+            keyClick(Qt.Key_Escape)
+            tryCompare(Performance, "active", true)
+            click("apply")
+            click("apply")
+            tryVerify(() => !Performance.enabled && !Performance.baseline)
+        }
+
+        function test_compact_preview() {
+            desktop.width = 720
+            desktop.height = 500
+            click("dock-studio")
+            click("show-stage")
+            verify(control("studio-preview").compact)
+            click("move-bar")
+            compare(Session.studioPage, "bar")
+            compare(control("hide-stage").text, "Bar")
+            click("hide-stage")
+            click("option-bar-bottom")
+            compare(Profiles.draft.bar, "bottom")
+            control("page-performance").forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            compare(Session.studioPage, "performance")
+            verify(control("studio-nav").contentY > 0)
+            verify(!findChild(desktop, "mini-desktop"))
+        }
+
+        function test_page_defaults_follow_layout() {
+            click("dock-studio")
+            click("preset-canvas")
+            click("page-widgets")
+            click("toggle-clock")
+            verify(!Profiles.draft.clock)
+            click("reset-page")
+            verify(Profiles.draft.clock && Profiles.draft.notes)
+            click("preset-edge")
+            click("page-dock")
+            click("option-dock-left")
+            compare(Profiles.draft.dock, "left")
+            click("reset-page")
+            compare(Profiles.draft.dock, "off")
+            click("page-bar")
+            click("option-bar-top")
+            click("reset-page")
+            compare(Profiles.draft.bar, "bottom")
+            click("undo")
+            compare(Profiles.draft.bar, "top")
         }
 
         function test_appearance() {
@@ -143,6 +488,7 @@ Item {
             verify(control("task-studio").running)
             click("page-bar")
             click("option-bar-top")
+            control("toggle-showDate").forceActiveFocus(Qt.TabFocusReason)
             click("toggle-showDate")
             compare(Profiles.draft.bar, "top")
             verify(!Profiles.draft.showDate)
@@ -161,13 +507,15 @@ Item {
             compare(F.Style.normal, 0)
             click("page-profiles")
             click("copy-profile")
+            click("confirm-design")
             Session.powerSaver = true
             click("default-profile")
             verify(!Profiles.dirty)
             click("use-copy-0")
             compare(Profiles.draft.layout, "edge")
             click("remove-copy-0")
-            compare(Profiles.copies.length, 0)
+            click("confirm-design")
+            compare(Designs.copies.length, 0)
             click("discard-profile")
             verify(!Profiles.dirty)
         }

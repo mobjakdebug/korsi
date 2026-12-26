@@ -12,7 +12,6 @@ Window {
     visible: true
     color: "#14161B"
     Desktop {
-        anchors.fill: parent
         initialView: Qt.application.arguments[Qt.application.arguments.length - 1] || "customize"
     }
     Connections {

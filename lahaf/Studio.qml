@@ -15,12 +15,38 @@ Item {
         {id: "widgets", title: "Widgets", symbol: "grid-2x2"},
         {id: "windows", title: "Windows", symbol: "app-window"},
         {id: "motion", title: "Animations", symbol: "wind"},
-        {id: "profiles", title: "Profiles", symbol: "layers"}
+        {id: "shortcuts", title: "Shortcuts", symbol: "keyboard"},
+        {id: "profiles", title: "Profiles", symbol: "layers"},
+        {id: "history", title: "History", symbol: "history"},
+        {id: "performance", title: "Performance", symbol: "activity"}
     ]
     readonly property var page: pages.find(p => p.id === Session.studioPage) || pages[0]
-    readonly property int inset: width >= 780 ? 24 : 18
-    readonly property int railWidth: width >= 780 ? 196 : width >= 610 ? 170 : 58
-    readonly property bool tight: height < 420
+    readonly property bool wide: width >= 920
+    readonly property int inset: width >= 1040 ? 20 : 16
+    readonly property int railWidth: width >= 1000 ? 176 : width >= 610 ? 158 : 58
+    readonly property int inspectorWidth: wide ? Math.min(450, Math.round(width * .36)) : width - railWidth
+    readonly property bool tight: height < 516
+    property bool solo: false
+    readonly property bool hasNotice: !!Profiles.problem || Profiles.damaged || Designs.damaged
+    readonly property var host: Window.window
+    Binding {
+        target: Performance; property: "studioVisible"
+        value: studio.visible && !!studio.host && studio.host.visible && studio.host.visibility !== Window.Minimized
+        restoreMode: Binding.RestoreValue
+    }
+    Component.onDestruction: {
+        Profiles.endGesture()
+        Designs.dialogOpen = false
+        Performance.enabled = false
+        Performance.baseline = null
+        Performance.reset()
+    }
+    onWideChanged: solo = false
+    onPageChanged: {
+        if (pane) pane.contentY = 0
+        Profiles.endGesture()
+        if (wide) solo = false
+    }
 
     Item {
         id: rail
@@ -38,66 +64,116 @@ Item {
             id: navigation
             objectName: "studio-nav"
             anchors.fill: parent
-            anchors.bottomMargin: previewButton.height + 24
-            inset: studio.railWidth < 100 ? 5 : 12
-            spacing: studio.tight ? 1 : 4
+            anchors.bottomMargin: previewButton.height + 20
+            inset: studio.railWidth < 100 ? 5 : 10
+            spacing: studio.tight ? 1 : 3
             Repeater {
                 model: studio.pages
                 F.MenuRow {
                     required property var modelData
                     objectName: "page-" + modelData.id
                     width: navigation.body.width
-                    height: studio.tight ? 35 : 40
+                    height: studio.tight ? 34 : 39
+                    size: studio.railWidth >= 170 ? 14 : 13
+                    inset: studio.railWidth >= 170 ? 12 : 8
                     text: studio.railWidth >= 100 ? modelData.title : ""
                     hint: text ? "" : modelData.title
                     symbol: modelData.symbol
                     ink: active ? F.Style.accent : F.Style.alpha(F.Style.text, 0.88)
-                    active: studio.page.id === modelData.id
-                    onClicked: Session.studioPage = modelData.id
+                    active: !studio.solo && studio.page.id === modelData.id
+                    onClicked: { studio.solo = false; Session.studioPage = modelData.id }
                 }
             }
         }
         F.MenuRow {
             id: previewButton
             objectName: "preview-desktop"
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 }
-            text: studio.railWidth >= 190 ? "Preview desktop" : studio.railWidth >= 100 ? "Preview" : ""
-            hint: studio.nested ? "Hide Studio · Alt+, to return" : text ? "Hide windows temporarily" : "Preview desktop"
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
+            inset: studio.railWidth >= 170 ? 12 : 8
+            text: studio.railWidth >= 100 ? "View desktop" : ""
+            hint: studio.nested ? "Hide Studio · Alt+" + Session.studioKey + " to return" : "Hide windows temporarily"
             symbol: "eye"
             size: 13
             ink: F.Style.muted
             onClicked: {
                 if (studio.nested) {
                     Live.panel = ""
-                    Live.message("Previewing changes · Alt+, to return to Studio")
+                    Live.message("Previewing changes · Alt+" + Session.studioKey + " to return to Studio")
                 } else Session.preview()
             }
         }
     }
+    Rectangle {
+        id: notice
+        x: rail.width; width: studio.width - x
+        height: visible ? Math.max(48, warning.implicitHeight + 16) : 0
+        color: F.Style.surface; visible: studio.hasNotice
+        F.Label {
+            id: warning
+            anchors { left: parent.left; leftMargin: 18; right: help.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+            text: Profiles.problem || (Profiles.damaged ? "Your saved design couldn’t be read. Changes are temporary." : "Your library couldn’t be read. The active design is still available.")
+            color: F.Style.danger; size: 13; wrapMode: Text.WordWrap
+        }
+        F.Action {
+            id: help
+            anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            text: Profiles.problem ? "Redo" : "Recovery"
+            onClicked: {
+                if (Profiles.problem) Profiles.redo()
+                else { studio.solo = false; Session.studioPage = "profiles" }
+            }
+        }
+    }
+    Loader {
+        id: stage
+        anchors { left: rail.right; top: notice.bottom; bottom: parent.bottom }
+        width: studio.width - studio.railWidth - (studio.wide ? studio.inspectorWidth : 0)
+        active: studio.wide || studio.solo
+        sourceComponent: Stage {
+            compact: !studio.wide
+            nested: studio.nested
+            pageTitle: studio.page.title
+            onReturnRequested: studio.solo = false
+        }
+    }
+    Rectangle {
+        anchors { top: notice.bottom; bottom: parent.bottom; right: pane.left }
+        width: 1; color: F.Style.divider; visible: studio.wide
+    }
     F.ScrollPane {
         id: pane
         objectName: "studio-pane"
-        anchors { left: rail.right; right: parent.right; bottom: parent.bottom; top: parent.top }
+        anchors { right: parent.right; bottom: parent.bottom; top: notice.bottom }
+        visible: !studio.solo
+        width: studio.inspectorWidth
         inset: studio.inset
         bottomInset: 16
-        spacing: 18
+        spacing: 14
         Item {
             width: pane.body.width
             height: 32
             F.Label {
                 text: studio.page.title
-                size: 25; weight: Font.DemiBold
-                font.letterSpacing: -0.7
+                size: 21; weight: Font.DemiBold
+                font.letterSpacing: -0.5
                 anchors.verticalCenter: parent.verticalCenter
             }
             F.Action {
+                objectName: "show-stage"
+                anchors { right: reset.visible ? reset.left : parent.right; rightMargin: 6 }
+                visible: !studio.wide
+                symbol: "monitor"; hint: "Show the live preview"
+                onClicked: studio.solo = true
+            }
+            F.Action {
+                id: reset
                 objectName: "reset-page"
                 anchors.right: parent.right
                 text: "Reset"; symbol: "rotate-ccw"; flat: true
                 hint: "Reset this section to defaults"
                 ink: F.Style.muted
                 height: 32; iconSize: 15
-                visible: studio.page.id !== "profiles"
+                visible: !["profiles", "performance", "history"].includes(studio.page.id)
                 onClicked: studio.resetPage()
             }
         }
@@ -106,28 +182,33 @@ Item {
             width: pane.body.width
             sourceComponent: studio.page.id === "appearance" ? appearance
                 : studio.page.id === "layout" ? layouts
-                : studio.page.id === "profiles" ? profiles : properties
+                : studio.page.id === "profiles" ? profiles
+                : studio.page.id === "history" ? history
+                : studio.page.id === "performance" ? performance : properties
         }
     }
-    onPageChanged: if (pane) pane.contentY = 0
     Component { id: appearance; Appearance {} }
     Component { id: layouts; LayoutPicker {} }
-    Component { id: profiles; ProfilePicker {} }
+    Component { id: profiles; ProfilePicker { inspector: pane } }
+    Component { id: history; History {} }
+    Component { id: performance; PerformancePanel {} }
     Component { id: properties; Properties { page: studio.page.id; nested: studio.nested } }
 
     function resetPage() {
         const fields = {
-            appearance: ["theme", "wallpaper", "variant"],
-            bar: ["bar", "barHeight", "showDate", "clock24", "workspaces", "panelRadius", "opacity"],
+            appearance: ["theme", "accent", "wallpaper", "variant", "font", "uiScale"],
+            bar: ["bar", "barHeight", "barOrder", "barPadding", "showDate", "clock24", "workspaces", "panelRadius", "opacity"],
             dock: ["dock", "dockSize", "autoHide"],
-            widgets: ["clock", "notes"],
+            widgets: ["clock", "clockSize", "clockX", "clockY", "notes", "notesSize", "notesX", "notesY"],
             windows: ["gap", "windowRadius", "shadows", "borders"],
-            motion: ["reduceMotion", "duration", "easing"]
+            motion: ["reduceMotion", "duration", "easing"],
+            shortcuts: ["launcherKey", "studioKey", "barSwipe"]
         }
         if (page.id === "layout") Profiles.preset("flow")
         else {
             const next = Object.assign({}, Profiles.draft)
-            for (const k of fields[page.id]) next[k] = Profiles.defaults[k]
+            const layout = Profiles.layouts.find(l => l.id === next.layout)
+            for (const k of fields[page.id]) next[k] = k in layout ? layout[k] : Profiles.defaults[k]
             Profiles.change(next)
         }
         Session.toast(page.title + " reset to defaults")

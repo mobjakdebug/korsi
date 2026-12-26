@@ -1,18 +1,18 @@
 use crate::{Result, applications, profile};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::env;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
-const ACTIVE: &str = "current.json";
-const BACKUP: &str = "previous.json";
+pub(crate) const ACTIVE: &str = "current.json";
+pub(crate) const BACKUP: &str = "previous.json";
 
 pub struct Store(pub PathBuf);
 
 impl Store {
-    fn directory(name: &str) -> Result<Self> {
+    pub(crate) fn directory(name: &str) -> Result<Self> {
         let base = env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -41,7 +41,7 @@ impl Store {
                 Ok(profile::catalog()["defaults"].clone())
             }
             Err(e) => Err(e.into()),
-            Ok(meta) if meta.is_file() => profile::decode(File::open(path)?),
+            Ok(meta) if meta.is_file() => profile::read(&path),
             Ok(_) => Err(format!("expected a regular file: {name}").into()),
         }
     }
@@ -50,7 +50,7 @@ impl Store {
         self.read(ACTIVE)
     }
 
-    fn lock(&self) -> Result<File> {
+    pub(crate) fn lock(&self) -> Result<File> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -86,7 +86,7 @@ impl Store {
         Ok(tmp)
     }
 
-    fn commit(&self, dir: &File, old: Option<&Value>, new: &Value) -> Result<()> {
+    pub(crate) fn commit(&self, dir: &File, old: Option<&Value>, new: &Value) -> Result<()> {
         if old == Some(new) && self.0.join(ACTIVE).is_file() {
             return Ok(());
         }
@@ -118,7 +118,41 @@ impl Store {
         self.commit(&dir, Some(&self.export()?), new)
     }
 
+    // A preview and a nested session can both be editing the same account.
+    // Compare inside the lock. Return the winning snapshot to a stale editor
+    // so it can offer Redo without silently overwriting the newer design.
+    pub fn commit_draft(&self, new: &Value, expected: &Value) -> Result<Value> {
+        profile::validate(new)?;
+        let dir = self.lock()?;
+        let current = self.export()?;
+        if current != *expected && current != *new {
+            return Ok(json!({"conflict": current, "previous": self.read(BACKUP).ok()}));
+        }
+        self.commit(&dir, Some(&current), new)?;
+        Ok(json!({"saved": true, "previous": self.read(BACKUP).ok()}))
+    }
+
+    pub fn inspect(&self) -> Value {
+        json!({"current": self.export().ok(), "previous": self.read(BACKUP).ok()})
+    }
+
+    pub fn repair(&self, expected: &Value) -> Result<Value> {
+        let dir = self.lock()?;
+        if !self.0.join(ACTIVE).symlink_metadata()?.is_file() || self.export().is_ok() {
+            return Err("repair requires a damaged current profile".into());
+        }
+        let previous = self.read(BACKUP)?;
+        if previous != *expected {
+            return Err("recovery point changed; reopen Korsi and review the design".into());
+        }
+        self.commit(&dir, None, &previous)?;
+        Ok(previous)
+    }
+
     pub fn apply(&self, name: &str) -> Result<()> {
+        if !profile::layout(name) {
+            return self.save(&Store::library()?.named(name)?);
+        }
         let dir = self.lock()?;
         let old = self.export()?;
         let new = profile::preset(old.clone(), name)?;
@@ -126,11 +160,10 @@ impl Store {
     }
 
     pub fn restore(&self) -> Result<()> {
-        self.recover(|name| self.read(name))
+        self.recover(&self.lock()?, |name| self.read(name))
     }
 
-    fn recover(&self, read: impl Fn(&str) -> Result<Value>) -> Result<()> {
-        let dir = self.lock()?;
+    pub(crate) fn recover(&self, dir: &File, read: impl Fn(&str) -> Result<Value>) -> Result<()> {
         let backup = read(BACKUP)?;
         // Keep the valid backup if the active file is absent or malformed.
         let old = match self.0.join(ACTIVE).symlink_metadata() {
@@ -139,7 +172,7 @@ impl Store {
             Ok(_) => return Err("expected a regular file: current.json".into()),
             Err(e) => return Err(e.into()),
         };
-        self.commit(&dir, old.as_ref(), &backup)
+        self.commit(dir, old.as_ref(), &backup)
     }
 
     fn read_pins(&self, name: &str) -> Result<Vec<String>> {
@@ -151,7 +184,8 @@ impl Store {
             Ok(m) if m.is_file() && m.len() <= profile::LIMIT => (),
             _ => return Err("cannot read dock pins".into()),
         }
-        let pins: Vec<String> = serde_json::from_reader(File::open(path)?.take(profile::LIMIT))?;
+        let pins: Vec<String> =
+            serde_json::from_reader(profile::open(&path)?.take(profile::LIMIT))?;
         if pins.len() > 12
             || pins
                 .iter()
@@ -191,6 +225,54 @@ impl Store {
     }
 
     pub fn restore_pins(&self) -> Result<()> {
-        self.recover(|name| Ok(serde_json::to_value(self.read_pins(name)?)?))
+        self.recover(&self.lock()?, |name| {
+            Ok(serde_json::to_value(self.read_pins(name)?)?)
+        })
+    }
+
+    pub fn doctor() -> Result<()> {
+        let store = Self::user()?;
+        let active = store.inspect();
+        let library = Self::library()?.library_state();
+        let dock = Self::dock()?;
+        let states = [
+            (
+                "Desktop profile",
+                !active["current"].is_null(),
+                !active["previous"].is_null(),
+                "profile restore",
+            ),
+            (
+                "Named designs",
+                library["copies"].is_array(),
+                library["canRestore"] == true,
+                "profile restore-copies",
+            ),
+            (
+                "Dock favorites",
+                dock.read_pins(ACTIVE).is_ok(),
+                dock.read_pins(BACKUP).is_ok(),
+                "apps restore-pins",
+            ),
+        ];
+        println!("Config directory: {}", store.0.parent().unwrap().display());
+        let mut healthy = true;
+        for (name, valid, backup, command) in states {
+            let status = if valid { "valid" } else { "unreadable" };
+            let recovery = if backup { "available" } else { "unavailable" };
+            println!("{name}: {status} · recovery point: {recovery}");
+            if !valid {
+                healthy = false;
+                if backup {
+                    eprintln!("{name}: preserve the damaged file before running ./korsi {command}");
+                }
+            }
+        }
+        if !healthy {
+            return Err(
+                "check Profiles in Lahaf Studio or see docs/architecture.md for recovery".into(),
+            );
+        }
+        Ok(())
     }
 }

@@ -9,6 +9,10 @@ Item {
     id: desktop
     objectName: "desktop"
     property string initialView: "customize"
+    scale: Session.scaleFor(parent.width, parent.height)
+    transformOrigin: Item.TopLeft
+    width: parent.width / scale
+    height: parent.height / scale
     readonly property int pad: Session.margin + Session.barHeight + Session.profile.gap
     readonly property int gap: Session.profile.gap
     readonly property int bottomInset: Session.barTop ? gap : pad
@@ -23,6 +27,8 @@ Item {
     focus: true
 
     Binding { target: F.Style; property: "theme"; value: Session.profile.theme }
+    Binding { target: F.Style; property: "accentName"; value: Session.profile.accent }
+    Binding { target: F.Style; property: "typeface"; value: Session.profile.font }
     Binding { target: F.Style; property: "duration"; value: Session.profile.duration }
     Binding { target: F.Style; property: "easing"; value: Session.profile.easing }
     Binding { target: F.Style; property: "reduceMotion"; value: Session.profile.reduceMotion || Session.powerSaver }
@@ -38,13 +44,14 @@ Item {
         signal invoked()
         onActivated: if (desktop.enabled && !panels.modal) invoked()
     }
-    DesktopShortcut { sequence: "Ctrl+Space"; onInvoked: Session.togglePanel("launcher") }
-    DesktopShortcut { sequence: "Ctrl+,"; onInvoked: Session.customize() }
+    DesktopShortcut { sequence: "Ctrl+" + Session.launcherKey; onInvoked: Session.togglePanel("launcher") }
+    DesktopShortcut { sequence: "Ctrl+" + Session.studioKey; onInvoked: Session.customize() }
     DesktopShortcut { sequence: "Ctrl+Shift+S"; onInvoked: Session.settings() }
     DesktopShortcut { sequence: "Ctrl+Shift+Q"; onInvoked: Session.togglePanel("quick") }
     DesktopShortcut { sequence: "Ctrl+D"; onInvoked: Session.showDesktop() }
     DesktopShortcut { sequence: "Ctrl+Tab"; onInvoked: Session.togglePanel("overview") }
-    Shortcut { sequences: ["Escape", "Ctrl+W"]; enabled: desktop.enabled; onActivated: desktop.dismissOverlay() }
+    Shortcut { sequence: "Escape"; enabled: desktop.enabled && !Designs.dialogOpen; onActivated: desktop.dismissOverlay() }
+    Shortcut { sequence: "Ctrl+W"; enabled: desktop.enabled; onActivated: desktop.dismissOverlay() }
     Shortcut { sequence: "F11"; enabled: desktop.enabled; onActivated: Session.fullscreenRequested() }
     DesktopShortcut { sequence: "Ctrl+1"; onInvoked: Session.switchTo(0) }
     DesktopShortcut { sequence: "Ctrl+2"; onInvoked: Session.switchTo(1) }
@@ -59,7 +66,7 @@ Item {
             onActivated: Session.moveActiveTo(index)
         }
     }
-    readonly property bool editing: enabled && !Session.panel && !widgets.activeFocus && Session.activeId === "studio"
+    readonly property bool editing: enabled && !Session.panel && !widgets.activeFocus && Session.activeId === "studio" && !Designs.dialogOpen
     Shortcut { sequence: "Ctrl+Z"; enabled: desktop.editing; onActivated: Profiles.undo() }
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: desktop.editing; onActivated: Profiles.redo() }
     Shortcut { sequence: "Ctrl+S"; enabled: desktop.editing; onActivated: Profiles.apply() }
@@ -76,7 +83,7 @@ Item {
         objectName: "wallpaper"
         anchors.fill: parent
         source: F.Style.wallpaper(Session.profile.wallpaper, Profiles.lightWallpaper)
-        sourceSize.width: Math.min(2560, Math.ceil(Math.max(width, height * 16 / 9) * Screen.devicePixelRatio / 512) * 512)
+        sourceSize.width: Math.min(2560, Math.ceil(Math.max(width, height * 16 / 9) * desktop.scale * Screen.devicePixelRatio / 512) * 512)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         retainWhileLoading: true

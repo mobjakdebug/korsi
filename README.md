@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="#start-here"><strong>Start here</strong></a> ·
+  <a href="#try-it-in-lahaf-studio">Lahaf Studio</a> ·
   <a href="#run-the-wayland-shell">Wayland shell</a> ·
   <a href="#four-layouts">Screenshots</a> ·
   <a href="docs/design.md#wallpapers">Wallpapers</a> ·
@@ -9,9 +10,9 @@
   <a href="docs/roadmap.md">Roadmap</a>
 </p>
 
-**Korsi Linux 0.2** is a customizable Wayland desktop that runs in a nested [Niri](https://github.com/niri-wm/niri) session. Launch your installed apps, move them between workspaces and pin favorites to the dock. Open **Lahaf Studio** to change the layout, colors and window geometry while your apps keep running.
+**Korsi Linux 0.3 · Lahaf** lets you build a Wayland desktop around the way you work. Open **Lahaf Studio**, move the dock, rearrange the bar and drag a clock into place. Compare the result with your last design, undo a change or save a named copy for later.
 
-You can also explore the design in a windowed preview. Both modes work offline, without an account or telemetry. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. This milestone runs inside your current desktop. There’s no installer or bootable ISO yet.
+Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes run offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. There’s no installer or bootable ISO yet.
 
 ## Four layouts
 
@@ -41,6 +42,7 @@ cd korsi
 | `./korsi` | [Lahaf Studio](docs/images/lahaf.webp) in a window |
 | `./korsi desktop` | [Windowed preview](docs/images/quick.webp) with demo apps and simulated controls |
 | `./korsi session` | [Nested Wayland desktop](#run-the-wayland-shell) with installed apps and device controls off |
+| `./korsi safe-mode` / `./korsi session --safe-mode` | Preview / nested shell with temporary defaults and no profile or dock writes |
 | `./korsi info` | A summary of your saved design, after building the helper |
 
 ### Run the preview
@@ -62,7 +64,7 @@ KORSI_HOST=qt ./korsi doctor
 KORSI_HOST=qt ./korsi
 ```
 
-The standalone Qt preview keeps your design in memory. For changes that survive a restart, see [Saving a design](#saving-a-design).
+The standalone Qt preview keeps your design in memory. You can copy a design as JSON and paste it back later. For automatic local storage when you choose **Apply** or **Save a copy**, see [Saving a design](#saving-a-design).
 
 <details>
 <summary>Runtime requirements and X11 troubleshooting</summary>
@@ -101,13 +103,13 @@ Press **Alt+Space**, type the name of an installed app and press **Enter**. Move
 <details>
 <summary>Wayland shortcuts and controls</summary>
 
-Niri uses <kbd>Alt</kbd> as its modifier when nested. Your host desktop may reserve some combinations. Click the folded K for the launcher or right-click the wallpaper for Studio.
+Niri uses <kbd>Alt</kbd> as its modifier when nested. These are the defaults. Your host desktop may reserve some combinations. Click the folded K for the launcher or right-click the wallpaper for Studio.
 
 | Shortcut | Action |
 | --- | --- |
 | `Alt+Space` | Search installed apps and desktop actions, or calculate `(14 + 7) × 2` |
 | `Ctrl+P` / `Ctrl+R` | Pin or unpin the selected app / toggle Recent in the launcher |
-| `Alt+,` | Open Lahaf Studio or return from Preview desktop |
+| `Alt+,` | Open Lahaf Studio or return from View desktop |
 | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply in Studio |
 | `Alt+N` / `Alt+S` / `Alt+T` | Notifications / Quick settings / system tray, where available |
 | `Alt+Shift+Space` | Switch between English (US) and Persian |
@@ -124,12 +126,22 @@ Right-click a dock icon to change its pin. Click repeatedly to cycle through an 
 
 ## Try it in Lahaf Studio
 
-For this walkthrough, start the **windowed preview** with `./korsi`.
+Start with `./korsi`. The center of Studio is an interactive desktop. On smaller screens, use the monitor button beside the page title to open it.
 
-1. In **Appearance**, choose **Porcelain** and **Mist**. With **Auto** selected, the mountain wallpaper switches to its light version. Pick **Dark** to keep the light interface over a sunset.
-2. Choose **Layout → Edge**. The dock and top bar become one taskbar. Select **Preview desktop** to hide the windows, then press **Esc** to return.
-3. Choose **Profiles → Save a copy**. Switch to **Layout → Canvas**, minimize Studio and type in **Notes**. Press **Ctrl+Space**, search for `editor` and press **Enter**. Text Editor and Notes share the same text for this session.
-4. Press `Ctrl+,` to reopen Studio. Return to **Profiles** to compare designs. **Apply** accepts the current design. **Done** closes Studio. You can also right-click the wallpaper to customize it again.
+1. Choose **Flow**. Drag the dock to the left and the bar to the bottom. Open **Bar** and drag a module into a different position. You can also focus a tile and use **←** or **→**.
+2. In **Appearance**, try **Tide** with **Depth**, choose an accent, then adjust the font or interface scale. Switch to **Canvas**. Drag the clock and Notes in the preview. Drag a corner to resize a widget, or use the controls in **Widgets**.
+3. Select **Compare** to see the last applied design in the miniature. Choose **Show draft** to keep editing. **View desktop** hides the preview windows; **Esc** brings Studio back. In Niri, use **Alt+,** to return.
+4. Choose **Profiles → Save a copy**, name it `Evening`, then try **Porcelain** with **Mist**. Open **History** to revisit an edit or select `Evening` in **Profiles**. **Apply** accepts the draft. **Done** closes Studio.
+
+| Arrange the bar | Move and resize widgets |
+| :---: | :---: |
+| [![Bar module tiles in Lahaf Studio with a live desktop preview](docs/images/bar.webp)](docs/images/bar.webp) | [![Canvas with a resized clock and repositioned Notes widget](docs/images/widgets.webp)](docs/images/widgets.webp) |
+| **Keep named designs** | **Review the edits** |
+| [![Workday, Morning and Evening in the profile library](docs/images/profiles.webp)](docs/images/profiles.webp) | [![Studio history with undoable edits and a live preview](docs/images/history.webp)](docs/images/history.webp) |
+
+**[Shortcuts](docs/images/live-shortcuts.webp)** lets you choose the launcher and Studio keys and turn on horizontal workspace swipes along the bar. The preview uses **Ctrl** and nested Niri uses **Alt**. Right-click the wallpaper to get back to Studio if you forget a shortcut.
+
+**[Performance](docs/images/live-performance.webp)** can show how much CPU and proportional memory the whole Quickshell process is using. Set a baseline, change one setting and wait for five new samples. **Test transition** measures the interval between Qt frame swaps. These readings stay in memory and depend on your machine and activity. See [what the measurements cover](docs/architecture.md#performance-readings).
 
 <p align="center">
   <a href="docs/design.md#wallpapers">
@@ -145,7 +157,7 @@ All six wallpapers come in [light and dark versions at 2560 × 1440](docs/design
 <details>
 <summary>Windowed preview shortcuts and other ways to start</summary>
 
-The shortcuts work while the preview has focus. Your desktop may reserve some combinations.
+These defaults work while the preview has focus. Your desktop may reserve some combinations.
 
 | Shortcut | Action |
 | --- | --- |
@@ -177,27 +189,37 @@ The Wayland shell already uses `korsi-core`. To enable saving in the **Quickshel
 KORSI_HOST=qs ./korsi
 ```
 
-**Apply** saves a validated JSON profile under `$XDG_CONFIG_HOME/korsi/preview/` (usually `~/.config/korsi/preview/`). The helper keeps one previous design for recovery. Studio also holds up to 12 temporary copies for comparison. Edit in one instance at a time. Reopen the other to load your saved design.
+| Action | What happens |
+| --- | --- |
+| **Apply** | Saves the active design shared by the Quickshell preview and nested session. Starts a fresh edit history. |
+| **Save a copy** | Adds your draft to a library of up to 12 named designs. Select a copy to preview it. Renaming or removing a copy leaves the desktop alone. |
+| **Import / Export** | Preview a local `.json` design or export the draft to a **new** file. Enter a full path or one starting with `~/`. Standalone Qt and safe mode exchange plain JSON text. |
+| **History** | Step through up to 64 edits. A single drag is one edit. **Revert all edits** can itself be undone. |
+| **Previous design** | Preview the recovery point before applying it. **Restore library** recovers the previous set of named designs separately. |
+
+The helper stores private files under `$XDG_CONFIG_HOME/korsi/` (usually `~/.config/korsi/`). It reads older 0.1 and 0.2 designs without rewriting them. A new save uses schema 2. Notes, device settings, favorites and measurements stay out of exports. Open editors don’t automatically follow external saves. If another editor saves first, Studio loads that version and keeps your draft in **Redo**.
 
 <details>
 <summary>Export, validate or restore a profile</summary>
 
-Close the preview and nested session before changing the saved profile from your host terminal. Choose a new filename for exports.
+The CLI reads and changes the saved design directly. Close other editors before making changes from a terminal. The subshell below refuses to overwrite an existing export.
 
 ```sh
-./korsi profile list                       # flow, edge, focus, canvas
-./korsi profile export > my-design.json
-./korsi profile validate < my-design.json  # check without saving
-./korsi profile apply canvas               # change layout, keep theme
-./korsi profile restore                    # recover the previous design
-./korsi profile import < my-design.json
-./korsi apps pins                          # list saved desktop IDs
-./korsi apps restore-pins                  # recover the previous dock
+./korsi profile list                         # four layouts and your named copies
+./korsi profile copy "My desk"               # snapshot the active design
+(set -C; ./korsi profile export "My desk" > my-design.json)
+./korsi profile validate < my-design.json    # check without saving
+./korsi profile apply canvas                 # change layout, keep theme
+./korsi profile apply "My desk"              # load a complete design
+./korsi profile rename "My desk" "Studio"
+./korsi profile import < my-design.json      # save a validated file directly
 ```
 
-If the active profile is unreadable, Korsi opens with temporary defaults and leaves the file alone. See [storage and recovery](docs/architecture.md#profile-storage-and-recovery).
+`./korsi profile remove "Studio"` removes the named copy. `./korsi profile restore`, `./korsi profile restore-copies` and `./korsi apps restore-pins` recover the active design, library and dock respectively.
 
 </details>
+
+**Trouble loading a design?** Run `./korsi doctor` to check local recovery points. An unreadable active profile opens with temporary defaults. Go to [Profiles → Recover previous design](docs/images/live-recovery.webp) to confirm recovery if a valid backup is available. For other cases see [storage and recovery](docs/architecture.md#profile-storage-and-recovery).
 
 ## Development
 
@@ -208,7 +230,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml) and [Lahaf Studio
 ./tools/check.sh qml       # UI and assets only
 ./tools/check.sh rust      # backend only
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
-./tools/build.sh --source  # build/korsi-0.2.0.tar.gz
+./tools/build.sh --source  # build/korsi-0.3.0.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Roadmap](docs/roadmap.md)

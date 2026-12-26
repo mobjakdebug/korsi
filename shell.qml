@@ -22,7 +22,6 @@ ShellRoot {
         visible: true
         onClosed: Qt.quit()
         Desktop {
-            anchors.fill: parent
             enabled: host.ready
             initialView: Quickshell.env("KORSI_VIEW") || "customize"
         }

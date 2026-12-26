@@ -8,11 +8,14 @@ Column {
     id: root
     required property string page
     property bool nested: false
-    spacing: 8
+    spacing: 5
+    readonly property string modifier: nested ? "Alt+" : "Ctrl+"
     readonly property var rows: ({
         bar: [
             {key: "bar", label: "Position", options: ["Top", "Bottom"]},
+            {key: "barOrder", label: "Modules"},
             {key: "barHeight", label: "Bar height"},
+            {key: "barPadding", label: "Side padding"},
             {key: "panelRadius", label: "Panel radius"},
             {key: "opacity", label: "Panel opacity", unit: "%"},
             {key: "workspaces", label: "Workspace indicators"},
@@ -26,7 +29,13 @@ Column {
         ],
         widgets: [
             {key: "clock", label: "Clock and date", description: "Select the desktop clock to open the calendar.", symbol: "clock-3"},
-            {key: "notes", label: "Notes", description: nested ? "A local scratchpad for this session." : "A scratchpad shared with Text Editor for this session.", symbol: "sticky-note"}
+            {key: "clockSize", label: "Clock size", unit: "%", widget: "clock"},
+            {key: "clockX", label: "Horizontal", unit: "%", widget: "clock"},
+            {key: "clockY", label: "Vertical", unit: "%", widget: "clock"},
+            {key: "notes", label: "Notes", description: nested ? "A local scratchpad for this session." : "A scratchpad shared with Text Editor for this session.", symbol: "sticky-note"},
+            {key: "notesSize", label: "Notes size", unit: "%", widget: "notes"},
+            {key: "notesX", label: "Horizontal", unit: "%", widget: "notes"},
+            {key: "notesY", label: "Vertical", unit: "%", widget: "notes"}
         ],
         windows: [
             {key: "gap", label: "Window gap"},
@@ -38,6 +47,11 @@ Column {
             {key: "reduceMotion", label: "Reduce motion", description: "Turn off window, panel and control transitions.", symbol: "accessibility"},
             {key: "duration", label: "Duration", unit: " ms"},
             {key: "easing", label: "Easing", options: ["Cubic", "Quad", "Linear"]}
+        ],
+        shortcuts: [
+            {key: "launcherKey", label: "Open the launcher", options: [modifier + "Space", modifier + "K", modifier + "J"]},
+            {key: "studioKey", label: "Open Lahaf Studio", options: [modifier + ",", modifier + "I", modifier + "U"]},
+            {key: "barSwipe", label: "Swipe along the bar", description: "Drag left for the next workspace or right to go back.", symbol: "move"}
         ]
     })
     Repeater {
@@ -47,9 +61,11 @@ Column {
             required property var modelData
             readonly property string key: modelData.key
             readonly property bool slider: key in Profiles.ranges
-            readonly property bool small: width < 475
+            readonly property bool small: width < (modelData.options && modelData.options.length > 2 ? 475 : 320)
+            visible: !modelData.widget || Profiles.draft[modelData.widget]
             width: root.width
-            height: (modelData.options || slider) && small ? 82 : modelData.description ? 74 : 50
+            height: key === "barOrder" ? content.implicitHeight : (modelData.options || slider) && small ? 82
+                : root.page === "widgets" ? (slider ? 44 : 64) : modelData.description ? 72 : 50
             enabled: {
                 if (key === "opacity" || key === "shadows" || key === "borders") return !F.Style.contrast
                 if (key === "duration" || key === "easing") return !F.Style.reduceMotion
@@ -64,30 +80,32 @@ Column {
                 opacity: row.enabled ? 1 : .55
             }
             Loader {
+                id: content
                 anchors.fill: parent
-                sourceComponent: row.slider ? slide : row.modelData.options ? choice : toggle
+                sourceComponent: row.key === "barOrder" ? order : row.slider ? slide : row.modelData.options ? choice : toggle
             }
+            Component { id: order; BarModules {} }
             Component {
                 id: slide
                 Item {
                     RowLayout {
-                        spacing: 12
-                        width: row.small ? row.width - 16 : Math.min(360, row.width * 0.6)
+                        spacing: 8
+                        width: row.small ? row.width - 16 : Math.min(360, row.width * 0.61)
                         anchors { right: parent.right; rightMargin: 8 }
                         y: row.small ? 36 : (parent.height - height) / 2
                         opacity: row.enabled ? 1 : .5
                         F.Slider {
                             objectName: "slider-" + row.key
-                            Accessible.name: row.modelData.label
+                            Accessible.name: (row.modelData.widget || "") + " " + row.modelData.label
                             Layout.fillWidth: true
                             from: Profiles.ranges[row.key][0]
                             to: Profiles.ranges[row.key][1]
                             value: Profiles.draft[row.key]
                             onMoved: Profiles.edit(row.key, Math.round(value), pressed)
-                            onPressedChanged: if (!pressed) Profiles.continuousEdit = ""
+                            onPressedChanged: if (!pressed) Profiles.endGesture()
                         }
                         F.Label {
-                            Layout.preferredWidth: 60
+                            Layout.preferredWidth: 54
                             horizontalAlignment: Text.AlignRight
                             text: Profiles.draft[row.key] + (row.modelData.unit || " px")
                             size: 13; color: F.Style.muted
@@ -104,7 +122,7 @@ Column {
                         y: row.small ? 36 : (parent.height - height) / 2
                         label: row.modelData.label
                         value: Profiles.draft[row.key]
-                        cellWidth: Math.min(84, Math.floor((row.width - 22) / row.modelData.options.length))
+                        cellWidth: Math.min(root.page === "shortcuts" ? 102 : 79, Math.floor((row.width - 22) / row.modelData.options.length))
                         options: row.modelData.options.map((name, index) => ({name, id: Profiles.choices[row.key][index]}))
                         onPicked: value => Profiles.edit(row.key, value)
                     }
@@ -134,8 +152,8 @@ Column {
                 return "Contrast keeps panels opaque and window borders visible, and turns off shadows."
             if (root.page === "motion" && Session.powerSaver) return "Power saver has paused animations."
             if (root.page === "dock" && Session.edge) return "Edge includes a taskbar. You can add a separate dock here."
-            if (root.page === "widgets") return root.nested ? "Preview desktop hides Studio. Switch to an empty workspace to see both widgets."
-                                                           : "Use Preview desktop to see your widgets without any windows in the way."
+            if (root.page === "widgets") return "Korsi fits widgets to each display and keeps them apart."
+            if (root.page === "shortcuts") return "Shortcuts use Ctrl in the preview and Alt in nested Niri. Right-click the wallpaper to reopen Studio at any time."
             if (root.page === "bar" && Session.canvas) return "Canvas places the date on the clock widget."
             return ""
         }

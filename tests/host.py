@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import subprocess as sp
 import sys
 import tempfile
@@ -24,14 +25,29 @@ def profile():
 
 @contextmanager
 def process(*args):
-    with sp.Popen(args, text=True, stdout=sp.PIPE, stderr=sp.STDOUT) as child:
+    with sp.Popen(args, stdout=sp.PIPE, stderr=sp.STDOUT) as child:
+        startup = b''
         try:
+            if args[0] == './korsi':
+                # Quickshell can need a cold QML cache build on slower hosts.
+                # Its load event is a better startup barrier than a fixed delay.
+                deadline = time.monotonic() + 12
+                with selectors.DefaultSelector() as ready:
+                    ready.register(child.stdout, selectors.EVENT_READ)
+                    while b'Configuration Loaded' not in startup:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not ready.select(remaining):
+                            raise RuntimeError('Timed out loading the preview')
+                        block = os.read(child.stdout.fileno(), 4096)
+                        if not block:
+                            raise RuntimeError('Preview closed during startup')
+                        startup += block
             yield child
         finally:
             if child.poll() is None:
                 child.terminate()
             try:
-                output = child.communicate(timeout=5)[0]
+                output = (startup + child.communicate(timeout=5)[0]).decode(errors='replace')
             except sp.TimeoutExpired:
                 child.kill()
                 child.wait()
@@ -44,10 +60,10 @@ def process(*args):
 @contextmanager
 def preview(weston_window, command='customize'):
     with process('./korsi', command) as child:
-        time.sleep(1)
+        time.sleep(0.55)  # First frame, profile read and opening transition.
         if child.poll() is not None:
             raise RuntimeError('Preview closed at startup')
-        window = weston_window or xdo('search', '--onlyvisible', '--name', 'Korsi Desktop').splitlines()[0]
+        window = weston_window or xdo('search', '--sync', '--onlyvisible', '--name', 'Korsi Desktop').splitlines()[0]
         if '1440x900' not in xdo('getwindowgeometry', window):
             raise RuntimeError('Unexpected test surface size')
         xdo('windowfocus', window)
@@ -71,11 +87,27 @@ def check(host, home):
     active = config / 'current.json'
     assert not active.exists()
     with preview(host) as win:
-        click(win, 900, 351)  # Tide
-        click(win, 816, 630)  # Depth
+        click(win, 984, 353)  # Tide
+        click(win, 1075, 595)  # Depth
         key('ctrl+s')
         first = profile()
         assert first['theme'] == 'tide' and first['wallpaper'] == 'depth', first
+        click(win, 252, 540)  # Profiles
+        click(win, 959, 286)  # Save a copy
+        xdo('type', 'Night desk')
+        key('Return')
+        assert json.loads(run('./korsi', 'profile', 'export', 'Night desk')) == first
+        click(win, 1139, 286)  # Export to the suggested path
+        key('Return')
+        exported = home / 'korsi-design.json'
+        assert json.loads(exported.read_text()) == first
+        # A second editor updates the library. A stale remove confirmation
+        # must reload it and leave both copies (and the active design) intact.
+        run('./korsi', 'profile', 'copy', 'Workday')
+        click(win, 1240, 399)
+        key('space')
+        assert run('./korsi', 'profile', 'list').splitlines()[-2:] == ['Workday', 'Night desk']
+        assert profile() == first
         for name in ['terminal', 'files', 'editor', 'settings', 'welcome']:
             key('ctrl+space')
             xdo('type', name)
@@ -83,7 +115,7 @@ def check(host, home):
             key('ctrl+w')
 
     with preview(host) as win:
-        click(win, 816, 508)  # Orbit; the loaded theme must survive this change.
+        click(win, 1075, 519)  # Orbit; the loaded theme must survive this change.
         key('ctrl+s')
         second = profile()
         assert second == dict(first, wallpaper='orbit'), second
@@ -91,26 +123,68 @@ def check(host, home):
         # A directory in place of the staging file simulates a failed write.
         blocked = config / '.current.json.tmp'
         blocked.mkdir()
-        click(win, 732, 351)  # Porcelain
+        click(win, 1168, 293)  # Porcelain
         key('ctrl+s')
         assert profile() == second
         blocked.rmdir()
-        click(win, 816, 630)
+        key('ctrl+shift+z')  # Failed draft is recoverable
+        key('ctrl+z')
+        click(win, 1075, 595)
         key('ctrl+s')
         assert profile() == first, 'The failed theme edit was not rolled back'
+        # A separate terminal changes the saved design during this edit.
+        run('./korsi', 'profile', 'apply', 'canvas')
+        click(win, 1075, 519)
+        key('ctrl+s')
+        assert profile()['layout'] == 'canvas', 'Stale editor overwrote another design'
+        key('ctrl+shift+z')
+        key('ctrl+s')
+        assert profile() == second
+        click(win, 252, 540)
+        click(win, 1063, 286)  # Import the exported JSON as a draft
+        key('Return')
+        assert profile() == second
+        key('ctrl+s')
+        assert profile() == first
 
     with preview(host, 'safe-mode') as win:
-        click(win, 732, 351)
+        click(win, 1168, 293)
         key('ctrl+s')
         assert profile() == first
 
     active.write_text('{broken', encoding='utf-8')
+    backup = config / 'previous.json'
+    previous = backup.read_bytes()
+    assert json.loads(previous) == second
     with preview(host) as win:
-        click(win, 732, 351)
+        click(win, 1168, 341)  # Notice above the inspector
         key('ctrl+s')
         assert active.read_text(encoding='utf-8') == '{broken'
-    run('./korsi', 'profile', 'restore')
+        click(win, 252, 540)
+        click(win, 1000, 340)  # Recover previous design
+        backup.write_text(json.dumps(first), encoding='utf-8')
+        key('space')  # Reject a different backup after opening the dialog.
+        assert active.read_text(encoding='utf-8') == '{broken'
+    backup.write_bytes(previous)
+    with preview(host) as win:
+        click(win, 252, 540)
+        click(win, 1000, 340)
+        key('space')  # Activate the focused confirmation
     assert profile() == second
+
+    # A broken library can be repaired without changing the active desktop.
+    library = home / 'korsi/profiles/current.json'
+    library.write_text('bad library', encoding='utf-8')
+    with preview(host) as win:
+        click(win, 252, 540)
+        click(win, 1185, 393)  # Restore library
+        key('Escape')
+        assert library.read_text(encoding='utf-8') == 'bad library'
+        click(win, 1185, 393)
+        key('space')
+        assert run('./korsi', 'profile', 'list').splitlines()[4:] == ['Night desk']
+        assert json.loads(run('./korsi', 'profile', 'export', 'Night desk')) == first
+        assert profile() == second
 
 
 def main():
@@ -136,7 +210,7 @@ def main():
             host = match.group(1)
             os.environ.update(WAYLAND_DISPLAY='korsi-test', QT_QPA_PLATFORM='wayland')
         check(host, home)
-        print(f'Quickshell ({mode}): apply, reopen, failed write, safe mode and recovery passed.')
+        print(f'Quickshell ({mode}): apply, library, file transfer, conflicts, rollback, safe mode and recovery passed.')
 
 
 if __name__ == '__main__':

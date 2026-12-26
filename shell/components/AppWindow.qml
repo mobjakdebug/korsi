@@ -137,7 +137,7 @@ Item {
                 primary: true; symbol: "check"; height: 32; corners: 7
                 text: Profiles.saving ? "Saving…" : Profiles.dirty ? "Apply" : "Done"
                 hint: Profiles.dirty ? "Apply changes · Ctrl+S" : "Close Lahaf Studio"
-                enabled: !Profiles.saving
+                enabled: !Profiles.busy
                 onClicked: {
                     if (Profiles.dirty) Profiles.apply()
                     else Session.close("studio")

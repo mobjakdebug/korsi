@@ -1,79 +1,263 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic as Controls
 import "../forma" as F
 import "../shell/models"
 
 Column {
     id: root
-    spacing: 18
+    required property F.ScrollPane inspector
+    spacing: 12
+    enabled: !Profiles.busy
+    property string mode: ""
+    property string selected: ""
+    readonly property bool transfer: mode === "import" || mode === "export"
+    readonly property bool naming: mode === "copy" || mode === "rename"
+    readonly property bool needsField: naming || (transfer && Designs.connected)
+    readonly property var titles: ({copy: "Save a copy", rename: "Rename design", replace: "Replace design?",
+        remove: "Remove design?", restore: "Restore library?", repair: "Recover desktop?", "import": "Import design", "export": "Export draft"})
+    readonly property var actions: ({copy: "Save", rename: "Rename", replace: "Replace", remove: "Remove",
+        restore: "Restore", repair: "Recover", "import": "Preview", "export": "Export"})
+    Binding {
+        target: Designs; property: "dialogOpen"
+        value: root.visible && !!root.mode && (Live.panel === "studio" || (Session.activeId === "studio" && !Session.panel))
+        restoreMode: Binding.RestoreValue
+    }
+    Shortcut { sequence: "Escape"; enabled: Designs.dialogOpen && !Profiles.busy; onActivated: root.open("") }
+    Component.onCompleted: Designs.error = ""
+
+    function open(action, name = "") {
+        selected = name
+        Designs.error = ""
+        mode = action
+        if (!mode) return
+        if (needsField) {
+            field.text = naming ? name || Designs.nextName() : "~/korsi-design.json"
+            field.forceActiveFocus()
+            field.selectAll()
+        } else if (transfer) {
+            json.text = action === "export" ? JSON.stringify(Profiles.draft, null, 2) : ""
+            json.forceActiveFocus()
+            json.selectAll()
+        } else confirm.forceActiveFocus(Qt.TabFocusReason)
+    }
+
+    function revealActions() {
+        if (visible && mode) inspector.reveal(buttons)
+    }
+
+    function commit() {
+        const text = field.text.trim()
+        if (naming && !field.acceptableInput) {
+            Designs.fail("Include a letter or number in the name.")
+            return
+        }
+        if (mode === "copy") Designs.edit(mode, text)
+        else if (mode === "rename") Designs.edit(mode, selected, text)
+        else if (mode === "repair") Designs.repair()
+        else if (transfer && Designs.connected) Designs.transfer(text, mode === "export")
+        else if (mode === "import") Designs.paste(json.text)
+        else if (mode === "export") { json.selectAll(); json.copy(); open(""); Session.toast("Copied the draft as JSON") }
+        else if (mode) Designs.edit(mode, selected)
+    }
+
+    Connections {
+        target: Designs
+        function onRefreshed() {
+            root.open("")
+            Designs.error = "The library changed in another editor. Review the updated copies before trying again."
+        }
+        function onCompleted(action) {
+            root.open("")
+            const messages = {copy: "Design saved to your library", rename: "Design renamed", replace: "Copy updated",
+                remove: "Copy removed", restore: "Library restored", repair: "Recovered your desktop",
+                "import": "Previewing the imported design", "export": "Exported your draft"}
+            Session.toast(messages[action])
+        }
+    }
     F.Label {
-        width: parent.width; wrapMode: Text.WordWrap; color: F.Style.muted
-        text: Profiles.persistent ? "Apply saves the active profile to this account. Copies last for this session."
-                                  : "Profiles stay in memory until this session ends."
+        width: parent.width; visible: !root.mode && !!text
+        text: Designs.error; color: F.Style.danger; size: 13; wrapMode: Text.Wrap
     }
-    Row {
-        spacing: 8
-        F.Action {
-            objectName: "copy-profile"
-            text: "Save a copy"; symbol: "copy"
-            enabled: Profiles.copies.length < 12
-            hint: enabled ? "Copy the current design" : "You can keep up to 12 copies."
-            onClicked: Profiles.duplicate()
-        }
-        F.Action {
-            objectName: "discard-profile"
-            text: "Revert"; symbol: "undo-2"; enabled: Profiles.dirty
-            onClicked: Profiles.change(Profiles.saved)
-        }
-        F.Action {
-            objectName: "default-profile"
-            text: "Defaults"; symbol: "rotate-ccw"; enabled: !Profiles.equal(Profiles.defaults, Profiles.draft)
-            onClicked: Profiles.change(Profiles.defaults)
-        }
-    }
-    F.Label { text: "Session copies"; weight: Font.DemiBold; size: 15 }
     F.Label {
-        width: parent.width; wrapMode: Text.WordWrap; color: F.Style.muted
-        text: "Save a copy before you try a different look. Select it here to preview it again."
-        visible: Profiles.copies.length === 0
+        width: parent.width; wrapMode: Text.WordWrap; color: F.Style.muted; size: 13
+        visible: !root.mode
+        text: Profiles.damaged ? "The active profile is damaged. Your file stays untouched until you choose recovery."
+            : Designs.connected ? "Copies are saved on this device. Choose one to preview it, then Apply to use it."
+                : "Copies last for this session. Export JSON to keep a design."
     }
-    Repeater {
-        model: Profiles.copies
-        RowLayout {
-            id: item
-            required property var modelData
-            required property int index
-            width: root.width
-            spacing: 12
-            F.Tile {
-                id: choose
-                Layout.fillWidth: true; Layout.preferredHeight: 64
-                text: item.modelData.name
-                objectName: "use-copy-" + item.index
-                onClicked: Profiles.change(item.modelData.data)
-                Row {
-                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-                    spacing: 14
-                    F.Thumbnail {
-                        width: 76; height: 44; corners: 6
-                        readonly property var config: item.modelData.data
-                        source: F.Style.preview(config.wallpaper, config.variant === "light" || (config.variant === "auto" && config.theme === "porcelain"))
-                    }
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
-                        F.Label { text: choose.text; weight: Font.DemiBold }
-                        F.Label { text: item.modelData.data.layout + " · " + item.modelData.data.theme; size: 12; color: F.Style.muted }
-                    }
+    F.Action {
+        visible: Profiles.damaged && !!Profiles.previous && !root.mode
+        objectName: "recover-design"; text: "Recover previous design"; symbol: "history"; width: parent.width
+        onClicked: root.open("repair")
+    }
+    F.Label {
+        width: parent.width; wrapMode: Text.WordWrap; color: F.Style.muted; size: 13
+        visible: Profiles.damaged && !Profiles.previous && !root.mode
+        text: "No valid backup was found. Keep the damaged files and follow the recovery guide in docs/architecture.md."
+    }
+    Column {
+        id: form
+        visible: !!root.mode; width: parent.width; spacing: root.inspector.height < 260 ? 8 : 12
+        onPositioningComplete: if (visible) Qt.callLater(root.revealActions)
+        F.Label { id: title; text: root.titles[root.mode] || ""; size: 16; weight: Font.DemiBold }
+        F.Label {
+            id: instructions
+            width: parent.width; color: F.Style.muted; wrapMode: Text.Wrap; size: 13
+            text: {
+                switch (root.mode) {
+                case "copy": return "Name this snapshot of your draft. Use up to 40 characters, including a letter or number."
+                case "rename": return "Choose a new name for “" + root.selected + "”."
+                case "remove": return "Remove “" + root.selected + "” from the library? The active desktop won’t change."
+                case "replace": return "Save the current draft over “" + root.selected + "”?"
+                case "restore": return "Replace the library with its previous version. This keeps the active desktop and draft."
+                case "repair": return "Replace the damaged profile on disk with its validated backup. Your current draft will be available in Redo."
+                case "import": return Designs.connected ? "Enter the path to a local .json file. Import previews the design as one undoable edit." : "Paste a Korsi JSON profile. Import previews it as one undoable edit."
+                case "export": return Designs.connected ? "Choose a new .json file. Existing files won’t be overwritten." : "Copy this JSON and save it to a file of your choice."
+                default: return ""
                 }
-                F.CheckMark { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; visible: Profiles.equal(item.modelData.data, Profiles.draft) }
+            }
+        }
+        Controls.TextField {
+            id: field
+            objectName: "design-field"; visible: root.needsField
+            width: parent.width; height: 42; padding: 10
+            maximumLength: root.naming ? 40 : 4096
+            validator: root.naming ? nameValidator : null
+            RegularExpressionValidator { id: nameValidator; regularExpression: /.*[\p{L}\p{N}].*/ }
+            Accessible.name: root.naming ? "Design name" : "Local JSON file path"
+            color: F.Style.text; selectionColor: F.Style.accent; selectedTextColor: F.Style.accentInk
+            font.family: /[\u0600-\u06ff]/.test(text) ? F.Style.persian : F.Style.font; font.pixelSize: 14
+            selectByMouse: true; onAccepted: root.commit()
+            onTextChanged: Designs.error = ""
+            background: Rectangle { radius: 8; color: F.Style.surface; border.color: field.activeFocus ? F.Style.accent : F.Style.border }
+        }
+        Controls.ScrollView {
+            visible: root.transfer && !Designs.connected; width: parent.width; clip: true
+            // Keep the actions within reach even when the JSON itself scrolls.
+            height: Math.max(56, Math.min(190, root.inspector.height - title.height - instructions.height
+                - buttons.height - 3 * form.spacing - 24 - (errorText.visible ? errorText.height + form.spacing : 0)))
+            contentWidth: availableWidth
+            Controls.TextArea {
+                id: json
+                objectName: "design-json"; Accessible.name: "Profile JSON"; padding: 10
+                readOnly: root.mode === "export"; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
+                selectByMouse: true; font.family: F.Style.mono; font.pixelSize: 12
+                color: F.Style.text; selectionColor: F.Style.accent; selectedTextColor: F.Style.accentInk
+                onTextChanged: Designs.error = ""
+                Keys.onTabPressed: confirm.forceActiveFocus(Qt.TabFocusReason)
+                background: Rectangle { radius: 8; color: F.Style.surface; border.color: json.activeFocus ? F.Style.accent : F.Style.border }
+            }
+        }
+        F.Label { id: errorText; visible: !!text; text: Designs.error; width: parent.width; wrapMode: Text.Wrap; size: 13; color: F.Style.danger }
+        Row {
+            id: buttons
+            spacing: 8
+            F.Action {
+                id: confirm
+                objectName: "confirm-design"
+                text: root.mode === "export" && !Designs.connected ? "Copy JSON" : root.actions[root.mode] || ""
+                destructive: root.mode === "remove" || root.mode === "replace"; primary: !destructive
+                enabled: !root.needsField || !!field.text.trim()
+                KeyNavigation.backtab: json.visible ? json : null
+                onClicked: root.commit()
+            }
+            F.Action { objectName: "cancel-design"; text: "Cancel"; flat: true; onClicked: root.open("") }
+        }
+    }
+    Column {
+        width: parent.width; spacing: 9; visible: !root.mode
+        Row {
+            spacing: 6
+            F.Action {
+                objectName: "copy-profile"; text: "Save a copy"; symbol: "copy"; iconSize: 15
+                enabled: !Designs.damaged && Designs.copies.length < 12
+                hint: enabled ? "Save a named snapshot" : Designs.damaged ? "Recover your library first" : "The library holds up to 12 copies."
+                onClicked: root.open("copy")
+            }
+            F.Action { objectName: "import-design"; text: "Import"; hint: "Preview a JSON profile"; onClicked: root.open("import") }
+            F.Action { objectName: "export-design"; text: "Export"; hint: "Export the current draft"; onClicked: root.open("export") }
+        }
+        Item {
+            width: parent.width; height: 32
+            F.Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Library  ·  " + Designs.copies.length + "/12"; weight: Font.DemiBold; size: 14
             }
             F.Action {
-                objectName: "remove-copy-" + item.index
-                flat: true; symbol: "trash-2"; hint: "Remove " + item.modelData.name; destructive: hovered
-                onClicked: Profiles.copies = Profiles.copies.filter((_, i) => i !== item.index)
+                objectName: "restore-library"; visible: Designs.canRestore; anchors.right: parent.right; height: 32
+                symbol: "history"; iconSize: 15; text: "Restore library"; flat: true; ink: F.Style.muted
+                onClicked: root.open("restore")
             }
+        }
+        F.Label {
+            width: parent.width; visible: Designs.copies.length === 0; color: F.Style.muted; size: 13; wrapMode: Text.WordWrap
+            text: Designs.damaged ? (Designs.canRestore ? "The library is damaged. Restore the previous version to recover your copies." : "No valid library backup was found. Check the recovery guide before editing files.")
+                : "Save a copy before trying a different look. Copies include your design and shortcuts."
+        }
+        Repeater {
+            model: Designs.copies
+            RowLayout {
+                id: row
+                required property var modelData
+                required property int index
+                width: root.width; spacing: 3
+                F.Tile {
+                    id: choose
+                    Layout.fillWidth: true; Layout.preferredHeight: 60
+                    text: row.modelData.name; objectName: "use-copy-" + row.index
+                    hint: choose.text
+                    active: Profiles.equal(row.modelData.data, Profiles.draft); Accessible.checked: active
+                    onClicked: Profiles.change(row.modelData.data)
+                    F.Thumbnail {
+                        id: thumb
+                        anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
+                        width: 66; height: 42; corners: 6; surround: choose.active ? F.Style.surface : F.Style.bg
+                        readonly property var config: row.modelData.data
+                        source: F.Style.preview(config.wallpaper, config.variant === "light" || (config.variant === "auto" && config.theme === "porcelain"))
+                        selected: choose.active
+                    }
+                    Column {
+                        anchors { left: thumb.right; leftMargin: 10; right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                        spacing: 4
+                        F.Label { width: parent.width; text: choose.text; weight: Font.DemiBold; size: 13 }
+                        F.Label {
+                            width: parent.width; size: 12; color: F.Style.muted
+                            text: Profiles.layouts.find(l => l.id === row.modelData.data.layout).name + " · "
+                                + F.Style.palettes.find(t => t.id === row.modelData.data.theme).name
+                        }
+                    }
+                }
+                F.Action {
+                    objectName: "rename-copy-" + row.index; flat: true; symbol: "pencil"; iconSize: 15; hint: "Rename " + row.modelData.name
+                    onClicked: root.open("rename", row.modelData.name)
+                }
+                F.Action {
+                    objectName: "replace-copy-" + row.index; flat: true; symbol: "save"; iconSize: 16; hint: "Replace with your draft"
+                    enabled: !choose.active; onClicked: root.open("replace", row.modelData.name)
+                }
+                F.Action {
+                    objectName: "remove-copy-" + row.index; flat: true; symbol: "trash-2"; iconSize: 16; hint: "Remove " + row.modelData.name
+                    destructive: hovered; onClicked: root.open("remove", row.modelData.name)
+                }
+            }
+        }
+        Rectangle { width: parent.width; height: 1; color: F.Style.divider }
+        F.Label { text: "Recovery"; weight: Font.DemiBold; size: 14 }
+        F.MenuRow {
+            objectName: "previous-design"; width: parent.width; height: 36; text: "Previous design"; symbol: "history"
+            visible: !!Profiles.previous && !Profiles.damaged
+            enabled: visible && !Profiles.equal(Profiles.draft, Profiles.previous)
+            onClicked: Profiles.change(Profiles.previous)
+        }
+        F.MenuRow {
+            objectName: "discard-profile"; width: parent.width; height: 36; text: "Revert to applied design"; symbol: "undo-2"; enabled: Profiles.dirty
+            onClicked: Profiles.change(Profiles.saved)
+        }
+        F.MenuRow {
+            objectName: "default-profile"; width: parent.width; height: 36; text: "Shipped defaults"; symbol: "rotate-ccw"
+            enabled: !Profiles.equal(Profiles.defaults, Profiles.draft); onClicked: Profiles.change(Profiles.defaults)
         }
     }
 }

@@ -57,6 +57,6 @@ Item {
     F.Label {
         visible: root.width > 540
         anchors { right: parent.right; rightMargin: 28; verticalCenter: actions.verticalCenter }
-        text: "0.2 · Aurora"; color: F.Style.muted; size: 12; weight: Font.Medium
+        text: "0.3 · Aurora"; color: F.Style.muted; size: 12; weight: Font.Medium
     }
 }

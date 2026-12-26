@@ -25,7 +25,7 @@ Column {
                 readonly property bool chosen: Profiles.draft.layout === layoutId
                 objectName: "layout-" + layoutId
                 width: Math.floor((root.width - 18) / 2)
-                height: screen.height + 54
+                height: screen.height + (root.width < 490 ? 70 : 54)
                 text: modelData.name
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: chosen
@@ -102,6 +102,7 @@ Column {
                 F.Label {
                     width: parent.width; y: screen.height + 32
                     text: layout.modelData.description; size: 12; color: F.Style.muted
+                    wrapMode: Text.WordWrap; maximumLineCount: 2
                 }
             }
         }

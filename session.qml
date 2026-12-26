@@ -17,6 +17,8 @@ ShellRoot {
         component: Scope {
             Backend { id: backend }
             Binding { target: F.Style; property: "theme"; value: Profiles.draft.theme }
+            Binding { target: F.Style; property: "accentName"; value: Profiles.draft.accent }
+            Binding { target: F.Style; property: "typeface"; value: Profiles.draft.font }
             Binding { target: F.Style; property: "duration"; value: Profiles.draft.duration }
             Binding { target: F.Style; property: "easing"; value: Profiles.draft.easing }
             Binding { target: Session; property: "powerSaver"; value: !!Live.devices && Live.devices.power === "power-saver" }

@@ -54,8 +54,17 @@ class Preview:
     def drag(self, name, delta):
         start = self.center(name)
         QTest.mousePress(self.window, Qt.LeftButton, Qt.NoModifier, start)
-        QTest.mouseMove(self.window, start + delta)
+        for step in range(1, 7):
+            QTest.mouseMove(self.window, start + delta * (step / 6), 20)
         QTest.mouseRelease(self.window, Qt.LeftButton, Qt.NoModifier, start + delta)
+        QTest.qWait(280)
+
+    def copy(self, label):
+        self.click('page-profiles', 'copy-profile')
+        self.find('design-field').setProperty('text', label)
+        self.click('confirm-design')
+        if self.find('use-copy-0').property('text') != label:
+            raise RuntimeError(f'Failed to create {label}')
 
     def save(self, name):
         QTest.mouseMove(self.window, QPoint(2, 2))
@@ -69,7 +78,8 @@ class Preview:
 
 
 def convert_session(directory):
-    for name in ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional']:
+    for name in ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional',
+                 'performance', 'shortcuts', 'recovery']:
         image = QImage(str(directory / (name + '.png')))
         if (image.width(), image.height()) != (1280, 800):
             raise RuntimeError(f'Missing or unexpected {name}.png in {directory}')
@@ -88,6 +98,9 @@ def main():
     if options.session:
         return convert_session(options.session)
     view = Preview()
+    frame = view.find('window-studio')
+    if frame.mapRectToScene(frame.boundingRect()).getRect() != (164, 118, 1112, 632):
+        raise RuntimeError('Studio moved. Update the banner crop in tools/readme_art.py.')
     view.save('lahaf')
     view.click('apply')  # Done closes an unchanged design.
     view.save('flow')
@@ -96,17 +109,35 @@ def main():
     view.click('bar-quick')
     view.save('quick')
     view.click('bar-quick', 'close-terminal', 'dock-studio')
+    view.copy('Workday')
+    view.click('page-appearance')
     view.click('theme-porcelain', 'wall-mist', 'page-layout', 'layout-edge')
+    QTest.qWait(700)
     view.save('edge')
+    view.copy('Morning')
     view.click('page-appearance', 'theme-contrast', 'wall-prism', 'page-layout', 'layout-focus')
     view.click('apply', 'apply', 'bar-launcher')
     view.save('focus')
     view.click('launch-studio', 'page-appearance', 'theme-tide', 'wall-depth', 'page-layout', 'layout-canvas')
+    view.click('page-widgets')
+    view.drag('move-clock', QPoint(54, 46))
+    view.drag('size-clock', QPoint(20, 8))
+    view.drag('move-notes', QPoint(-48, 113))
+    view.save('widgets')
+    view.click('page-history')
+    view.save('history')
+    view.copy('Evening')
+    QTest.qWait(2300)
+    view.save('profiles')
+    view.click('page-widgets', 'reset-page')
     view.click('apply', 'apply', 'widget-note-input-edit')
     view.find('widget-note-input-edit').setProperty('text', 'Studio notes\n\nTry Mist with Porcelain.\nKeep the clock on the left.')
     view.click('background')
     QTest.qWait(2100)  # Let the apply notification disappear.
     view.save('canvas')
+    view.click('bar-launcher', 'launch-studio', 'page-appearance', 'theme-eclipse', 'wall-fold', 'preset-flow', 'page-bar')
+    view.drag('module-notifications', QPoint(-112, 0))
+    view.save('bar')
     view.window.close()
     app.processEvents()
 

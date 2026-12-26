@@ -7,6 +7,8 @@ QtObject {
 
     // Forma is independent of a host. A desktop can bind these inputs to a live draft.
     property string theme: "eclipse"
+    property string accentName: "auto"
+    property string typeface: "inter"
     property bool reduceMotion: false
     property int duration: 180
     property string easing: "cubic"
@@ -17,7 +19,7 @@ QtObject {
     readonly property bool contrast: theme === "contrast"
     readonly property color bg: palette.background
     readonly property color text: palette.text
-    readonly property color accent: palette.accent
+    readonly property color accent: accentFor(palette, accentName)
     readonly property color accentInk: palette.onAccent
     readonly property color muted: palette.muted
     readonly property color panel: palette.panel
@@ -38,9 +40,14 @@ QtObject {
     readonly property FontLoader inter: FontLoader { source: "../assets/fonts/Inter.ttf" }
     readonly property FontLoader jetbrains: FontLoader { source: "../assets/fonts/JetBrainsMono.ttf" }
     readonly property FontLoader vazirmatn: FontLoader { source: "../assets/fonts/Vazirmatn.ttf" }
-    readonly property string font: inter.name || "sans-serif"
+    readonly property string font: typeface === "vazirmatn" ? persian : inter.name || "sans-serif"
     readonly property string mono: jetbrains.name || "monospace"
-    readonly property string persian: vazirmatn.name || font
+    readonly property string persian: vazirmatn.name || inter.name || "sans-serif"
+
+    function accentFor(colors, name) {
+        const pair = Catalog.data.accents[name]
+        return !pair || colors.id === "contrast" ? colors.accent : colors.id === "porcelain" ? pair.light : pair.dark
+    }
 
     function alpha(color: color, opacity: real): color {
         return Qt.rgba(color.r, color.g, color.b, opacity)

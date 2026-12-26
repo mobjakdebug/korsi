@@ -142,9 +142,12 @@ Item {
                 windows: Array.from({length: 24}, (_, i) => window(String(i), "extra" + i))})
             verify(Profiles.preset(data.tag))
             verify(Profiles.edit("barHeight", 56))
+            verify(Profiles.edit("barPadding", 18))
             const left = control("live-launcher").parent
             const clock = control("live-calendar")
             const right = control("live-session").parent
+            const groups = {launcher: left, clock, notifications: control("live-notifications").parent,
+                settings: control("live-quick").parent, workspaces: control("live-overview").parent, session: right}
             for (const width of [1280, 960, 860, 844, 820, 720, 640, 580, 520, 480]) {
                 host.width = width
                 verify(waitForPolish(host.Window.window))
@@ -155,7 +158,40 @@ Item {
                 if (clock.visible)
                     verify(clock.x + clock.width <= right.x, "Clock overlaps indicators at " + width)
                 if (Session.canvas) verify(bar.leftSpan + bar.rightSpan < bar.width)
+                for (let i = 0; i < Profiles.modules.length; ++i) {
+                    verify(Profiles.moveModule(0, Profiles.modules.length - 1))
+                    let end = Profiles.draft.barPadding
+                    for (const name of Profiles.draft.barOrder.split(",")) {
+                        const item = groups[name]
+                        if (!item.visible || !item.width) continue
+                        verify(item.x + .001 >= end, name + " overlap at " + width + " in " + Profiles.draft.barOrder)
+                        end = item.x + item.width
+                    }
+                    verify(end <= bar.width - Profiles.draft.barPadding + .001)
+                }
             }
+        }
+
+        function test_context_menu_and_gesture() {
+            Session.menuX = 1270
+            Session.menuY = 790
+            Live.toggle("context", "One")
+            verify(waitForPolish(host.Window.window))
+            const change = control("change-layout")
+            const end = change.mapToItem(host, change.width, change.height)
+            verify(end.x < host.width && end.y < host.height)
+            mouseClick(change)
+            compare(Live.panel, "studio")
+            compare(Session.studioPage, "layout")
+            Live.dismiss()
+            mouseDrag(bar, 400, 20, -140, 0)
+            compare(request.count, 0)
+            verify(Profiles.edit("barSwipe", true))
+            mouseDrag(bar, 400, 20, -140, 0)
+            compare(request.count, 1)
+            compare(request.signalArguments[0][0], ["niri", "workspace", "2"])
+            mouseDrag(bar, 400, 20, 140, 0)
+            compare(request.count, 1) // No workspace before the first one.
         }
 
         function test_launcher_keyboard_selection_with_stationary_pointer() {

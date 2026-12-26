@@ -47,6 +47,26 @@ pub fn style(p: &Value) -> Result<()> {
     } else {
         ""
     };
+    let accent = if p["theme"] == "contrast" || p["accent"] == "auto" {
+        &theme["accent"]
+    } else {
+        let variant = if p["theme"] == "porcelain" {
+            "light"
+        } else {
+            "dark"
+        };
+        &profile::catalog()["accents"][p["accent"].as_str().unwrap()][variant]
+    };
+    let launcher = match p["launcherKey"].as_str() {
+        Some("k") => "K",
+        Some("j") => "J",
+        _ => "Space",
+    };
+    let studio = match p["studioKey"].as_str() {
+        Some("i") => "I",
+        Some("u") => "U",
+        _ => "Comma",
+    };
     let kdl = format!(
         r##"layout {{
     gaps {}
@@ -56,8 +76,12 @@ pub fn style(p: &Value) -> Result<()> {
 }}
 window-rule {{ geometry-corner-radius {}; clip-to-geometry true; }}
 animations {{ {motion} }}
+binds {{
+    Mod+{launcher} repeat=false hotkey-overlay-title="Applications" {{ spawn "korsi-panel" "launcher"; }}
+    Mod+{studio} repeat=false hotkey-overlay-title="Lahaf Studio" {{ spawn "korsi-panel" "studio"; }}
+}}
 "##,
-        p["gap"], theme["background"], theme["accent"], theme["border"], p["windowRadius"]
+        p["gap"], theme["background"], accent, theme["border"], p["windowRadius"]
     );
     let dest = dir.join("appearance.kdl");
     match dest.symlink_metadata() {

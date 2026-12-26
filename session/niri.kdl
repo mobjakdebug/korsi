@@ -9,7 +9,8 @@ layout {
     center-focused-column "on-overflow"
     default-column-width { proportion 0.64; }
 }
-include optional=true "appearance.kdl"
+// Generated appearance and two configurable shortcuts live in this include.
+include "appearance.kdl"
 // These persistent workspaces also make the first four shortcuts usable on
 // an empty desktop. Niri can still create and remove additional workspaces.
 workspace "One"
@@ -17,8 +18,6 @@ workspace "Two"
 workspace "Three"
 workspace "Four"
 binds {
-    Mod+Space repeat=false hotkey-overlay-title="Applications" { spawn "korsi-panel" "launcher"; }
-    Mod+Comma repeat=false hotkey-overlay-title="Lahaf Studio" { spawn "korsi-panel" "studio"; }
     Mod+N repeat=false hotkey-overlay-title="Notifications" { spawn "korsi-panel" "notifications"; }
     Mod+S repeat=false hotkey-overlay-title="Quick settings" { spawn "korsi-panel" "quick"; }
     Mod+T repeat=false hotkey-overlay-title="System tray" { spawn "korsi-panel" "tray"; }

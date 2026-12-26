@@ -16,7 +16,7 @@ The Korsi wordmarks and installer lockup use outlined Inter lettering. The geome
 
 ## Bundled icons
 
-- [Lucide](assets/icons/lucide/): 65 unmodified SVGs from [`lucide-static` 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0). Copyright Lucide Contributors, with portions from Feather by Cole Bemis. See the [ISC notice](assets/icons/lucide/LICENSE) and [Feather MIT notice](assets/icons/lucide/FEATHER-LICENSE). Forma tints these files at display time.
+- [Lucide](assets/icons/lucide/): 72 unmodified SVGs from [`lucide-static` 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0). Copyright Lucide Contributors, with portions from Feather by Cole Bemis. See the [ISC notice](assets/icons/lucide/LICENSE) and [Feather MIT notice](assets/icons/lucide/FEATHER-LICENSE). Forma tints these files at display time.
 - [Papirus](assets/icons/papirus/): five unmodified 64 px SVG source files from [Papirus Icon Theme, revision `e37bfc3183`](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/tree/e37bfc3183379430e26bf46769c7e8cd715a8c10/Papirus/64x64), by Alexey Varfolomeev and the [Papirus contributors](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/blob/e37bfc3183379430e26bf46769c7e8cd715a8c10/AUTHORS), under the [GNU GPL v3](assets/icons/papirus/LICENSE). The source paths are `places/folder-blue.svg` and `apps/{accessories-text-editor,firefox,multimedia-photo-viewer,utilities-terminal}.svg`.
 
 Firefox is a trademark of the Mozilla Foundation. The preview tile identifies an offline guide. In a Niri session, Korsi can launch a separately installed browser and use icons from the local icon theme. Other product names and marks belong to their respective owners. The screenshots in `docs/images/` show the running preview and shell.
@@ -31,7 +31,7 @@ The Rust workspace pins crate versions in [Cargo.lock](Cargo.lock). The Linux bu
 | --- | --- |
 | MPL-2.0 | [`freedesktop-desktop-entry` 0.8.4](https://crates.io/crates/freedesktop-desktop-entry/0.8.4) |
 | MIT | `quick-xml`, `zmij` |
-| MIT or Apache-2.0 | `bstr`, `itoa`, `log`, `percent-encoding`, `proc-macro2`, `quote`, `regex-automata`, `serde_core`, `serde_json`, `syn`, `thiserror`, `thiserror-impl`, `unicase`, `xdg` |
+| MIT or Apache-2.0 | `bstr`, `itoa`, `libc`, `log`, `percent-encoding`, `proc-macro2`, `quote`, `regex-automata`, `serde`, `serde_core`, `serde_derive`, `serde_json`, `syn`, `thiserror`, `thiserror-impl`, `unicase`, `xdg` |
 | (MIT or Apache-2.0) and Unicode-3.0 | `unicode-ident` |
 | Unlicense or MIT | `memchr` |
 

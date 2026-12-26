@@ -5,7 +5,7 @@ import "../../forma" as F
 QtObject {
     id: root
     readonly property var apps: [
-        {id: "studio", title: "Lahaf Studio", keywords: "customize design appearance layout wallpapers themes", icon: "apps/lahaf", file: "../../lahaf/Studio.qml", w: 880, h: 574},
+        {id: "studio", title: "Lahaf Studio", keywords: "customize design appearance layout wallpapers themes profiles performance", icon: "apps/lahaf", file: "../../lahaf/Studio.qml", w: 1112, h: 632},
         {id: "settings", title: "Korsi Settings", keywords: "sound network display battery bluetooth power wifi system preferences", icon: "apps/settings", file: "../../settings/Settings.qml", w: 716, h: 490},
         {id: "welcome", title: "Korsi Welcome", keywords: "about aurora version shortcuts help tour", icon: "apps/welcome", file: "../../apps/Welcome.qml", w: 612, h: 428},
         {id: "files", title: "Files", keywords: "thunar home folders wallpapers pictures", icon: "papirus/folder-blue", file: "../../apps/Files.qml", w: 724, h: 470},
@@ -24,6 +24,13 @@ QtObject {
     readonly property int barHeight: profile.barHeight + (edge ? 8 : compact ? -4 : 0)
     readonly property int margin: edge ? 0 : compact ? 8 : 12
     readonly property color chrome: F.Style.alpha(F.Style.panel, F.Style.contrast ? 1 : profile.opacity / 100)
+    readonly property string launcherKey: profile.launcherKey === "space" ? "Space" : profile.launcherKey.toUpperCase()
+    readonly property string studioKey: profile.studioKey === "comma" ? "," : profile.studioKey.toUpperCase()
+
+    function scaleFor(width, height) {
+        // Never shrink a usable desktop below the preview's minimum size.
+        return Math.min(profile.uiScale / 100, Math.max(1, Math.min(width / 720, height / 500)))
+    }
 
     property date now: new Date()
     readonly property Timer clockTimer: Timer {
@@ -183,6 +190,7 @@ QtObject {
 
     function close(id) {
         if (!tasks[id]) return
+        if (id === "studio" && Profiles.busy) return
         if (id === "studio" && Profiles.dirty) {
             if (!Profiles.saving) panel = "confirm"
             return

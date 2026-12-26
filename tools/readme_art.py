@@ -19,7 +19,7 @@ def inter(size, weight):
 
 
 def banner():
-    size = (2000, 740)
+    size = (2080, 800)
     paper = Image.open(ASSETS / 'wallpapers/fold-dark.webp')
     cover = ImageOps.fit(paper, size, centering=(0.5, 0.46))
     shade = Image.new('L', (size[0], 1))
@@ -28,22 +28,24 @@ def banner():
 
     svg = (ASSETS / 'brand/korsi.svg').read_bytes()
     mark = Image.open(BytesIO(svg2png(bytestring=svg, output_width=196, output_height=196)))
-    cover.paste(mark, (115, 124), mark)
+    cover.paste(mark, (88, 147), mark)
     label = ImageDraw.Draw(cover)
-    label.text((121, 355), 'Korsi Linux', font=inter(146, 640), fill='#FAF9FF', anchor='lt')
-    label.text((127, 521), 'Make it yours.', font=inter(68, 420), fill='#D6CFFF', anchor='lt')
+    label.text((94, 377), 'Korsi Linux', font=inter(136, 640), fill='#FAF9FF', anchor='lt')
+    label.text((100, 534), 'Make it yours.', font=inter(65, 420), fill='#D6CFFF', anchor='lt')
 
     # Keep the Studio pixels at their original resolution in the 2x banner.
     desktop = Image.open(IMAGES / 'lahaf.webp')
     if desktop.size != (1440, 900):
         raise ValueError('Expected the 1440 × 900 capture from tools/screenshots.py')
-    studio = desktop.crop((280, 147, 1160, 721))
+    studio = desktop.crop((164, 118, 1276, 750))
+    x = size[0] - studio.width - 86
+    y = (size[1] - studio.height) // 2
     mask = Image.new('L', studio.size)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, studio.width - 1, studio.height - 1), 12, 255)
     shadow = Image.new('L', size)
-    shadow.paste(200, (990, 107, 990 + studio.width, 107 + studio.height), mask)
+    shadow.paste(200, (x, y + 24, x + studio.width, y + 24 + studio.height), mask)
     cover.paste('#05031B', (0, 0, *size), shadow.filter(ImageFilter.GaussianBlur(42)))
-    cover.paste(studio, (990, 83), mask)
+    cover.paste(studio, (x, y), mask)
     cover.save(IMAGES / 'korsi.webp', quality=95, method=6)
 
 

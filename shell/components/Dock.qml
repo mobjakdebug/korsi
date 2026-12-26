@@ -59,7 +59,7 @@ Item {
             objectName: "dock-launcher"
             width: root.size + 10; height: width
             corners: 10
-            hint: "Applications · Ctrl+Space"
+            hint: "Applications · Ctrl+" + Session.launcherKey
             active: Session.panel === "launcher"
             onClicked: Session.togglePanel("launcher")
             Grid {

@@ -2,24 +2,32 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../forma" as F
 import "../models"
+import "../models/Geometry.js" as Geometry
 
 Item {
     id: root
     readonly property bool narrow: width < 880
     readonly property bool showName: !Session.edge && !Session.canvas && !Session.compact && !narrow
     readonly property int target: Math.min(36, height - 6)
-    readonly property int inset: Session.edge ? 12 : 8
+    readonly property var slots: Geometry.bar(Session.profile, width, {
+        launcher: launcher.width, workspaces: workspaceGroup.width, clock: dateButton.visible ? dateButton.width : 0,
+        notifications: notices.width, settings: settings.width, session: power.width
+    })
+    readonly property int taskSize: Math.min(narrow ? 26 : 32, height - 14)
+    readonly property int capacity: Math.max(0, Math.floor((slots.end - slots.start - 24) / (taskSize + 10)))
     height: Session.barHeight
     width: Math.min(parent.width - Session.margin * 2, Session.compact ? 920 : parent.width)
     x: Math.round((parent.width - width) / 2)
     y: Session.barTop ? Session.margin : parent.height - height - Session.margin
+
+    WorkspaceSwipe { onStep: direction => Session.switchTo(Session.workspace + direction) }
 
     component Separator: Item {
         width: 16; height: root.target
         Rectangle { anchors.centerIn: parent; width: 1; height: 16; color: F.Style.border }
     }
     Surface {
-        width: Session.canvas ? left.width + root.inset * 2 : parent.width
+        width: root.slots.leftSpan
         height: parent.height
         radius: Session.edge ? 0 : Session.profile.panelRadius
         border.width: Session.edge ? 0 : 1
@@ -27,17 +35,17 @@ Item {
     Surface {
         visible: Session.canvas
         anchors.right: parent.right
-        width: right.width + root.inset * 2
+        width: root.slots.rightSpan
         height: parent.height
     }
     Row {
-        id: left
-        anchors { left: parent.left; leftMargin: root.inset; verticalCenter: parent.verticalCenter }
+        id: launcher
+        x: root.slots.pos.launcher; anchors.verticalCenter: parent.verticalCenter
         F.Tile {
             objectName: "bar-launcher"
             width: brand.width + 18
             height: root.target
-            hint: "Applications · Ctrl+Space"
+            hint: "Applications · Ctrl+" + Session.launcherKey
             hintBelow: Session.barTop
             active: Session.panel === "launcher"
             onClicked: Session.togglePanel("launcher")
@@ -59,7 +67,11 @@ Item {
                 }
             }
         }
-        Separator { visible: Session.profile.workspaces || Session.edge }
+    }
+    Row {
+        id: workspaceGroup
+        x: root.slots.pos.workspaces; anchors.verticalCenter: parent.verticalCenter
+        Separator { visible: Session.profile.workspaces && (!Session.edge || !root.narrow) }
         Row {
             anchors.verticalCenter: parent.verticalCenter
             visible: Session.profile.workspaces && (!Session.edge || !root.narrow)
@@ -86,17 +98,21 @@ Item {
                 }
             }
         }
-        Separator { visible: Session.edge && Session.profile.workspaces && !root.narrow }
+    }
+    Row {
+        x: root.slots.start; anchors.verticalCenter: parent.verticalCenter
+        visible: Session.edge && root.capacity > 0
+        Separator {}
         Row {
             anchors.verticalCenter: parent.verticalCenter
             visible: Session.edge
             Repeater {
-                model: Session.edge ? Session.dockApps : []
+                model: Session.edge ? Session.dockApps.slice(0, root.capacity) : []
                 DockEntry {
                     required property string modelData
                     objectName: "task-" + modelData
                     appId: modelData
-                    size: Math.min(root.narrow ? 26 : 32, root.height - 14)
+                    size: root.taskSize
                     hintBelow: Session.barTop
                 }
             }
@@ -106,7 +122,7 @@ Item {
         id: dateButton
         objectName: "bar-calendar"
         visible: !Session.canvas && (!Session.edge || root.width >= 748)
-        x: Session.edge ? right.x - width - 8 : Math.round((parent.width - width) / 2)
+        x: root.slots.pos.clock
         anchors.verticalCenter: parent.verticalCenter
         height: root.target
         width: dateRow.width + 24
@@ -133,8 +149,8 @@ Item {
         }
     }
     Row {
-        id: right
-        anchors { right: parent.right; rightMargin: root.inset; verticalCenter: parent.verticalCenter }
+        id: notices
+        x: root.slots.pos.notifications; anchors.verticalCenter: parent.verticalCenter
         F.Action {
             objectName: "bar-notifications"
             width: root.target; height: root.target
@@ -151,6 +167,10 @@ Item {
                 border.color: F.Style.panel
             }
         }
+    }
+    Row {
+        id: settings
+        x: root.slots.pos.settings; anchors.verticalCenter: parent.verticalCenter
         Separator {}
         F.Tile {
             objectName: "bar-quick"
@@ -186,6 +206,10 @@ Item {
                 }
             }
         }
+    }
+    Row {
+        id: power
+        x: root.slots.pos.session; anchors.verticalCenter: parent.verticalCenter
         F.Action {
             objectName: "bar-session"
             width: root.target; height: root.target

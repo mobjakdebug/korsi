@@ -22,6 +22,7 @@ QtObject {
     property bool devicesRequested: false
     property var tray: null
     property string panel: ""
+    property bool interactive: false
     property string output: ""
     property string status: ""
     property bool closeAfterSave: false
@@ -54,15 +55,15 @@ QtObject {
     }
 
     function dismiss() {
-        if (Profiles.saving) return
+        if (Profiles.busy) return
         if (panel === "confirm") panel = "studio"
         else if (panel === "studio" && Profiles.dirty) panel = "confirm"
         else panel = ""
     }
 
     function toggle(name, screen = "") {
-        if (Profiles.saving) return
-        if (!["launcher", "quick", "notifications", "calendar", "studio", "session", "notes", "tray"].includes(name)) return
+        if (Profiles.busy) return
+        if (!["launcher", "quick", "notifications", "calendar", "studio", "session", "notes", "tray", "context"].includes(name)) return
         if (name === "tray" && !tray) { message("System tray support is unavailable."); return }
         if (panel === name || panel === "confirm" || (panel === "studio" && Profiles.dirty)) {
             dismiss()

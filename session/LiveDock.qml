@@ -58,7 +58,7 @@ Item {
             F.Tile {
                 objectName: "live-dock-launcher"
                 width: dock.size + 10; height: width; corners: 10
-                hint: "Applications · Alt+Space"
+                hint: "Applications · Alt+" + Session.launcherKey
                 onClicked: Live.toggle("launcher", dock.output)
                 Grid {
                     anchors.centerIn: parent; columns: 3; spacing: Math.max(2, Math.floor(dock.size / 10))
@@ -91,7 +91,7 @@ Item {
             }
             F.Tile {
                 width: dock.size + 10; height: width; corners: 10
-                hint: "Lahaf Studio · Alt+,"
+                hint: "Lahaf Studio · Alt+" + Session.studioKey
                 onClicked: Live.toggle("studio", dock.output)
                 Image {
                     anchors.centerIn: parent; width: dock.size; height: width

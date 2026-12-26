@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../forma" as F
 import "../shell/models"
+import "../shell/models/Geometry.js" as Geometry
 import "../shell/components"
 
 Item {
@@ -10,8 +11,12 @@ Item {
     readonly property var devices: Live.devices
     readonly property int target: Math.min(height - 6, 36)
     readonly property bool narrow: width < 820
-    readonly property int leftSpan: Session.canvas ? left.width + 16 : width
-    readonly property int rightSpan: Session.canvas ? right.width + 16 : 0
+    readonly property var slots: Geometry.bar(Session.profile, width, {
+        launcher: launcher.width, workspaces: workspaceGroup.width, clock: clock.visible ? clock.width : 0,
+        notifications: notices.width, settings: settings.width, session: power.width
+    })
+    readonly property int leftSpan: slots.leftSpan
+    readonly property int rightSpan: slots.rightSpan
     readonly property var spaces: Live.spaces(output)
     readonly property var visibleSpaces: {
         const count = width < 620 ? 3 : narrow ? 5 : 8
@@ -20,12 +25,19 @@ Item {
         return spaces.slice(first, first + count)
     }
     readonly property int taskSize: Math.min(narrow ? 24 : 30, height - 14)
-    readonly property int taskStart: left.x + taskRow.x
-    readonly property int capacity: Math.max(0, Math.floor(((clock.visible ? clock.x : right.x) - taskStart - 8) / (taskSize + 10)))
+    readonly property int taskStart: slots.start + 12
+    readonly property int capacity: Math.max(0, Math.floor((slots.end - taskStart - 8) / (taskSize + 10)))
     width: Math.min(parent.width - Session.margin * 2, Session.compact ? 920 : parent.width)
     height: Session.barHeight
     x: Math.round((parent.width - width) / 2)
     y: Session.barTop ? Session.margin : parent.height - height - Session.margin
+
+    WorkspaceSwipe {
+        onStep: direction => {
+            const index = bar.spaces.findIndex(w => w.active)
+            if (index >= 0) Live.switchTo(bar.spaces[index + direction])
+        }
+    }
 
     component Rule: Item {
         width: 12; height: bar.target
@@ -38,12 +50,12 @@ Item {
     }
     Surface { visible: Session.canvas; width: bar.rightSpan; height: bar.height; anchors.right: parent.right }
     Row {
-        id: left
-        x: 8; anchors.verticalCenter: parent.verticalCenter
+        id: launcher
+        x: bar.slots.pos.launcher; anchors.verticalCenter: parent.verticalCenter
         F.Tile {
             objectName: "live-launcher"
             width: brand.width + 18; height: bar.target
-            hint: "Applications · Alt+Space"; hintBelow: Session.barTop
+            hint: "Applications · Alt+" + Session.launcherKey; hintBelow: Session.barTop
             onClicked: Live.toggle("launcher", bar.output)
             Row {
                 id: brand
@@ -59,6 +71,10 @@ Item {
                 }
             }
         }
+    }
+    Row {
+        id: workspaceGroup
+        x: bar.slots.pos.workspaces; anchors.verticalCenter: parent.verticalCenter
         Rule { visible: bar.width >= 560 }
         F.Action {
             objectName: "live-overview"
@@ -90,13 +106,14 @@ Item {
                 }
             }
         }
-        Rule { visible: Session.edge }
+    }
+    Row {
+        x: bar.slots.start; anchors.verticalCenter: parent.verticalCenter
+        visible: Session.edge && bar.capacity > 0
+        Rule {}
         Row {
-            id: taskRow
             anchors.verticalCenter: parent.verticalCenter
-            visible: Session.edge
-            // Keep the start position measurable even when no icon fits.
-            width: Math.max(1, implicitWidth); height: bar.taskSize + 10
+            height: bar.taskSize + 10
             Repeater {
                 model: Session.edge ? Live.dock.slice(0, bar.capacity) : []
                 TaskButton {
@@ -107,7 +124,8 @@ Item {
         }
     }
     F.Label {
-        anchors { left: left.right; leftMargin: 14; right: clock.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
+        x: bar.slots.start + 14; width: Math.max(0, bar.slots.middle - x - 16)
+        anchors.verticalCenter: parent.verticalCenter
         visible: width > 100 && !Session.canvas && !Session.edge && !Session.compact
         color: F.Style.muted; size: 13
         text: !Live.connected ? "Connecting to Niri…" : Live.focusedOutput === bar.output && Live.focused ? Live.focused.title : ""
@@ -118,18 +136,18 @@ Item {
         visible: !Session.canvas && bar.width >= 560
         anchors.verticalCenter: parent.verticalCenter
         width: clockText.implicitWidth + 24; height: bar.target
-        x: Session.edge ? right.x - width - 8 : Math.round((bar.width - width) / 2)
+        x: bar.slots.pos.clock
         // Leave room for at least two app icons on Edge before adding the date.
-        readonly property real available: Session.edge ? right.x - bar.taskStart - 16 - 2 * (bar.taskSize + 10)
-            : 2 * Math.min(bar.width / 2 - left.width - 16, right.x - bar.width / 2 - 8)
+        readonly property real available: bar.width - Session.profile.barPadding * 2 - launcher.width - workspaceGroup.width
+            - notices.width - settings.width - power.width - (Session.edge ? 20 + 2 * (bar.taskSize + 10) : 16)
         TextMetrics { id: fullClock; font: clockText.font; text: Session.dateText + "   ·   " + Session.timeText }
         text: Session.profile.showDate && !bar.narrow && fullClock.advanceWidth + 24 <= available ? fullClock.text : Session.timeText
         onClicked: Live.toggle("calendar", bar.output)
         F.Label { id: clockText; anchors.centerIn: parent; text: clock.text; size: 13; weight: Font.DemiBold }
     }
     Row {
-        id: right
-        anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+        id: notices
+        x: bar.slots.pos.notifications; anchors.verticalCenter: parent.verticalCenter
         F.Action {
             objectName: "live-tray"
             visible: !!Live.tray && Live.tray.items.length > 0
@@ -161,6 +179,10 @@ Item {
                 radius: 4; width: 8; height: 8; color: F.Style.accent; border.color: F.Style.panel
             }
         }
+    }
+    Row {
+        id: settings
+        x: bar.slots.pos.settings; anchors.verticalCenter: parent.verticalCenter
         Rule {}
         F.Tile {
             objectName: "live-quick"
@@ -188,6 +210,10 @@ Item {
                 F.Icon { symbol: "sliders-horizontal" }
             }
         }
+    }
+    Row {
+        id: power
+        x: bar.slots.pos.session; anchors.verticalCenter: parent.verticalCenter
         F.Action {
             objectName: "live-session"
             height: bar.target; width: height; flat: true; symbol: "power"

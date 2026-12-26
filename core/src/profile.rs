@@ -1,9 +1,12 @@
 //! Data-only desktop profiles. No commands, user-selected paths or QML can be
 //! supplied by a profile. The allowlist is shared with the Forma controls.
 use crate::Result;
-use serde_core::de::{Deserializer, Error, MapAccess, Visitor};
+use serde::de::{Deserializer, Error, MapAccess, Visitor};
 use serde_json::{Map, Value};
-use std::io::{self, IsTerminal, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, IsTerminal, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::{env, fmt, sync::LazyLock};
 
 pub const LIMIT: u64 = 16 * 1024;
@@ -14,6 +17,72 @@ pub fn catalog() -> &'static Value {
             .expect("invalid shipped catalog")
     });
     &CATALOG
+}
+
+pub fn layout(name: &str) -> bool {
+    catalog()["layouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["id"] == name)
+}
+
+pub fn open(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err("expected a regular JSON file".into());
+    }
+    Ok(file)
+}
+
+pub fn read(path: &Path) -> Result<Value> {
+    decode(open(path)?)
+}
+
+// File transfer paths come from a separate explicit UI action. They are
+// never read from imported data. No shell, URI or environment expansion.
+pub fn transfer_path(name: &str) -> Result<PathBuf> {
+    let path = match name.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(env::var_os("HOME").ok_or("no home directory")?)
+            .join(rest.trim_start_matches('/')),
+        None => PathBuf::from(name),
+    };
+    if !path.is_absolute() || path.extension().is_none_or(|ext| ext != "json") {
+        return Err("choose an absolute .json path or start with ~/".into());
+    }
+    Ok(path)
+}
+
+pub fn write_new(path: &Path, profile: &Value) -> Result<()> {
+    validate(profile)?;
+    let parent = path.parent().ok_or("no parent directory")?.canonicalize()?;
+    let store = crate::Store::user()?.0;
+    if let Ok(config) = store.parent().unwrap().canonicalize()
+        && parent.starts_with(config)
+    {
+        return Err("choose a location outside the Korsi settings directory".into());
+    }
+    let temp = parent.join(format!(".korsi-export-{}.tmp", std::process::id()));
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temp)?;
+    let result = (|| -> Result<()> {
+        serde_json::to_writer_pretty(&mut file, profile)?;
+        writeln!(file)?;
+        file.sync_all()?;
+        // Atomic no-replace: an existing file or symlink is never overwritten.
+        fs::hard_link(&temp, path)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(temp);
+    result?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
 }
 
 // A plain Value would silently keep the last occurrence of a repeated key.
@@ -45,10 +114,29 @@ pub fn decode(reader: impl Read) -> Result<Value> {
         return Err("profile exceeds 16 KiB".into());
     }
     let mut json = serde_json::Deserializer::from_slice(&bytes);
-    let profile = json.deserialize_map(ProfileFields)?;
+    let profile = deserialize(&mut json)?;
     json.end()?;
-    validate(&profile)?;
     Ok(profile)
+}
+
+// Reuse the exact same decoder for stand-alone designs and library entries.
+// A v1 design must contain every original field and no v2 fields. Upgrading
+// happens in memory; merely viewing a design never rewrites a file.
+pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> std::result::Result<Value, D::Error> {
+    let mut p = input.deserialize_map(ProfileFields)?;
+    if p["version"].as_u64() == Some(1) {
+        let spec = catalog();
+        for field in spec["addedInV2"].as_array().unwrap() {
+            let key = field.as_str().unwrap();
+            if p.get(key).is_some() {
+                return Err(D::Error::custom("unexpected field in version 1 profile"));
+            }
+            p[key] = spec["defaults"][key].clone();
+        }
+        p["version"] = spec["defaults"]["version"].clone();
+    }
+    validate(&p).map_err(D::Error::custom)?;
+    Ok(p)
 }
 
 pub fn validate(profile: &Value) -> Result<()> {
@@ -61,6 +149,13 @@ pub fn validate(profile: &Value) -> Result<()> {
     for (name, default) in defaults {
         let value = fields.get(name).ok_or_else(|| format!("missing {name}"))?;
         let allowed = match name.as_str() {
+            "barOrder" => value.as_str().is_some_and(|order| {
+                let mut modules: Vec<_> = order.split(',').collect();
+                let mut expected: Vec<_> = default.as_str().unwrap().split(',').collect();
+                modules.sort_unstable();
+                expected.sort_unstable();
+                modules == expected
+            }),
             "theme" | "layout" => spec[format!("{name}s")]
                 .as_array()
                 .unwrap()

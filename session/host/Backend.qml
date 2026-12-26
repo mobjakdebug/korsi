@@ -12,6 +12,7 @@ Scope {
     readonly property string core: profile.backend
     ProfileBridge {
         id: profile
+        nested: true
         onRecovery: text => Live.message(text)
         onReadyChanged: if (ready) styleDelay.restart()
     }
@@ -100,7 +101,7 @@ Scope {
     ReadArray {
         id: pins
         command: [root.core, "apps", "pins"]
-        running: true
+        running: !profile.safe
         onFinished: data => {
             Live.pinning = false
             if (data) Live.pins = data
@@ -126,6 +127,11 @@ Scope {
             recent.running = true
         }
         function onChangePin(appId, add) {
+            if (profile.safe) {
+                Live.pins = add ? Live.pins.concat([appId]) : Live.pins.filter(id => id !== appId)
+                Live.pinning = false
+                return
+            }
             if (pins.running) { Live.pinning = false; return }
             pins.exec([root.core, "apps", add ? "pin" : "unpin", appId])
         }
@@ -160,7 +166,7 @@ Scope {
             Alerts.post(notification)
         }
     }
-    Component.onCompleted: Live.devicesRequested = Quickshell.env("KORSI_DEVICES") === "1"
+    Component.onCompleted: Live.devicesRequested = !profile.safe && Quickshell.env("KORSI_DEVICES") === "1"
     Loader {
         active: Live.devicesRequested
         source: "Devices.qml"
@@ -178,7 +184,7 @@ Scope {
         function toggle(name: string): void { if (root.ready) Live.toggle(name) }
         // Keep window titles, document paths, messages and device names private.
         function state(): string {
-            return JSON.stringify({connected: Live.connected, panel: Live.panel,
+            return JSON.stringify({connected: Live.connected, panel: Live.panel, interactive: Live.interactive,
                 workspace: (Live.workspaces.find(w => w.focused) || {}).id || "",
                 focused: Live.focused ? Live.focused.id : "", windows: Live.windows.length,
                 outputs: Quickshell.screens.length, keyboard: Live.keyboard.current_idx,
@@ -192,7 +198,10 @@ Scope {
                 wifi: !!Live.devices && Live.devices.hasWifi, bluetooth: !!Live.devices && Live.devices.hasBluetooth,
                 wifiConnected: !!Live.devices && Live.devices.wifiConnected, connections: Live.devices ? Live.devices.connections : 0,
                 charging: !!Live.devices && Live.devices.charging, persistent: Profiles.persistent,
-                layout: Profiles.draft.layout, dirty: Profiles.dirty, saving: Profiles.saving})
+                layout: Profiles.draft.layout, uiScale: Profiles.draft.uiScale, dirty: Profiles.dirty, saving: Profiles.saving,
+                safe: profile.safe, designs: Designs.copies.length, damaged: Profiles.damaged,
+                page: Live.panel === "studio" ? Session.studioPage : "", measuring: Performance.active,
+                measured: Performance.ready, timed: Performance.frameInterval > 0, baseline: !!Performance.baseline})
         }
     }
 }

@@ -52,6 +52,10 @@ impl Sandbox {
         serde_json::from_slice(&out.stdout).unwrap()
     }
 
+    fn json(&self, args: &[&str]) -> Value {
+        serde_json::from_slice(&self.call(args, b"", true).stdout).unwrap()
+    }
+
     fn apply(&self, layout: &str) {
         self.call(&["profile", "apply", layout], b"", true);
     }
@@ -130,7 +134,17 @@ fn invalid_values_never_replace_a_good_file_or_its_backup() {
     let good = env.export();
     let backup = fs::read(env.path("previous.json")).unwrap();
     for (key, invalid) in [
-        ("version", json!(2)),
+        ("version", json!(3)),
+        ("version", json!(1)),
+        (
+            "barOrder",
+            json!("launcher,clock,clock,settings,notifications,session"),
+        ),
+        ("barOrder", json!(["launcher"])),
+        ("accent", json!("#abcd")),
+        ("uiScale", json!(121)),
+        ("notesSize", json!(50)),
+        ("launcherKey", json!("exec")),
         ("theme", json!("other")),
         ("wallpaper", json!("../elsewhere")),
         ("barHeight", json!(48.2)),
@@ -290,4 +304,286 @@ fn relative_xdg_roots_fall_back_to_an_absolute_home() {
     cmd.env("HOME", &env.0);
     assert!(cmd.output().unwrap().status.success());
     assert!(env.0.join(".config/korsi/preview/current.json").is_file());
+}
+
+#[test]
+fn v1_upgrades_only_on_a_valid_write() {
+    let env = Sandbox::new();
+    let spec = catalog();
+    let mut expected = env.export();
+    expected["theme"] = json!("tide");
+    let mut old = expected.clone();
+    old["version"] = json!(1);
+    for key in spec["addedInV2"].as_array().unwrap() {
+        old.as_object_mut().unwrap().remove(key.as_str().unwrap());
+    }
+    assert_eq!(old.as_object().unwrap().len(), 24);
+    let source = old.to_string();
+    fs::create_dir_all(env.path("")).unwrap();
+    fs::write(env.path("current.json"), &source).unwrap();
+    assert_eq!(env.export(), expected);
+    assert_eq!(env.json(&["profile", "inspect"])["current"], expected);
+    assert_eq!(
+        fs::read_to_string(env.path("current.json")).unwrap(),
+        source
+    );
+    old["uiScale"] = json!(100);
+    env.import(&old, false);
+    old.as_object_mut().unwrap().remove("uiScale");
+    old.as_object_mut().unwrap().remove("clock");
+    env.import(&old, false);
+    assert!(!env.path("previous.json").exists());
+    env.apply("canvas");
+    assert_eq!(env.export()["version"], 2);
+    env.call(&["profile", "restore"], b"", true);
+    assert_eq!(env.export(), expected);
+}
+
+#[test]
+fn library_copies_are_independent_bounded_private_and_recoverable() {
+    let env = Sandbox::new();
+    let library = env.0.join("korsi/profiles/current.json");
+    assert_eq!(
+        env.json(&["profile", "inspect"])["library"]["copies"],
+        json!([])
+    );
+    assert!(!library.exists());
+    env.call(&["profile", "copy", "Evening"], b"", true);
+    assert!(!env.path("current.json").exists());
+    assert_eq!(
+        fs::metadata(&library).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    env.apply("canvas");
+    let canvas = env.export();
+    for bad in [
+        "",
+        " ",
+        "✦",
+        "🌄",
+        "evening",
+        "Flow",
+        "../path",
+        "a\\b",
+        "\nabc",
+        " x",
+        "x\u{202e}y",
+        &"a".repeat(41),
+    ] {
+        env.call(&["profile", "copy", bad], b"", false);
+    }
+    env.call(&["profile", "rename", "Evening", "کرسی"], b"", true);
+    assert_eq!(
+        env.json(&["profile", "export", "کرسی"]),
+        catalog()["defaults"]
+    );
+    env.apply("کرسی");
+    assert_eq!(env.export(), catalog()["defaults"]);
+    let state = env.json(&["profile", "inspect"]);
+    let revision = state["library"]["revision"].as_str().unwrap();
+    let replaced = env.json(&[
+        "profile",
+        "edit-library",
+        revision,
+        "replace",
+        "کرسی",
+        &canvas.to_string(),
+    ]);
+    assert_eq!(replaced["copies"][0]["data"], canvas);
+    env.call(&["profile", "remove", "کرسی"], b"", true);
+    env.call(&["profile", "export", "کرسی"], b"", false);
+    env.call(&["profile", "restore-copies"], b"", true);
+    assert_eq!(env.json(&["profile", "export", "کرسی"]), canvas);
+    for i in 0..11 {
+        env.call(&["profile", "copy", &format!("Work {i}")], b"", true);
+    }
+    let full = fs::read(&library).unwrap();
+    env.call(&["profile", "copy", "No more"], b"", false);
+    assert_eq!(full, fs::read(&library).unwrap());
+    assert_eq!(
+        env.call(&["profile", "list"], b"", true)
+            .stdout
+            .split(|c| *c == b'\n')
+            .count(),
+        17
+    );
+    assert_eq!(env.export(), catalog()["defaults"]);
+    fs::write(&library, "broken").unwrap();
+    let state = env.json(&["profile", "inspect"]);
+    assert!(state["library"]["copies"].is_null());
+    assert_eq!(state["library"]["canRestore"], true);
+    env.call(&["profile", "restore-copies"], b"", true);
+    assert_eq!(
+        env.json(&["profile", "inspect"])["library"]["copies"]
+            .as_array()
+            .unwrap()
+            .len(),
+        11
+    );
+    env.call(&["profile", "restore"], b"", true);
+    assert_eq!(env.export(), canvas);
+}
+
+#[test]
+fn malformed_library_never_disables_the_active_design() {
+    let env = Sandbox::new();
+    env.apply("canvas");
+    env.call(&["profile", "copy", "Night"], b"", true);
+    let library = env.0.join("korsi/profiles/current.json");
+    let text = fs::read_to_string(&library).unwrap();
+    for data in [
+        text.replace("\"gap\":", "\"gap\": 8, \"gap\":"),
+        text.replace("\"name\":", "\"name\": \"Day\", \"name\":"),
+        text.replace("\"name\":", "\"command\":true, \"name\":"),
+        text.replace("Night", "Focus"),
+        json!([["Night", env.export()]]).to_string(),
+        " ".repeat(65537),
+    ] {
+        fs::write(&library, &data).unwrap();
+        env.call(&["profile", "copy", "New"], b"", false);
+        let state = env.json(&["profile", "inspect"]);
+        assert!(state["library"]["copies"].is_null());
+        assert_eq!(state["current"]["layout"], "canvas");
+        assert_eq!(fs::read_to_string(&library).unwrap(), data);
+    }
+}
+
+#[test]
+fn stale_saves_report_the_winning_design_and_repair_checks_again() {
+    let env = Sandbox::new();
+    let base = env.export();
+    let mut draft = base.clone();
+    draft["accent"] = json!("rose");
+    let args = ["profile", "commit", &draft.to_string(), &base.to_string()];
+    env.apply("canvas");
+    let winner = env.export();
+    assert_eq!(env.json(&args), json!({"conflict":winner, "previous":base}));
+    assert_eq!(env.export(), winner);
+    assert_eq!(env.json(&["profile", "inspect"])["previous"], base);
+    let repair = ["profile", "repair", &base.to_string()];
+    env.call(&repair, b"", false);
+    fs::write(env.path("current.json"), "{").unwrap();
+    let state = env.json(&["profile", "inspect"]);
+    assert!(state["current"].is_null());
+    assert_eq!(state["previous"], base);
+    fs::write(env.path("previous.json"), winner.to_string()).unwrap();
+    env.call(&repair, b"", false);
+    assert_eq!(fs::read_to_string(env.path("current.json")).unwrap(), "{");
+    fs::write(env.path("previous.json"), base.to_string()).unwrap();
+    assert_eq!(env.json(&repair), base);
+    assert_eq!(env.json(&args)["saved"], true);
+    assert_eq!(env.json(&args)["previous"], base);
+    assert_eq!(env.export(), draft);
+}
+
+#[test]
+fn stale_library_actions_require_confirmation_again() {
+    let env = Sandbox::new();
+    let state = || env.json(&["profile", "inspect"])["library"].clone();
+    let empty = state();
+    let edit = |snapshot: &Value, args: &[&str]| {
+        let mut request = vec![
+            "profile",
+            "edit-library",
+            snapshot["revision"].as_str().unwrap(),
+        ];
+        request.extend(args);
+        env.json(&request)
+    };
+    let copy = edit(&empty, &["copy", "Day", &env.export().to_string()]);
+    assert_ne!(empty["revision"], copy["revision"]);
+    assert_eq!(copy, state());
+    env.apply("canvas");
+    let change = edit(&copy, &["replace", "Day", &env.export().to_string()]);
+    assert_eq!(change["copies"][0]["data"]["layout"], "canvas");
+    for action in [
+        &["remove", "Day"][..],
+        &["restore"],
+        &["rename", "Day", "Work"],
+    ] {
+        assert_eq!(edit(&copy, action)["conflict"], change);
+        assert_eq!(state(), change);
+    }
+    let restored = edit(&change, &["restore"]);
+    assert_eq!(restored["copies"], copy["copies"]);
+    assert_ne!(restored["revision"], copy["revision"]);
+    assert_eq!(edit(&restored, &["remove", "Day"])["copies"], json!([]));
+}
+
+#[test]
+fn doctor_reports_recovery_for_each_store_without_modifying_files() {
+    let env = Sandbox::new();
+    env.apply("edge");
+    env.call(&["profile", "copy", "Night"], b"", true);
+    let active = env.path("current.json");
+    let library = env.0.join("korsi/profiles/current.json");
+    let dock = env.0.join("korsi/dock/current.json");
+    fs::create_dir_all(dock.parent().unwrap()).unwrap();
+    for target in [&active, &library, &dock] {
+        fs::write(target, "broken").unwrap();
+    }
+    let result = env.call(&["doctor"], b"", false);
+    let output = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(output.matches("unreadable").count(), 3);
+    assert_eq!(output.matches("recovery point: available").count(), 2);
+    assert!(output.contains("Dock favorites: unreadable · recovery point: unavailable"));
+    let advice = String::from_utf8(result.stderr).unwrap();
+    assert!(advice.contains("./korsi profile restore-copies"));
+    assert!(!advice.contains("restore-pins"));
+    for target in [&active, &library, &dock] {
+        assert_eq!(fs::read_to_string(target).unwrap(), "broken");
+    }
+}
+
+#[test]
+fn file_transfer_is_data_only_and_never_overwrites() {
+    let env = Sandbox::new();
+    let draft = env.export();
+    let path = env.0.join("A design.json");
+    let name = path.to_str().unwrap();
+    let write = ["profile", "write-file", name, &draft.to_string()];
+    env.call(&write, b"", true);
+    env.call(&write, b"", false);
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(env.json(&["profile", "read-file", name]), draft);
+    assert!(!env.path("current.json").exists());
+    let link = env.0.join("link.json");
+    symlink(&path, &link).unwrap();
+    env.call(
+        &["profile", "read-file", link.to_str().unwrap()],
+        b"",
+        false,
+    );
+    for file in [
+        "file:///design.json",
+        "relative.json",
+        "/not-json",
+        link.to_str().unwrap(),
+    ] {
+        env.call(
+            &["profile", "write-file", file, &draft.to_string()],
+            b"",
+            false,
+        );
+    }
+    fs::write(&path, r#"{"command":"no"}"#).unwrap();
+    env.call(&["profile", "read-file", name], b"", false);
+    env.call(&write, b"", false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"command":"no"}"#);
+    env.apply("edge");
+    let inside = env.path("unexpected.json");
+    env.call(
+        &[
+            "profile",
+            "write-file",
+            inside.to_str().unwrap(),
+            &draft.to_string(),
+        ],
+        b"",
+        false,
+    );
+    assert!(!inside.exists());
 }

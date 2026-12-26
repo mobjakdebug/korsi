@@ -10,6 +10,11 @@ done
 
 command_name=${1:-customize}
 devices=0
+safe=0
+if [[ -n $backend && $("$backend" --version) != 'korsi-core 0.3.0' ]]; then
+    echo 'Ignoring an older backend. Rebuild with ./tools/build.sh for Korsi 0.3.' >&2
+    backend=''
+fi
 session_tools=(niri dbus-run-session dbus-update-activation-environment gio)
 # A local development prefix may supply missing programs. Prefer installed
 # tools and desktop entries, and keep this path out of the windowed preview.
@@ -22,13 +27,16 @@ fi
 case "$command_name" in
     --help|-h)
         cat <<'EOF'
-Korsi Desktop 0.2 · Aurora
+Korsi Desktop 0.3 · Aurora
 
   ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
   ./korsi safe-mode                               Start with shipped defaults, no writes
-  ./korsi session [--devices]                     Start a nested Niri Wayland session
+  ./korsi session [--devices|--safe-mode]         Start a nested Niri Wayland session
   ./korsi info                                    Show the saved desktop design
-  ./korsi profile list|apply NAME|export|restore   Manage the shared design
+  ./korsi profile list|apply NAME|restore          Manage the shared design
+  ./korsi profile copy NAME|rename OLD NEW         Save a named copy or rename it
+  ./korsi profile remove NAME|restore-copies       Remove a copy or recover the library
+  ./korsi profile export [NAME]                    Print the active design or a named copy
   ./korsi profile validate|import                  Read a data-only JSON profile on stdin
   ./korsi apps list|pins|restore-pins              Inspect installed apps or recover the dock
   ./korsi doctor                                  Check local tools and profile
@@ -39,7 +47,7 @@ The session requires Quickshell, Niri and korsi-core. --devices enables real
 system controls. Launched applications always run as your user.
 EOF
         exit 0 ;;
-    --version) echo 'Korsi Desktop 0.2.0 (Aurora)'; exit 0 ;;
+    --version) echo 'Korsi Desktop 0.3.0 (Aurora)'; exit 0 ;;
     info|profile|apps)
         if [[ $command_name == apps && ! ${2:-} =~ ^(list|pins|restore-pins)$ ]]; then
             echo 'Usage: ./korsi apps list|pins|restore-pins' >&2; exit 2
@@ -52,18 +60,19 @@ EOF
         exec "$backend" "$@" ;;
     session)
         if [[ ${2:-} == --devices ]]; then devices=1; shift; fi
+        if [[ ${2:-} == --safe-mode && $devices == 0 ]]; then safe=1; shift; fi
         if [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} || ${XDG_RUNTIME_DIR:-} != /* || ! -d $XDG_RUNTIME_DIR || ! -O $XDG_RUNTIME_DIR ]]; then
             echo 'Start ./korsi session inside a graphical session with your own XDG_RUNTIME_DIR.' >&2; exit 1
         fi
-        if [[ -z $backend || $("$backend" --version) != 'korsi-core 0.2.0' ]]; then
-            echo 'Build the 0.2 session backend first: ./tools/build.sh' >&2; exit 1
+        if [[ -z $backend ]]; then
+            echo 'Build the 0.3 session backend first: ./tools/build.sh' >&2; exit 1
         fi
         for tool in "${session_tools[@]}"; do
             command -v "$tool" >/dev/null || { echo "Missing session tool: $tool" >&2; exit 1; }
         done
         ;;
     customize|desktop|settings|welcome|doctor) ;;
-    safe-mode) backend=''; command_name=customize ;;
+    safe-mode) backend=''; command_name=customize; safe=1 ;;
     *) echo "Unknown command. See ./korsi --help" >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then echo 'Unexpected arguments. See ./korsi --help' >&2; exit 2; fi
@@ -96,6 +105,8 @@ if [[ $host != qs ]]; then
     fi
 fi
 if [[ -z $runtime ]]; then
+    # Recovery diagnostics also work on a machine without a working UI.
+    if [[ $command_name == doctor && -n $backend ]]; then "$backend" doctor || true; fi
     if [[ $command_name == session ]]; then
         echo 'The nested session needs Quickshell with Wayland and notification support. See README.md.' >&2
     elif [[ $host == qs ]]; then
@@ -108,7 +119,7 @@ fi
 if [[ $command_name == session ]]; then
     # Keep the host compositor, its configuration and its session bus untouched.
     unset NIRI_SOCKET NIRI_CONFIG WAYLAND_SOCKET QS_CONFIG_PATH KORSI_BRIGHTNESSCTL KORSI_POWERPROFILESCTL
-    export KORSI_BACKEND="$backend" KORSI_QS="$runtime" KORSI_ROOT="$root" KORSI_DEVICES="$devices"
+    export KORSI_BACKEND="$backend" KORSI_QS="$runtime" KORSI_ROOT="$root" KORSI_DEVICES="$devices" KORSI_SAFE="$safe"
     export PATH="$root/session/bin:$PATH" NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY=1
     exec dbus-run-session -- bash "$root/session/run.sh"
 fi
@@ -123,8 +134,8 @@ if [[ $command_name == doctor ]]; then
     for tool in "${session_tools[@]}"; do
         if ! command -v "$tool" >/dev/null; then printf 'Nested session: missing %s\n' "$tool"; fi
     done
-    if [[ -z $backend || $("$backend" --version) != 'korsi-core 0.2.0' ]]; then
-        echo 'Nested session: build korsi-core 0.2.0 with ./tools/build.sh.'
+    if [[ -z $backend ]]; then
+        echo 'Nested session: build korsi-core 0.3.0 with ./tools/build.sh.'
     fi
     if ! command -v xwayland-satellite >/dev/null || ! command -v Xwayland >/dev/null; then
         echo 'Optional X11 applications in Niri need Xwayland and xwayland-satellite.'
@@ -149,7 +160,7 @@ if [[ -z ${WAYLAND_DISPLAY:-}${WAYLAND_SOCKET:-}${DISPLAY:-}${QT_QPA_PLATFORM:-}
     exit 1
 fi
 if [[ $host == qs ]]; then
-    export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend"
+    export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_SAFE="$safe"
     exec "$runtime" -p "$root/shell.qml"
 elif [[ $host == pyside ]]; then
     exec "$runtime" "$root/tools/qt_preview.py" "$command_name"
