@@ -49,6 +49,7 @@ Item {
             Live.panel = ""
             Live.devices = null
             Live.devicesRequested = false
+            Session.settingsPage = "system"
             Live.hostAvailable = false
             Live.lockError = ""
             Live.screenNames = []
@@ -617,7 +618,7 @@ Item {
             Live.toggle("studio")
             compare(cancel.count, 1)
             Designs.picked({cancelled: true})
-            verify(bar.enabled && dock.enabled)
+            verify(!bar.enabled && !dock.enabled, "Keep the form safe when a host dialog closes")
             compare(field.text, "/keep/my file.json")
             verify(field.activeFocus && !Designs.error)
             choose.click()
@@ -633,6 +634,7 @@ Item {
             compare(transfer.signalArguments[0][0], ["read-file", field.text])
             Designs.finish(false, null)
             control("cancel-design").click()
+            verify(bar.enabled && dock.enabled)
             verify(control("import-design").activeFocus)
             control("export-design").click()
             choose.click()
@@ -689,6 +691,254 @@ Item {
             verify(control("alerts-quiet").value && control("alerts-quiet").activeFocus)
             keyClick(Qt.Key_Space)
             verify(!Alerts.quiet)
+        }
+
+        function test_settings_keyboard_and_draft() {
+            host.width = 720
+            host.height = 500
+            Live.toggle("quick", "Two")
+            control("quick-settings").click()
+            compare(Live.panel, "settings")
+            compare(Live.output, "Two")
+            verify(control("settings-system").activeFocus)
+            verify(!control("live-brightness").enabled && !control("live-power").enabled)
+            keyClick(Qt.Key_Right)
+            verify(control("settings-displays").activeFocus)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Tab)
+            verify(control("live-quiet").activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(Alerts.quiet && !Profiles.dirty)
+            keyClick(Qt.Key_F6)
+            verify(control("settings-system").activeFocus)
+            keyClick(Qt.Key_End)
+            keyClick(Qt.Key_Up)
+            verify(control("settings-access").activeFocus)
+            keyClick(Qt.Key_Right)
+            verify(control("settings-contrast").activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(Profiles.draft.theme, "contrast")
+            verify(control("settings-draft").visible)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Space)
+            verify(Profiles.draft.reduceMotion)
+            control("settings-scale-up").click()
+            compare(Profiles.draft.uiScale, 105)
+            keySequence("Ctrl+Z")
+            compare(Profiles.draft.uiScale, 100)
+            keyClick(Qt.Key_Escape)
+            compare(Live.panel, "confirm")
+            verify(control("keep-editing").activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(Live.panel, "settings")
+            verify(control("settings-access").activeFocus)
+            verify(control("settings-contrast").checked && control("settings-motion").checked)
+            keySequence("Ctrl+Shift+Z")
+            compare(Profiles.draft.uiScale, 105)
+            for (let i = 0; i < 6; ++i) keyClick(Qt.Key_Tab)
+            verify(control("settings-review").activeFocus)
+            verify(control("settings-pane").contentY > 0)
+            keyClick(Qt.Key_Space)
+            compare(Live.panel, "studio")
+            compare(Live.output, "Two")
+            verify(control("page-history").activeFocus && Profiles.dirty)
+            Live.toggle("settings", "Two")
+            verify(control("settings-access").activeFocus && Profiles.dirty)
+            control("settings-draft").click()
+            verify(control("page-history").activeFocus && Profiles.dirty)
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Escape)
+            compare(Live.panel, "studio")
+            keyClick(Qt.Key_Escape)
+            control("discard").click()
+            compare(Live.panel, "")
+            verify(Alerts.quiet && !Profiles.dirty)
+            compare(Profiles.draft.uiScale, 100)
+            Live.toggle("settings")
+            verify(control("settings-access").activeFocus)
+            control("settings-motion").click()
+            Live.toggle("launcher")
+            compare(Live.panel, "confirm")
+            keyClick(Qt.Key_Escape)
+            compare(Live.panel, "settings")
+            control("close-live-settings").click()
+            control("discard").click()
+            verify(!Profiles.dirty && !Live.panel)
+        }
+
+        function test_settings_entry_points_and_layouts() {
+            Live.toggle("launcher")
+            const search = control("live-search")
+            search.text = "accessibility"
+            compare(control("live-result-0").text, "Korsi Settings")
+            search.accepted()
+            compare(Live.panel, "settings")
+            verify(control("settings-access").activeFocus)
+            keyClick(Qt.Key_Home)
+            control("settings-displays").click()
+            compare(Live.panel, "displays")
+            Live.dismiss()
+            Live.toggle("context")
+            control("context-settings").click()
+            control("settings-session").click()
+            compare(Live.panel, "session")
+            Live.dismiss()
+            Live.toggle("settings")
+            control("settings-desktop").click()
+            control("settings-open-bar").click()
+            verify(control("page-bar").activeFocus)
+            Live.toggle("settings")
+            control("settings-connections").click()
+            for (const name of ["wifi", "bluetooth"]) {
+                const radio = control("live-" + name)
+                verify(!radio.enabled && !radio.checked)
+                compare(radio.Accessible.description, "Disabled")
+                radio.accessibleToggleAction()
+            }
+            control("settings-sound").click()
+            verify(!control("live-volume").enabled && !control("live-mute").enabled)
+            verify(control("sound-current").text.includes("--devices"))
+            control("settings-about").click()
+            control("settings-shortcuts").click()
+            verify(control("settings-keyboard").activeFocus)
+            keyClick(Qt.Key_Right)
+            const first = control("settings-keyboard-0"), second = control("settings-keyboard-1")
+            verify(first.activeFocus && first.checked && !second.checked)
+            keyClick(Qt.Key_Space)
+            Live.selectLayout(-1)
+            Live.selectLayout(2)
+            Live.selectLayout("1")
+            compare(request.count, 0)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Space)
+            compare(request.signalArguments[0][0], ["niri", "keyboard", "1"])
+            verify(first.checked && !second.checked, "Wait for Niri before moving the selection")
+            Live.update({keyboard: {names: ["English", "Persian"], current_idx: 1}})
+            verify(second.activeFocus && second.checked)
+            Live.sleeping = true
+            verify(!second.enabled)
+            first.accessibleToggleAction()
+            compare(request.count, 1)
+            Live.sleeping = false
+            verify(second.activeFocus)
+            Live.disconnect()
+            tryVerify(() => control("settings-keyboard").activeFocus)
+            Live.update({workspaces: spaces, keyboard: {names: ["English", "Persian"], current_idx: 0}})
+            verify(control("settings-keyboard").activeFocus)
+            control("settings-open-shortcuts").click()
+            verify(control("page-shortcuts").activeFocus && !Profiles.dirty)
+        }
+
+        function test_settings_protect_profile_form() {
+            Session.studioPage = "profiles"
+            Live.toggle("studio")
+            control("copy-profile").click()
+            const field = control("design-field")
+            field.text = "کرسی"
+            field.cursorPosition = 2
+            verify(!control("preview-desktop").enabled)
+            for (const panel of ["settings", "session", "launcher", "studio"]) {
+                Live.toggle(panel)
+                compare(Live.panel, "studio")
+                verify(!bar.enabled && !dock.enabled && field.activeFocus)
+                compare(field.text, "کرسی")
+                compare(field.cursorPosition, 2)
+            }
+            keySequence("Ctrl+W")
+            verify(field.activeFocus && Designs.dialogOpen)
+            keyClick(Qt.Key_Escape)
+            verify(!Designs.dialogOpen && bar.enabled && dock.enabled && control("preview-desktop").enabled)
+            Live.toggle("settings")
+            verify(control("settings-system").activeFocus)
+        }
+
+        Component { id: audioRouting; AudioOutputs {} }
+        Component {
+            id: sink
+            QtObject {
+                required property string name
+                required property string description
+                property bool isSink: true
+                property bool isStream: false
+                property var audio: ({muted: false, volume: .6})
+            }
+        }
+
+        function test_output_preference_and_hotplug() {
+            const speakers = createTemporaryObject(sink, host, {name: "front", description: "Speakers"})
+            const headphones = createTemporaryObject(sink, host, {name: "phones", description: "Headphones"})
+            const video = {name: "camera", isSink: true, audio: null}
+            const mic = {name: "mic", isSink: false, audio: {}}
+            const player = {name: "player", isSink: true, isStream: true, audio: {}}
+            const routing = createTemporaryObject(audioRouting, host, {ready: true, nodes: [mic, speakers, headphones, video, player],
+                current: speakers, preferred: null})
+            verify(routing)
+            const calls = []
+            routing.requested.connect(node => calls.push(node))
+            compare(routing.outputs.length, 2)
+            Live.devicesRequested = true
+            Live.devices = {routing, audio: speakers.audio, battery: -1, charging: false,
+                hasWifi: false, bluetooth: false, refresh: () => {}}
+            Session.settingsPage = "sound"
+            Live.toggle("settings")
+            const target = control("sound-output-1")
+            verify(!target.checked && target.enabled, "Ready: " + routing.ready + " available: " + routing.available)
+            compare(control("sound-output-0").suffix, "In use")
+            target.forceActiveFocus(Qt.TabFocusReason)
+            routing.nodes = [speakers, headphones, player]
+            verify(target.activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(calls.length, 1)
+            compare(calls[0], headphones)
+            verify(routing.changing && !target.enabled && !target.checked)
+            routing.select(speakers)
+            compare(calls.length, 1)
+            routing.preferred = headphones
+            verify(routing.changing && target.checked)
+            compare(control("sound-current").text, "Current output: Speakers")
+            routing.current = null
+            wait(1)
+            verify(routing.changing && target.focus)
+            routing.current = headphones
+            verify(!routing.changing && target.activeFocus)
+            compare(target.suffix, "In use")
+            compare(control("sound-current").text, "Current output: Headphones")
+            control("sound-clear").click()
+            compare(calls[1], null)
+            verify(routing.changing)
+            routing.preferred = null
+            verify(!routing.changing && !target.checked)
+            routing.nodes = [headphones, speakers]
+            tryVerify(() => control("sound-output-0").activeFocus)
+            routing.current = null
+            tryVerify(() => control("settings-sound").activeFocus)
+            routing.current = headphones
+            verify(control("settings-sound").activeFocus)
+            control("sound-output-0").forceActiveFocus(Qt.TabFocusReason)
+            const replacement = createTemporaryObject(sink, host, {name: "other", description: "Headphones"})
+            routing.nodes = [replacement, speakers]
+            tryVerify(() => control("settings-sound").activeFocus)
+            routing.current = speakers
+            routing.select(headphones)
+            routing.select(null)
+            routing.select(mic)
+            compare(calls.length, 2)
+            routing.select(replacement)
+            verify(routing.changing)
+            routing.nodes = [speakers]
+            verify(!routing.changing && Live.status.includes("disconnected"))
+            routing.select(speakers)
+            verify(routing.changing)
+            Live.hostLocked = true
+            verify(!routing.changing)
+            routing.select(speakers)
+            compare(calls.length, 4)
+            Live.hostLocked = false
+            routing.ready = false
+            compare(routing.outputs.length, 0)
+            routing.select(speakers)
+            compare(calls.length, 4)
+            verify(!Profiles.dirty)
         }
 
         function test_device_focus_during_updates() {

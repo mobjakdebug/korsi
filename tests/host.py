@@ -193,6 +193,23 @@ def check(host, home):
         assert json.loads(run('./korsi', 'profile', 'export', 'Night desk')) == first
         assert profile() == second
 
+    # The Settings window shares Studio's saved base and recovery path.
+    with preview(host, 'settings'):
+        key('End')
+        key('Up')  # Accessibility
+        key('Right')
+        key('space')
+        run('./korsi', 'profile', 'apply', 'focus')
+        key('Escape')
+        key('Tab')
+        key('Tab')
+        key('space')  # Apply against a stale base
+        assert profile()['layout'] == 'focus', 'Settings overwrote a newer design'
+        key('ctrl+shift+z')
+        key('ctrl+s')
+        assert profile() == dict(second, theme='contrast')
+        key('Escape')
+
 
 def main():
     if not os.environ.get('DISPLAY') or os.environ.get('KORSI_TEST_XVFB') != '1':
@@ -217,7 +234,7 @@ def main():
             host = match.group(1)
             os.environ.update(WAYLAND_DISPLAY='korsi-test', QT_QPA_PLATFORM='wayland')
         check(host, home)
-        print(f'Quickshell ({mode}): apply, library, file transfer, conflicts, rollback, safe mode and recovery passed.')
+        print(f'Quickshell ({mode}): Studio and Settings saves, library, file transfer, conflicts, rollback, safe mode and recovery passed.')
 
 
 if __name__ == '__main__':

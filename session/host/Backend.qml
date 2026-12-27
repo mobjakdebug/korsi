@@ -20,7 +20,8 @@ Scope {
         target: Profiles
         function onDraftChanged() { if (root.ready) styleDelay.restart() }
         function onFinished(success, message) {
-            Live.panel = success && Live.closeAfterSave ? "" : "studio"
+            if (!success) Live.panel = "studio"
+            else if (Live.closeAfterSave) Live.panel = ""
             Live.closeAfterSave = false
             Live.message(message)
         }
@@ -138,7 +139,17 @@ Scope {
         function onCommand(args) {
             const proc = args[0] === "niri" ? niri : launch
             if (proc.running) { Live.message("An action is still in progress."); return }
-            Live.panel = ""
+            // The keyboard page follows the compositor's layout events and
+            // stays open so the user can check the result or switch back.
+            if (Live.panel !== "settings" || args[1] !== "keyboard") {
+                // On a second screen the bar can still be reached while a
+                // design is open. Give that draft the same close protection.
+                if (Live.editingDesign && (Profiles.dirty || Profiles.busy || Designs.formOpen)) {
+                    Live.dismiss()
+                    return
+                }
+                Live.panel = ""
+            }
             proc.exec([root.core].concat(args))
         }
     }
@@ -168,6 +179,7 @@ Scope {
     }
     Component.onCompleted: {
         Live.safe = profile.safe
+        Live.hostAccessibility = !!Quickshell.env("AT_SPI_BUS_ADDRESS")
         Live.devicesRequested = !profile.safe && Quickshell.env("KORSI_DEVICES") === "1"
     }
     SessionBridge { python: profile.python; services: profile.services; core: root.core }
@@ -204,6 +216,8 @@ Scope {
                 activeNotifications: Alerts.history.filter(n => !!n.source).length,
                 popup: !!Alerts.popup && !Live.status, quiet: Alerts.quiet, status: !!Live.status, devices: !!Live.devices,
                 audio: !!Live.devices && !!Live.devices.audio, battery: !!Live.devices && Live.devices.battery >= 0,
+                audioOutputs: Live.devices && Live.devices.routing ? Live.devices.routing.outputs.length : 0,
+                changingOutput: !!Live.devices && !!Live.devices.routing && Live.devices.routing.changing,
                 wifi: !!Live.devices && Live.devices.hasWifi, bluetooth: !!Live.devices && Live.devices.hasBluetooth,
                 changingRadio: !!Live.devices && (Live.devices.changingWifi || Live.devices.changingBluetooth),
                 wifiConnected: !!Live.devices && Live.devices.wifiConnected, connections: Live.devices ? Live.devices.connections : 0,
@@ -213,7 +227,8 @@ Scope {
                 needsRestart: !!Live.devices && Live.devices.needsRestart,
                 layout: Profiles.draft.layout, uiScale: Profiles.draft.uiScale, dirty: Profiles.dirty, saving: Profiles.saving,
                 safe: profile.safe, designs: Designs.copies.length, damaged: Profiles.damaged,
-                page: Live.panel === "studio" ? Session.studioPage : "", measuring: Performance.active,
+                page: Live.panel === "studio" ? Session.studioPage : Live.panel === "settings" ? Session.settingsPage : "",
+                measuring: Performance.active,
                 measured: Performance.ready, timed: Performance.frameInterval > 0, baseline: !!Performance.baseline})
         }
     }

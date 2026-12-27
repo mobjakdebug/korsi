@@ -4,10 +4,12 @@
 
 ## 0.4 · Daily use
 
-**Development build: `0.4.0-dev.1`.** The work below runs on the existing desktop. The [automated checks](testing.md) cover virtual displays and services. Physical workstation validation is still open.
+**Development build: `0.4.0-dev.2`.** The first development build added session controls, display trials, portal dialogs and assistive access. The second brings [Settings](../README.md#korsi-settings) to nested Niri. The [automated checks](testing.md) cover virtual displays and services. Physical workstation validation is still open.
 
 | Area | In this build | What still needs a workstation |
 | --- | --- | --- |
+| [Settings](images/live-preferences.webp) | Seven pages, launcher search, English and Persian selection, Studio links, shared draft history, keyboard and assistive controls | Verify shortcuts with host key bindings, input methods and screen readers |
+| [Sound](images/live-preferred-sound.webp) | Preferred and current PipeWire outputs, volume, mute, explicit reset and unconfirmed-change warnings | Check physical speakers, headsets and USB hotplug with the host’s audio policy |
 | [Session](images/live-session.webp) | Private startup and cleanup, confirmed shell restart, return to the running app and a way out if startup fails | Repeated starts, exits and interruptions under different host desktops |
 | Lock and sleep | Opt-in host lock request, separate lock hint, timeout warning, panel and draft handling over sleep and wake | Verify the host’s authentication screen, failed lock requests, lid switches and real suspend cycles |
 | [Displays](images/live-displays.webp) | Output map, monitor focus, moving the active window, [guarded scale changes](images/live-try-scale.webp) and panel migration | Mixed-DPI monitors, docking and unplug during a trial on Niri’s hardware backend |
@@ -51,7 +53,7 @@ Before declaring 0.4 ready, record [workstation results](testing.md#workstation-
 
 ## Remaining gates toward 1.0
 
-1. **Personalization and settings.** Extend the settings available in a full session. Keep designs data-only and versioned, with migration, conflict and rollback tests for every schema change.
+1. **Personalization and settings.** Validate the shared editor and device controls with a workstation. Keep designs data-only and versioned, with migration, conflict and rollback tests for every schema change.
 2. **Distribution and hardware.** Validate package availability on Fedora 45. Establish provenance, upgrade and rollback tests, and a repeatable x86-64 UEFI image build. Boot and install on disposable virtual disks before any physical machine work.
 3. **Release readiness.** Resolve project-wide licensing, review upstream notices, complete keyboard and assistive-technology testing and document supported hardware. Measure startup, idle resource use, power and interaction latency under recorded conditions before publishing comparisons.
 

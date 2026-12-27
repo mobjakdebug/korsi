@@ -76,12 +76,14 @@ Item {
             onActivated: Session.moveActiveTo(index)
         }
     }
-    readonly property bool editing: enabled && !composing && !Session.panel && !widgets.activeFocus && Session.activeId === "studio" && !Designs.dialogOpen
+    readonly property bool editing: enabled && !composing && !Session.panel && !widgets.activeFocus
+        && (Session.activeId === "studio" || Session.activeId === "settings") && !Designs.dialogOpen
     Shortcut { sequence: "Ctrl+Z"; enabled: desktop.editing; onActivated: Profiles.undo() }
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: desktop.editing; onActivated: Profiles.redo() }
     Shortcut { sequence: "Ctrl+S"; enabled: desktop.editing; onActivated: Profiles.apply() }
 
     function dismissOverlay() {
+        if (Session.panel === "confirm" && Profiles.busy) return
         if (Session.panel) Session.panel = ""
         else if (Session.previewing) Session.open("studio")
         else if (Session.activeId) Session.close(Session.activeId)
@@ -209,7 +211,7 @@ Item {
         target: Profiles
         function onFinished(success, message) {
             if (Session.panel === "confirm") Session.panel = ""
-            if (success && Session.closeAfterSave) Session.close("studio")
+            if (success && Session.closeAfterSave) Session.close(Session.confirmFrom)
             Session.closeAfterSave = false
             if (success) Session.notify("Lahaf Studio", message, "studio")
             else Session.toast(message)

@@ -1,5 +1,6 @@
 Studio 1.0 Studio.qml
 Appearance 1.0 Appearance.qml
+InterfaceScale 1.0 InterfaceScale.qml
 LayoutPicker 1.0 LayoutPicker.qml
 Properties 1.0 Properties.qml
 ProfilePicker 1.0 ProfilePicker.qml

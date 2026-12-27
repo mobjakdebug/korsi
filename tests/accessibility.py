@@ -118,9 +118,42 @@ def registry():
             Atspi.exit()
 
 
+navigation = 'Up or Down changes page. Right enters the controls. F6 returns here.'
+
+
+def draft_warning(persistent):
+    return ('Apply saves this design for the preview and the Wayland session. Discard restores the last saved design.'
+            if persistent else 'Apply keeps this design for the preview session. Discard restores the previous design.')
+
+
+def settings(key):
+    role = Atspi.Role
+    expect('Settings pages', role.PAGE_TAB_LIST, focused=False)
+    expect('System', role.PAGE_TAB, navigation)
+    invoke(expect('Accessibility', role.PAGE_TAB, navigation, focused=False), 'Press')
+    tab = expect('Accessibility', role.PAGE_TAB, navigation)
+    assert tab.get_state_set().contains(Atspi.StateType.SELECTED)
+    key('Right')
+    contrast = expect('High contrast', role.CHECK_BOX)
+    invoke(contrast, 'Toggle')
+    assert expect('High contrast', role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
+    key('space')
+    assert not expect('High contrast', role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
+    key('Tab')
+    expect('Reduce motion', role.CHECK_BOX)
+    key('Tab')
+    expect('Smaller interface', role.PUSH_BUTTON)
+    key('Tab')
+    expect('100%', role.PUSH_BUTTON, 'Reset to 100%')
+    key('F6')
+    expect('Accessibility', role.PAGE_TAB, navigation)
+    key('Home')
+    expect('System', role.PAGE_TAB, navigation)
+    key('Escape')
+
+
 def studio(key, announced, *, persistent):
     role = Atspi.Role
-    navigation = 'Up or Down changes page. Right enters the controls. F6 returns here.'
     expect('Lahaf Studio pages', role.PAGE_TAB_LIST, focused=False)
     expect('Appearance', role.PAGE_TAB, navigation)
     key('End')
@@ -210,8 +243,7 @@ def studio(key, announced, *, persistent):
     invoke(expect('Porcelain', role.RADIO_BUTTON), 'Toggle')
     assert not selected.get_state_set().contains(Atspi.StateType.CHECKED)
     key('Escape')
-    warning = ('Apply saves this design for the preview and the Wayland session. Discard restores the last saved design.'
-               if persistent else 'Apply keeps this design for the preview session. Discard restores the previous design.')
+    warning = draft_warning(persistent)
     # The preview also has an Apply button in the Studio window underneath.
     dialog = expect('Apply your changes?', role.DIALOG, warning, focused=False)
     expect('Keep editing', role.PUSH_BUTTON, warning, within=dialog)
@@ -267,6 +299,22 @@ def check():
             quiet = expect('Do not disturb', Atspi.Role.CHECK_BOX)
             assert quiet.get_state_set().contains(Atspi.StateType.CHECKED)
             xdo('key', 'Escape')
+            xdo('key', 'ctrl+shift+s')
+            settings(lambda sequence: xdo('key', sequence))
+            xdo('key', 'ctrl+shift+s')
+            invoke(expect('Accessibility', Atspi.Role.PAGE_TAB, navigation, focused=False), 'Press')
+            xdo('key', 'Right')
+            contrast = expect('High contrast', Atspi.Role.CHECK_BOX)
+            invoke(contrast, 'Toggle')
+            xdo('key', 'Escape')
+            expect('Keep editing', Atspi.Role.PUSH_BUTTON, draft_warning(False))
+            assert not contrast.get_state_set().contains(Atspi.StateType.ENABLED)
+            invoke(contrast, 'Toggle')
+            assert contrast.get_state_set().contains(Atspi.StateType.CHECKED)
+            xdo('key', 'space')
+            expect('Accessibility', Atspi.Role.PAGE_TAB, navigation)
+            xdo('key', 'ctrl+z')
+            xdo('key', 'Escape')
             xdo('key', 'ctrl+comma')
             studio(lambda sequence: xdo('key', sequence), announced, persistent=False)
             invoke(expect('Session', Atspi.Role.PUSH_BUTTON, focused=False), 'Press')
@@ -276,7 +324,7 @@ def check():
             xdo('key', 'Tab')
             invoke(expect('Exit preview', Atspi.Role.PUSH_BUTTON, warning, within=dialog), 'Press')
             assert preview.wait(timeout=5) == 0
-    print('AT-SPI announcements, actions, quiet mode, Studio controls, profile editors and draft confirmation passed.')
+    print('AT-SPI announcements, actions, quiet mode, Settings, Studio controls, profile editors and draft confirmation passed.')
 
 
 if __name__ == '__main__':

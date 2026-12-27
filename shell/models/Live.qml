@@ -24,9 +24,12 @@ QtObject {
     property bool readingDocuments: false
     property var devices: null
     property bool devicesRequested: false
+    property bool hostAccessibility: false
     property var services: ({})
     property var tray: null
     property string panel: ""
+    readonly property bool editingDesign: panel === "studio" || panel === "settings"
+    property string confirmFrom: "studio"
     property bool interactive: false
     property string output: ""
     property var screenNames: []
@@ -36,7 +39,7 @@ QtObject {
     readonly property bool asleep: sleeping || hostLocked
     // The bar, dock and widgets are separate accessible windows. Keep their
     // actions out of confirmations, including on a second monitor.
-    readonly property bool desktopEnabled: !asleep && !Designs.browsing && !Displays.trial
+    readonly property bool desktopEnabled: !asleep && !Profiles.busy && !Designs.formOpen && !Displays.trial
         && panel !== "confirm" && panel !== "session"
     property bool requestingLock: false
     property string lockError: ""
@@ -82,7 +85,7 @@ QtObject {
             status = ""
             if (Displays.trial) Displays.decide(false)
             if (Designs.browsing) Designs.cancelBrowse()
-            if (panel !== "studio" && panel !== "confirm") panel = ""
+            if (!editingDesign && panel !== "confirm") panel = ""
         } else {
             Session.refreshClock()
             Alerts.expireDue()
@@ -128,19 +131,26 @@ QtObject {
 
     function dismiss() {
         if (Displays.trial) { Displays.decide(false); return }
-        if (Profiles.busy) return
-        if (panel === "confirm") panel = "studio"
-        else if (panel === "studio" && Profiles.dirty) panel = "confirm"
+        if (Profiles.busy || asleep) return
+        if (Designs.formOpen) { message("Finish or cancel the open design form first."); return }
+        if (panel === "confirm") panel = confirmFrom
+        else if (editingDesign && Profiles.dirty) {
+            confirmFrom = panel
+            panel = "confirm"
+        }
         else panel = ""
     }
 
     function toggle(name, screen = "") {
         if (Designs.browsing && name === "studio") { Designs.cancelBrowse(); return }
         if (asleep || Profiles.busy) return
-        if (!["launcher", "quick", "notifications", "calendar", "studio", "session", "notes", "tray", "context", "displays"].includes(name)) return
+        if (!["launcher", "quick", "settings", "notifications", "calendar", "studio", "session", "notes", "tray", "context", "displays"].includes(name)) return
         if (Displays.trial) { Displays.decide(false); return }
         if (name === "tray" && !tray) { message("System tray support is unavailable."); return }
-        if (panel === name || panel === "confirm" || (panel === "studio" && Profiles.dirty)) {
+        // Moving between Settings and Studio continues editing the same draft.
+        // An open form also holds text that isn't part of that draft.
+        if (panel === name || panel === "confirm" || Designs.formOpen
+            || (editingDesign && Profiles.dirty && name !== "studio" && name !== "settings")) {
             dismiss()
             return
         }
@@ -161,7 +171,7 @@ QtObject {
         }
         if (panel === "notifications") Alerts.markRead()
         if (panel) Alerts.popup = null
-        if (panel === "quick" && devices) devices.refresh()
+        if ((panel === "quick" || panel === "settings") && devices) devices.refresh()
     }
     onRecentChanged: {
         if (recent && panel === "launcher") readDocuments()
@@ -175,6 +185,12 @@ QtObject {
     function switchTo(space) {
         if (!space || !workspaces.some(w => w.id === space.id)) return
         command(["niri", "workspace", space.id])
+    }
+
+    function selectLayout(index) {
+        if (asleep || !connected || !Number.isInteger(index) || index < 0 || index >= keyboard.names.length
+            || index === keyboard.current_idx) return
+        command(["niri", "keyboard", String(index)])
     }
 
     function match(window) {

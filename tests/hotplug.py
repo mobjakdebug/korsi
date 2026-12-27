@@ -109,7 +109,7 @@ def pixel(name):
 
 def check_log():
     log = run(QS, '-p', 'session.qml', 'log')
-    assert not re.search(r'(?:WARN|ERROR).*?(?:\.qml:|TypeError|ReferenceError|binding loop|dangling)', log, re.I), log[-2000:]
+    assert not re.search(r'(?:WARN|ERROR).*?(?:\.qml[:\[]|TypeError|ReferenceError|binding loop|dangling)', log, re.I), log[-2000:]
 
 
 def test_sway():
@@ -161,8 +161,28 @@ def test_sway():
     expect(dialog=False, designs=1, designError=False)
     keys('Escape')
     expect(panel='')
+    # Preserve both the active control and the originating page. Escape from
+    # confirmation must still return to Settings on the surviving screen.
+    ipc('toggle', 'settings')
+    expect(panel='settings', page='system', interactive=True)
+    keys('End', 'Up', 'Right', 'Tab', 'space')
+    expect(page='access', dirty=True)
+    run('swaymsg', 'output', FIRST, 'disable')
+    expect(outputs=1, page='access', dirty=True, interactive=True)
+    wait(lambda: pixel(SECOND) < light[SECOND] * 0.88, 'Settings followed unplug')
+    keys('space')
+    expect(dirty=False)
+    keys('space', 'Escape')
+    expect(panel='confirm', dirty=True, interactive=True)
+    run('swaymsg', 'output', FIRST, 'enable')
+    expect(outputs=2, panel='confirm', interactive=True)
+    keys('Escape')
+    expect(panel='settings', page='access', dirty=True, interactive=True)
+    wait(lambda: pixel(SECOND) < light[SECOND] * 0.88 and pixel(FIRST) > light[FIRST] * 0.95, 'one Settings layer')
+    keys('Right', 'Tab', 'space', 'Escape')
+    expect(panel='', dirty=False)
     check_log()
-    print('Sway: mixed 100/125% scale, unplug, reattach, single overlay, launcher and Studio continuity passed.')
+    print('Sway: mixed 100/125% scale, unplug, reattach, single overlay, launcher, Studio and Settings continuity passed.')
 
 
 def test_niri(compositor):

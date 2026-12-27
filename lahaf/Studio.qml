@@ -21,7 +21,6 @@ Item {
         {id: "performance", title: "Performance", symbol: "activity"}
     ]
     readonly property var page: pages.find(p => p.id === Session.studioPage) || pages[0]
-    readonly property var currentTab: tabs.count ? tabs.itemAt(pages.indexOf(page)) : null
     readonly property bool wide: width >= 920
     readonly property int inset: width >= 1040 ? 20 : 16
     readonly property int railWidth: width >= 1000 ? 176 : width >= 610 ? 158 : 58
@@ -48,25 +47,12 @@ Item {
         if (picker && picker.mode) {
             solo = false
             bodyLoader.forceActiveFocus()
-        } else if (currentTab) currentTab.forceActiveFocus(Qt.TabFocusReason)
-    }
-    function selectPage(index) {
-        solo = false
-        Session.studioPage = pages[(index + pages.length) % pages.length].id
-        activate()
-    }
-    function focusSection() {
-        if (solo || !bodyLoader.item) return
-        const first = bodyLoader.nextItemInFocusChain(true)
-        // An empty or disabled page must never send focus outside Studio.
-        for (let item = first; item; item = item.parent) {
-            if (item === bodyLoader) { first.forceActiveFocus(Qt.TabFocusReason); return }
-        }
+        } else navigation.activate()
     }
     Component.onCompleted: if (nested) activate()
     Keys.onPressed: event => {
         if (event.key !== Qt.Key_F6 || Designs.dialogOpen || Profiles.busy) return
-        if (currentTab && currentTab.activeFocus && !solo) focusSection()
+        if (navigation.currentTab && navigation.currentTab.activeFocus && !solo) navigation.focusSection()
         else activate()
         event.accepted = true
     }
@@ -100,51 +86,23 @@ Item {
             color: F.Style.panel
         }
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: F.Style.divider }
-        F.ScrollPane {
+        F.PageList {
             id: navigation
             objectName: "studio-nav"
-            Accessible.role: Accessible.PageTabList
             Accessible.name: "Lahaf Studio pages"
             anchors.fill: parent
             anchors.bottomMargin: previewButton.height + 20
-            inset: studio.railWidth < 100 ? 5 : 10
-            spacing: studio.tight ? 1 : 3
-            Repeater {
-                id: tabs
-                model: studio.pages
-                F.MenuRow {
-                    required property var modelData
-                    required property int index
-                    objectName: "page-" + modelData.id
-                    width: navigation.body.width
-                    height: studio.tight ? 34 : 39
-                    size: studio.railWidth >= 170 ? 14 : 13
-                    inset: studio.railWidth >= 170 ? 12 : 8
-                    text: studio.railWidth >= 100 ? modelData.title : ""
-                    hint: text ? "" : modelData.title
-                    symbol: modelData.symbol
-                    ink: active ? F.Style.accent : F.Style.alpha(F.Style.text, 0.88)
-                    active: !studio.solo && studio.page.id === modelData.id
-                    activeFocusOnTab: activeFocus || studio.page.id === modelData.id
-                    Accessible.role: Accessible.PageTab
-                    Accessible.selected: active
-                    Accessible.onPressAction: if (visible && enabled) studio.selectPage(index)
-                    Accessible.description: "Up or Down changes page. Right enters the controls. F6 returns here."
-                    Keys.onUpPressed: studio.selectPage(index - 1)
-                    Keys.onDownPressed: studio.selectPage(index + 1)
-                    Keys.onPressed: event => {
-                        if (event.key !== Qt.Key_Home && event.key !== Qt.Key_End) return
-                        studio.selectPage(event.key === Qt.Key_Home ? 0 : studio.pages.length - 1)
-                        event.accepted = true
-                    }
-                    Keys.onRightPressed: { studio.solo = false; studio.focusSection() }
-                    onClicked: { studio.solo = false; Session.studioPage = modelData.id }
-                }
-            }
+            prefix: "page-"; pages: studio.pages; pageId: studio.page.id
+            showingPage: !studio.solo; tight: studio.tight
+            section: bodyLoader
+            onSelected: pageId => { studio.solo = false; Session.studioPage = pageId }
         }
         F.MenuRow {
             id: previewButton
             objectName: "preview-desktop"
+            // The nested preview unmaps and destroys Studio. The windowed
+            // preview merely hides it and can retain the form.
+            enabled: !studio.nested || !Designs.formOpen
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
             inset: studio.railWidth >= 170 ? 12 : 8
             text: studio.railWidth >= 100 ? "View desktop" : ""

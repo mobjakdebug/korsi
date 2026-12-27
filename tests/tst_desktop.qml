@@ -57,6 +57,7 @@ Item {
             Session.note = ""
             Session.commands = []
             Session.transcript = ""
+            Session.confirmFrom = "studio"
             Session.closeAfterSave = false
             desktop.forceActiveFocus()
             settle()
@@ -916,6 +917,124 @@ Item {
             click("settings-desktop")
             click("settings-open-layout")
             compare(Session.studioPage, "layout")
+        }
+
+        function test_settings_page_navigation() {
+            desktop.width = 720
+            desktop.height = 500
+            keySequence("Ctrl+Shift+S")
+            verify(control("settings-system").activeFocus)
+            keyClick(Qt.Key_End)
+            verify(control("settings-about").activeFocus)
+            keyClick(Qt.Key_Up)
+            verify(control("settings-access").activeFocus)
+            keyClick(Qt.Key_Right)
+            verify(control("settings-contrast").activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(F.Style.contrast && Profiles.dirty)
+            keyClick(Qt.Key_Tab)
+            verify(control("settings-motion").activeFocus)
+            click("settings-scale-up")
+            compare(Session.profile.uiScale, 105)
+            keySequence("Ctrl+Z")
+            compare(Session.profile.uiScale, 100)
+            keySequence("Ctrl+Shift+Z")
+            compare(Session.profile.uiScale, 105)
+            keyClick(Qt.Key_F6)
+            verify(control("settings-access").activeFocus)
+            keyClick(Qt.Key_Home)
+            keyClick(Qt.Key_Right)
+            verify(control("settings-volume-button").activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(Session.volume, 0)
+            keyClick(Qt.Key_F6)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            verify(control("settings-open-appearance").activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(control("page-appearance").activeFocus)
+            keySequence("Ctrl+Z")
+            compare(Session.profile.uiScale, 100)
+            keySequence("Ctrl+Z")
+            verify(!F.Style.contrast && !Profiles.dirty)
+            compare(Session.volume, 0)
+        }
+
+        function test_settings_search_and_apply() {
+            for (const [query, page] of [["reduce motion", "access"], ["network", "connections"], ["sound", "system"], ["high contrast", "access"]]) {
+                keySequence("Ctrl+Space")
+                input(query)
+                keyClick(Qt.Key_Return)
+                compare(Session.activeId, "settings")
+                verify(control("settings-" + page).activeFocus, query)
+            }
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Space)
+            keySequence("Ctrl+S")
+            verify(!Profiles.dirty && F.Style.contrast)
+            compare(Profiles.saved.theme, "contrast")
+            keyClick(Qt.Key_Escape)
+            keySequence("Ctrl+Shift+S")
+            verify(control("settings-access").activeFocus)
+        }
+
+        function test_settings_confirmation_and_conflict() {
+            Session.customize("layout")
+            Session.settings("access")
+            click("settings-contrast")
+            click("close-settings")
+            compare(Session.panel, "confirm")
+            verify(control("keep-editing").activeFocus)
+            const motion = control("settings-motion")
+            verify(!motion.enabled)
+            motion.accessibleToggleAction()
+            verify(!Profiles.draft.reduceMotion)
+            keyClick(Qt.Key_Space)
+            verify(control("settings-access").activeFocus && Profiles.dirty)
+            keySequence("Ctrl+W")
+            click("discard")
+            verify(!Session.tasks.settings && !Profiles.dirty && !Session.panel)
+            verify(control("page-layout").activeFocus)
+
+            Profiles.persistent = true
+            Session.settings()
+            click("settings-motion")
+            keyClick(Qt.Key_Escape)
+            click("confirm-apply")
+            verify(Profiles.saving && !control("discard").enabled)
+            keyClick(Qt.Key_Escape)
+            compare(Session.panel, "confirm")
+            const newer = Object.assign({}, Profiles.saved, {theme: "tide"})
+            Profiles.complete(false, {conflict: newer})
+            verify(control("settings-access").activeFocus && !Profiles.dirty)
+            verify(control("settings-warning").text.includes("newer design"))
+            compare(Profiles.draft.theme, "tide")
+            keySequence("Ctrl+Shift+Z")
+            verify(Profiles.dirty && Profiles.draft.reduceMotion && !Profiles.problem)
+            keyClick(Qt.Key_Escape)
+            click("confirm-apply")
+            Profiles.complete(true)
+            verify(!Session.tasks.settings && Profiles.saved.reduceMotion && !Session.panel)
+            verify(control("page-layout").activeFocus && !Profiles.dirty)
+        }
+
+        function test_settings_link_preserves_open_form() {
+            Session.customize("profiles")
+            click("copy-profile")
+            const name = control("design-field")
+            input("desk")
+            name.cursorPosition = 2
+            Session.settings("desktop")
+            click("settings-open-layout")
+            verify(name.activeFocus && Designs.dialogOpen)
+            keySequence("Ctrl+W")
+            verify(name.activeFocus && Designs.dialogOpen)
+            compare(name.text, "desk")
+            compare(name.cursorPosition, 2)
+            keyClick(Qt.Key_Escape)
+            Session.settings()
+            click("settings-open-layout")
+            verify(control("page-layout").activeFocus && !Designs.formOpen)
         }
 
         function test_moving_resizing_and_maximizing() {

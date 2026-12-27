@@ -21,7 +21,7 @@ Item {
         anchors.fill: parent
         visible: root.modal
         acceptedButtons: Qt.AllButtons
-        onClicked: Session.panel = ""
+        onClicked: if (Session.panel !== "confirm" || !Profiles.busy) Session.panel = ""
     }
     Rectangle {
         anchors.fill: parent

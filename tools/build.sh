@@ -19,7 +19,7 @@ files=(
     session/*.qml session/host/*.qml session/*.{sh,py} session/bin/korsi-panel session/niri.kdl
     core/Cargo.toml core/{src,tests}/*.rs
     {apps,forma,lahaf,settings,shell,shell/components,shell/host,shell/models,shell/panels}/*.qml
-    {forma,lahaf,shell/models}/qmldir shell/models/*.js themes/{aurora.json,Catalog.js}
+    {forma,lahaf,settings,shell/models}/qmldir shell/models/*.js themes/{aurora.json,Catalog.js}
     assets/brand/*.{ico,svg,txt} assets/fonts/*.{ttf,txt} assets/shadow.png
     assets/icons/{apps,lucide,papirus}/*.svg assets/icons/{lucide,papirus}/*LICENSE
     assets/wallpapers/*.webp assets/wallpapers/previews/*.webp

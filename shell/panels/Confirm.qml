@@ -37,7 +37,7 @@ Item {
             onClicked: {
                 Profiles.discard()
                 if (root.nested) Live.panel = ""
-                else Session.close("studio")
+                else Session.close(Session.confirmFrom)
             }
         }
         F.Action {

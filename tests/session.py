@@ -121,7 +121,7 @@ def shell_log():
 
 def check_log():
     log = shell_log()
-    if re.search(r'(?:WARN|ERROR).*?(?:\.qml:|TypeError|ReferenceError|binding loop)', log, re.I):
+    if re.search(r'(?:WARN|ERROR).*?(?:\.qml[:\[]|TypeError|ReferenceError|binding loop)', log, re.I):
         raise AssertionError(log[-4000:])
 
 
@@ -192,7 +192,7 @@ def start_sink(stack):
 
 
 def virtual_audio(stack):
-    # A private server with only a null sink. No session manager, device
+    # A private server with only null sinks. No session manager, device
     # discovery, microphone or connection to the user's audio server.
     os.environ.update(PIPEWIRE_RUNTIME_DIR=str(HOME))
     conf = HOME / 'test.conf'
@@ -210,6 +210,8 @@ context.objects = [
     { factory = metadata args = { metadata.name = default } }
     { factory = adapter args = { factory.name = support.null-audio-sink node.name = korsi-test
         node.description = "Korsi Speakers" media.class = Audio/Sink audio.position = [ FL FR ] } }
+    { factory = adapter args = { factory.name = support.null-audio-sink node.name = korsi-phones
+        node.description = "Korsi Headphones" media.class = Audio/Sink audio.position = [ FL FR ] } }
 ]
 ''', encoding='utf-8')
     # Do not use a host backlight or power profile even if installed.
@@ -502,15 +504,39 @@ def check_restart(window, *, from_settings=False):
 
 def check_reconnect(stack, sink, devices, window):
     pid = shell_pid()
+    # Leave the Sound page open with a route request pending. Removing the
+    # server must remove stale rows and cancel the request before reconnection.
+    panel('alt+p', 'settings')
+    key('Home')
+    key('Down')
+    key('Down')
+    expect(page='sound', audioOutputs=2, changingOutput=False)
+    key('Right')
+    for _ in range(2):  # Volume, first output
+        key('Tab')
+    key('space')
+    preference = ('pw-metadata', '-n', 'default', '0', 'default.configured.audio.sink')
+    wait(lambda: 'korsi-' in run(*preference), 'first preference')
+    if 'korsi-test' in run(*preference):
+        expect(changingOutput=False)
+        key('Tab')
+        key('space')
+    wait(lambda: 'korsi-phones' in run(*preference), 'headphone preference')
+    expect(changingOutput=True)
     sink.terminate()
     sink.wait(timeout=5)
-    expect(panel='quick', audio=False, wifi=True, bluetooth=True, battery=True)
+    expect(panel='settings', page='sound', changingOutput=False, audioOutputs=0, audio=False,
+           wifi=True, bluetooth=True, battery=True)
     start_sink(stack)
-    expect(panel='quick', audio=True)
-    for key, proc in zip(('wifi', 'bluetooth', 'battery'), devices):
+    expect(panel='settings', page='sound', audio=True, audioOutputs=2, changingOutput=False)
+    assert 'korsi-' not in run(*preference)
+    key('Down')  # Focus returned to the page tab after the unplug.
+    expect(page='connections')
+    panel('alt+s', 'quick')
+    for feature, proc in zip(('wifi', 'bluetooth', 'battery'), devices):
         proc.terminate()
         proc.wait(timeout=5)
-        expect(panel='quick', audio=True, **{key: False})
+        expect(panel='quick', audio=True, **{feature: False})
     expect(wifi=False, bluetooth=False, battery=False, needsRestart=False)
     start_devices(stack)
     # The new services use the same object paths but different state. Never
@@ -542,6 +568,120 @@ def close_panel():
     key('Escape')
     expect(panel='', interactive=False)
     wait(lambda: not any(layer['namespace'] == 'korsi-panel' for layer in niri('layers')), 'release grab')
+
+
+def test_settings(audio):
+    original = run('./korsi', 'profile', 'export')
+    panel('alt+p', 'settings')
+    expect(page='system', quiet=False, audioOutputs=2 if audio else 0, refreshing=False)
+    capture('preferences')
+    key('Right')
+    key('space')
+    panel_ready('displays')
+    expect(displays=1)
+    close_panel()
+
+    panel('alt+s', 'quick')
+    click(1168 if audio else 1200, 95)  # Open Korsi Settings
+    panel_ready('settings')
+    key('Right')
+    key('Tab')
+    key('Tab')
+    key('space')
+    expect(quiet=True, dirty=False)
+    key('space')
+    expect(quiet=False)
+    key('F6')
+    for page in ('desktop', 'sound', 'connections', 'keyboard'):
+        key('Down')
+        expect(page=page)
+        capture('preferences-' + page)
+    key('Right')
+    key('Tab')
+    key('space')
+    expect(keyboard=1, panel='settings', dirty=False)
+    key('shift+Tab')
+    key('space')
+    expect(keyboard=0, panel='settings', dirty=False)
+    key('F6')
+    key('Down')
+    expect(page='access')
+    key('Right')
+    key('space')  # High contrast
+    expect(dirty=True)
+    appearance = next(HOME.glob('korsi.*/appearance.kdl'))
+    wait(lambda: '#FFE453' in appearance.read_text(), 'high contrast in the live Niri include')
+    key('Tab')
+    key('space')  # Reduce motion
+    wait(lambda: 'animations { off;' in appearance.read_text(), 'reduced motion')
+    capture('preferences-access')
+    key('Escape')
+    panel_ready('confirm')
+    key('space')  # Keep editing
+    panel_ready('settings')
+    expect(page='access', dirty=True)
+    key('ctrl+z')
+    key('ctrl+z')
+    expect(dirty=False)
+    wait(lambda: '#FFE453' not in appearance.read_text(), 'restored accent')
+    close_panel()
+
+    panel('alt+space', 'launcher')
+    xdo('type', 'korsi settings')
+    key('Return')
+    panel_ready('settings')
+    expect(page='access')
+    key('Home')
+    key('Down')
+    expect(page='desktop')
+    key('Right')
+    key('space')
+    panel_ready('studio')
+    expect(page='appearance', dirty=False)
+    close_panel()
+    assert run('./korsi', 'profile', 'export') == original
+
+    # Save from Settings, then restore the original design via the confirmation.
+    panel('alt+space', 'launcher')
+    xdo('type', 'reduce motion')
+    key('Return')
+    panel_ready('settings')
+    expect(page='access')
+    key('Right')
+    key('Tab')
+    key('space')
+    key('ctrl+s')
+    expect(panel='settings', page='access', dirty=False, saving=False)
+    assert json.loads(run('./korsi', 'profile', 'export')) == dict(json.loads(original), reduceMotion=True)
+    key('space')
+    expect(dirty=True)
+    # Another editor commits before the confirmation. The attempted draft
+    # must survive in Redo, with the conflict visible in Studio.
+    run('./korsi', 'profile', 'apply', 'canvas')
+    newer = run('./korsi', 'profile', 'export')
+    assert json.loads(newer)['layout'] == 'canvas'
+    key('Escape')
+    panel_ready('confirm')
+    key('Tab')
+    key('Tab')
+    key('space')
+    panel_ready('studio')
+    expect(layout='canvas', saving=False, dirty=False)
+    assert run('./korsi', 'profile', 'export') == newer
+    key('ctrl+shift+z')
+    expect(layout='flow', dirty=True)
+    panel('alt+p', 'settings')
+    expect(page='access', dirty=True)
+    key('Escape')
+    panel_ready('confirm')
+    key('Tab')
+    key('Tab')
+    key('space')
+    expect(panel='', dirty=False, saving=False)
+    assert run('./korsi', 'profile', 'export') == original
+    wait(lambda: 'animations { off;' not in appearance.read_text(), 'restore motion after Apply')
+    expect(status=False)
+    print('Settings, layout choice, display and Studio links, contrast, motion, Undo, Apply and conflict recovery passed.', flush=True)
 
 
 def studio_page(name, *, bottom=False):
@@ -872,6 +1012,7 @@ def verify(args, stack, sink, devices):
     key('alt+o')
     wait(lambda: not niri('overview-state')['is_open'], 'close overview')
     print('Bar, workspace IPC and English/Persian switching passed.', flush=True)
+    test_settings(audio)
     check_displays(args.services)
     if args.services:
         check_lifecycle()
@@ -992,7 +1133,7 @@ def verify(args, stack, sink, devices):
         check_reconnect(stack, sink, devices, win['id'])
     else:
         close_panel()
-    print('Quick settings passed' + (' with a private PipeWire sink.' if audio else ' with devices off.'), flush=True)
+    print('Quick settings passed' + (' with private PipeWire outputs.' if audio else ' with devices off.'), flush=True)
 
     notification_actions()
     print('Replacement, banner and center actions, and transient expiry passed.', flush=True)
@@ -1144,11 +1285,110 @@ def nested(env, *options):
         assert session.returncode == 0 and not list(HOME.glob('korsi.*'))
 
 
+def test_sound(access, announced):
+    # Limit policy updates to this test's private PipeWire server. A preferred
+    # output is a request; only the simulated policy manager changes the default.
+    role = access.Atspi.Role
+    preferred = 'default.configured.audio.sink'
+    active = 'default.audio.sink'
+
+    def metadata(key):
+        return run('pw-metadata', '-n', 'default', '0', key)
+
+    def route(name):
+        run('pw-metadata', '-n', 'default', '0', active, json.dumps({'name': name}), 'Spa:String:JSON')
+
+    panel('alt+p', 'settings')
+    expect(page='system', audioOutputs=2, audio=True, changingOutput=False)
+    key('Down')
+    key('Down')
+    expect(page='sound')
+    access.expect('Korsi Speakers', role.RADIO_BUTTON, 'In use', focused=False)
+    key('Right')
+    access.expect('Mute', role.PUSH_BUTTON)
+    key('Tab')
+    slider = access.expect('Volume', role.SLIDER).get_value_iface()
+    assert slider.get_current_value() == 64
+    phones = access.expect('Korsi Headphones', role.RADIO_BUTTON, focused=False)
+    access.invoke(phones, 'Toggle')
+    expect(changingOutput=True)
+    wait(lambda: 'korsi-phones' in metadata(preferred), 'PipeWire preference')
+    assert 'korsi-test' in metadata(active)
+    assert slider.get_current_value() == 64
+    # With no policy response a preference can succeed while audio stays put.
+    expect(changingOutput=False, status=True)
+    announced('Preference saved. Your audio service is using another output.')
+    phones = access.expect('Korsi Headphones', role.RADIO_BUTTON, 'Preferred')
+    assert phones.get_state_set().contains(access.Atspi.StateType.CHECKED)
+    route('korsi-phones')
+    access.expect('Korsi Headphones', role.RADIO_BUTTON, 'In use')
+    run('wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '0.37')
+    wait(lambda: slider.get_current_value() == 37, 'volume followed switched output')
+    expect(status=False, audio=True)
+    capture('preferred-sound')
+    speakers = access.expect('Korsi Speakers', role.RADIO_BUTTON, focused=False)
+    access.invoke(speakers, 'Toggle')
+    wait(lambda: 'korsi-test' in metadata(preferred), 'new preference')
+    expect(changingOutput=True)
+    route('korsi-test')
+    expect(changingOutput=False, status=False, dirty=False)
+    wait(lambda: slider.get_current_value() == 64, 'original output volume untouched')
+    reset = access.expect('Clear preference', role.PUSH_BUTTON, 'Let your audio service choose the output.', focused=False)
+    access.invoke(reset, 'Press')
+    wait(lambda: 'korsi-test' not in metadata(preferred), 'cleared audio preference')
+    expect(changingOutput=False, status=False, dirty=False)
+    assert 'korsi-test' in metadata(active)
+    # Policy can withdraw a pending preference without routing anything.
+    access.invoke(phones, 'Toggle')
+    expect(changingOutput=True)
+    wait(lambda: 'korsi-phones' in metadata(preferred), 'pending preference')
+    run('pw-metadata', '-n', 'default', '-d', '0', preferred)
+    expect(changingOutput=False, status=True, dirty=False)
+    announced('Audio preference unconfirmed. Check your host sound settings.')
+    phones = access.expect('Korsi Headphones', role.RADIO_BUTTON)
+    assert not phones.get_state_set().contains(access.Atspi.StateType.CHECKED)
+    assert 'korsi-test' in metadata(active)
+    assert slider.get_current_value() == 64
+    bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'sleep')
+    expect(asleep=True, panel='settings', interactive=False, status=False)
+    assert not phones.get_state_set().contains(access.Atspi.StateType.ENABLED)
+    access.invoke(phones, 'Toggle')
+    assert 'korsi-' not in metadata(preferred)
+    bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'resume')
+    panel_ready('settings')
+    access.expect('Korsi Headphones', role.RADIO_BUTTON)
+    key('F6')
+    key('Down')
+    key('Right')
+    access.expect('Wi-Fi', role.CHECK_BOX, 'Studio')
+    key('Tab')
+    radio = access.expect('Bluetooth', role.CHECK_BOX, '1 connected')
+    access.invoke(radio, 'Toggle')
+    expect(changingRadio=False, connections=0)
+    access.expect('Bluetooth', role.CHECK_BOX, 'Off')
+    key('space')
+    expect(changingRadio=False, connections=1)
+    key('F6')
+    key('Down')
+    key('Right')
+    english = access.expect('English (US)', role.RADIO_BUTTON)
+    persian = access.expect('Persian', role.RADIO_BUTTON, focused=False)
+    for target, layout in ((persian, 1), (english, 0)):
+        access.invoke(target, 'Toggle')
+        expect(keyboard=layout, panel='settings', dirty=False)
+        access.drain()
+        assert target.get_state_set().contains(access.Atspi.StateType.CHECKED)
+    close_panel()
+    check_log()
+    print('Settings AT-SPI: PipeWire routing and withdrawal, volume tracking, reset, sleep, radio and layout choice passed.', flush=True)
+
+
 def test_accessible_devices(env, access, announced):
     # Only called with the private device services and backlight stand-in.
     role = access.Atspi.Role
     with nested(env, '--devices', '--accessibility'):
         expect(connected=True, audio=True, wifiConnected=True, connections=1, brightness=True, power=True)
+        test_sound(access, announced)
         panel('alt+s', 'quick')
         expect(refreshing=False)
         access.expect('Do not disturb', role.CHECK_BOX, 'Off')
@@ -1251,7 +1491,7 @@ def test_accessibility(env, services=False):
         with nested(env, '--accessibility'):
             data = expect(connected=True, apps=1, persistent=True)
             assert (HOME / 'accessibility-requested').exists()
-            count = 10 if data['tray'] >= 0 else 9
+            count = 11 if data['tray'] >= 0 else 10
             panel('alt+space', 'launcher')
             field = a.expect(name, role.TEXT, f'Foot, 1 of {count}')
             assert field.get_state_set().contains(a.Atspi.StateType.EDITABLE)
@@ -1313,6 +1553,28 @@ def test_accessibility(env, services=False):
             a.expect('Dismiss Saved locally', role.PUSH_BUTTON, 'Files: Open the folder to view your file.')
             key('space')
             expect(notifications=0)
+            close_panel()
+            panel('alt+p', 'settings')
+            a.expect('Korsi Settings', role.DIALOG, focused=False)
+            a.settings(key)
+            expect(panel='', dirty=False)
+            panel('alt+p', 'settings')
+            a.invoke(a.expect('Accessibility', role.PAGE_TAB, a.navigation, focused=False), 'Press')
+            key('Right')
+            key('Tab')
+            key('space')
+            expect(page='access', dirty=True)
+            # A separate bar surface is reachable through AT-SPI. It must
+            # respect the same confirmation as the editor's close button.
+            overview = a.expect('Overview · Alt+O', role.PUSH_BUTTON, focused=False)
+            a.invoke(overview, 'Press')
+            panel_ready('confirm')
+            a.expect('Keep editing', role.PUSH_BUTTON, a.draft_warning(True))
+            key('space')
+            panel_ready('settings')
+            a.expect('Accessibility', role.PAGE_TAB, a.navigation)
+            key('ctrl+z')
+            expect(dirty=False)
             close_panel()
             if services or data['tray'] >= 0:
                 test_tray(a)

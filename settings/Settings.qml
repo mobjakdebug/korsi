@@ -1,55 +1,113 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../forma" as F
+import "../lahaf" as Lahaf
+import "../session" as Wayland
 import "../shell/models"
 import "../shell/components" as Shell
 
 Item {
     id: settings
     objectName: "settings"
-    readonly property var pages: [
-        {id: "system", title: "System", symbol: "monitor"},
-        {id: "desktop", title: "Desktop", symbol: "layout-dashboard"},
-        {id: "connections", title: "Connectivity", symbol: "wifi"},
-        {id: "access", title: "Accessibility", symbol: "accessibility"},
-        {id: "about", title: "About", symbol: "info"}
-    ]
+    property bool nested: false
+    implicitWidth: 792; implicitHeight: 558
+    Accessible.role: nested ? Accessible.Dialog : Accessible.Pane
+    Accessible.name: "Korsi Settings"
+    readonly property var pages: nested ? Session.settingsPages : Session.previewPages
     readonly property var page: pages.find(p => p.id === Session.settingsPage) || pages[0]
-    readonly property int sidebar: width < 590 ? 60 : 178
+    readonly property int sidebar: width < 590 ? 58 : 178
     onPageChanged: if (pane) pane.contentY = 0
-    F.ScrollPane {
-        id: nav
-        width: settings.sidebar; height: parent.height
-        inset: settings.sidebar === 60 ? 7 : 12; spacing: 4
-        Repeater {
-            model: settings.pages
-            F.MenuRow {
-                required property var modelData
-                objectName: "settings-" + modelData.id
-                width: nav.body.width
-                text: settings.sidebar === 60 ? "" : modelData.title
-                hint: text ? "" : modelData.title
-                symbol: modelData.symbol
-                active: settings.page.id === modelData.id
-                onClicked: Session.settingsPage = modelData.id
+    function activate() { nav.activate() }
+    function restoreKeyboardFocus() {
+        if (!visible || !enabled || Live.panel !== "settings" || page.id !== "keyboard" || !Window.window) return
+        const item = Window.window.activeFocusItem
+        if (!item || !item.enabled || !item.visible || !item.activeFocusOnTab) activate()
+    }
+    function customize(page = "") {
+        if (!nested) { Session.customize(page); return }
+        if (Profiles.busy || Live.asleep || Live.panel !== "settings") return
+        if (page) Session.studioPage = page
+        Live.toggle("studio", Live.output)
+    }
+    Component.onCompleted: if (nested) activate()
+    Keys.onPressed: event => {
+        if (event.key !== Qt.Key_F6) return
+        if (nav.currentTab && nav.currentTab.activeFocus) nav.focusSection()
+        else activate()
+        event.accepted = true
+    }
+    Item {
+        id: header
+        width: parent.width; height: settings.nested ? 54 : 0; visible: settings.nested
+        Image {
+            x: 18; y: 13; width: 28; height: 28; sourceSize: Qt.size(28, 28)
+            source: Session.icon("settings")
+        }
+        F.Label { x: 56; height: parent.height; text: "Korsi Settings"; size: 16; weight: Font.DemiBold }
+        Row {
+            anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            F.Action {
+                objectName: "settings-draft"; visible: Profiles.dirty; enabled: !Profiles.busy
+                text: Profiles.saving ? "Saving…" : "Review draft"; symbol: "sliders-horizontal"; height: 32
+                Accessible.description: "Open the current design in Lahaf Studio."
+                onClicked: settings.customize("history")
+            }
+            F.Action {
+                objectName: "close-live-settings"; flat: true; symbol: "x"; hint: "Close Settings"; enabled: !Profiles.busy
+                onClicked: Live.dismiss()
             }
         }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: F.Style.divider }
     }
-    Rectangle { x: settings.sidebar - 1; height: parent.height; width: 1; color: F.Style.divider }
+    Rectangle {
+        anchors { left: parent.left; leftMargin: 1; top: header.bottom; bottom: parent.bottom; bottomMargin: 1 }
+        width: settings.sidebar - 1; bottomLeftRadius: settings.nested ? Session.profile.panelRadius : Session.profile.windowRadius
+        color: F.Style.panel
+    }
+    F.PageList {
+        id: nav
+        objectName: "settings-nav"; Accessible.name: "Settings pages"
+        anchors { top: header.bottom; bottom: parent.bottom }
+        width: settings.sidebar
+        prefix: "settings-"; pages: settings.pages; pageId: settings.page.id
+        section: sectionLoader; tight: height < 332
+        onSelected: pageId => Session.settingsPage = pageId
+    }
+    Rectangle {
+        anchors { top: header.bottom; bottom: parent.bottom }
+        x: settings.sidebar - 1; width: 1; color: F.Style.divider
+    }
     F.ScrollPane {
         id: pane
-        anchors { left: nav.right; right: parent.right; top: parent.top; bottom: parent.bottom }
+        objectName: "settings-pane"
+        anchors { left: nav.right; right: parent.right; top: header.bottom; bottom: parent.bottom }
         spacing: 18
-        F.Label { text: settings.page.title; size: 24; weight: Font.DemiBold; font.letterSpacing: -0.6 }
+        Item {
+            width: pane.body.width; height: 32
+            F.Label { text: settings.page.title; size: 24; weight: Font.DemiBold; font.letterSpacing: -0.6 }
+            Wayland.BatteryIndicator {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                visible: settings.nested && settings.page.id === "system" && level >= 0
+            }
+        }
+        Explanation {
+            objectName: "settings-warning"
+            visible: !!text; color: F.Style.danger; Accessible.role: Accessible.AlertMessage
+            text: Profiles.problem || (Profiles.damaged ? "Your saved design couldn’t be read. Changes are temporary. Open Profiles in Lahaf Studio for recovery." : "")
+        }
         Loader {
+            id: sectionLoader
             width: pane.body.width
             sourceComponent: {
                 switch (settings.page.id) {
                 case "desktop": return design
                 case "access": return accessibility
-                case "connections": return connections
+                case "connections": return settings.nested ? radios : connections
+                case "sound": return sound
+                case "keyboard": return keyboard
                 case "about": return about
-                default: return system
+                default: return settings.nested ? liveSystem : system
                 }
             }
         }
@@ -59,6 +117,105 @@ Item {
         wrapMode: Text.WordWrap; color: F.Style.muted; lineHeight: 1.25; size: 13
     }
     component Divider: Rectangle { width: pane.body.width; height: 1; color: F.Style.divider }
+    component LiveSwitch: Wayland.DeviceSwitch {
+        width: pane.body.width
+        onLostFocusTarget: if (visible && Live.panel === "settings") settings.activate()
+    }
+    component Restart: F.MenuRow {
+        objectName: "settings-reconnect"
+        width: pane.body.width; visible: !!Live.devices && Live.devices.needsRestart
+        text: "Restart shell to reconnect devices"; symbol: "rotate-ccw"; suffix: "Session"
+        onVisibleChanged: if (!visible && focus && settings.visible && Live.panel === "settings") settings.activate()
+        onClicked: Live.toggle("session", Live.output)
+    }
+    Component {
+        id: liveSystem
+        Column {
+            spacing: 12
+            F.MenuRow {
+                objectName: "settings-displays"; width: parent.width; text: "Displays"; symbol: "monitor"
+                suffix: "Alt+D"; Accessible.description: "Monitor focus, window placement and display scale. Alt+D."
+                onClicked: Live.toggle("displays", Live.output)
+            }
+            F.MenuRow {
+                objectName: "settings-session"; width: parent.width; text: "Session"; symbol: "power"
+                suffix: "Alt+Shift+S"; Accessible.description: "Host lock request, shell restart and exit. Alt+Shift+S."
+                onClicked: Live.toggle("session", Live.output)
+            }
+            LiveSwitch { setting: "quiet" }
+            Divider {}
+            Item {
+                width: parent.width; height: 32
+                F.Label { height: parent.height; text: "Power and brightness"; size: 16; weight: Font.DemiBold }
+                F.Action {
+                    objectName: "settings-refresh"; anchors.right: parent.right; flat: true
+                    symbol: "rotate-ccw"; hint: "Refresh brightness and power profile"
+                    visible: !!Live.devices; enabled: !!Live.devices && !Live.devices.refreshing
+                    onClicked: Live.devices.refresh()
+                }
+            }
+            Explanation {
+                text: Live.devicesRequested ? "Backlight and power changes affect your whole computer."
+                    : "Start Korsi with --devices to control your computer’s brightness and power profile."
+            }
+            Wayland.DeviceLevel {
+                width: parent.width; sound: false
+                onLostFocusTarget: if (visible && Live.panel === "settings") settings.activate()
+            }
+            LiveSwitch { setting: "power" }
+            Restart {}
+        }
+    }
+    Component {
+        id: radios
+        Column {
+            spacing: 14
+            Explanation {
+                text: Live.devicesRequested ? "Turning off a radio disconnects devices across your whole computer. Use your host desktop to join a network or pair a device."
+                    : "Wi-Fi and Bluetooth stay with your host desktop. Start Korsi with --devices to enable these controls."
+            }
+            LiveSwitch { setting: "wifi" }
+            Divider {}
+            LiveSwitch { setting: "bluetooth" }
+            Restart {}
+        }
+    }
+    Component {
+        id: sound
+        Sound { onLostFocusTarget: if (visible && Live.panel === "settings") settings.activate() }
+    }
+    Component {
+        id: keyboard
+        Column {
+            spacing: 12
+            Explanation {
+                text: Live.keyboard.names.length ? "Choose the keyboard layout for this Niri session. Alt+Shift+Space cycles through the layouts."
+                    : "Waiting for Niri to report the keyboard layouts."
+            }
+            Repeater {
+                model: Live.keyboard.names.length
+                onCountChanged: Qt.callLater(settings.restoreKeyboardFocus)
+                F.MenuRow {
+                    required property int index
+                    objectName: "settings-keyboard-" + index; width: pane.body.width
+                    text: Live.keyboard.names[index] || ""; symbol: "keyboard"
+                    active: index === Live.keyboard.current_idx; checked: active
+                    enabled: Live.connected
+                    suffix: active ? "Current" : ""
+                    Accessible.role: Accessible.RadioButton
+                    onClicked: Live.selectLayout(index)
+                }
+            }
+            Divider {}
+            F.MenuRow {
+                objectName: "settings-open-shortcuts"; width: parent.width
+                text: "Launcher and Studio shortcuts"; symbol: "sliders-horizontal"; suffix: "Lahaf Studio"
+                Accessible.description: suffix
+                onClicked: settings.customize("shortcuts")
+            }
+            Explanation { text: "Use Alt+Shift+/ for Niri’s shortcut list. Your host desktop may reserve some keys." }
+        }
+    }
     Component {
         id: system
         Column {
@@ -118,7 +275,8 @@ Item {
                     required property var modelData
                     objectName: "settings-open-" + modelData.page
                     width: pane.body.width; text: modelData.name; symbol: modelData.icon; suffix: modelData.value
-                    onClicked: Session.customize(modelData.page)
+                    Accessible.description: suffix
+                    onClicked: settings.customize(modelData.page)
                 }
             }
         }
@@ -127,19 +285,34 @@ Item {
         id: accessibility
         Column {
             spacing: 16
-            Explanation { text: "Changes appear immediately. Use Apply in Lahaf to keep them." }
+            Explanation {
+                text: Profiles.persistent ? "Changes appear immediately. Ctrl+S applies the whole design to the preview and Wayland session."
+                    : "Changes appear immediately. Ctrl+S applies the whole design for this session only."
+            }
             F.Toggle {
                 objectName: "settings-contrast"
-                width: parent.width; text: "High contrast"; symbol: "contrast"; value: F.Style.contrast
+                width: parent.width; text: "High contrast"; symbol: "contrast"; value: Session.profile.theme === "contrast"
+                enabled: !Profiles.busy
                 onEdited: enabled => Profiles.edit("theme", enabled ? "contrast" : Session.previousTheme)
             }
             F.Toggle {
                 objectName: "settings-motion"
                 width: parent.width; text: "Reduce motion"; value: Session.profile.reduceMotion; symbol: "wind"
+                enabled: !Profiles.busy
                 onEdited: value => Profiles.edit("reduceMotion", value)
             }
+            Lahaf.InterfaceScale { width: parent.width; prefix: "settings-scale-"; enabled: !Profiles.busy }
+            Explanation { text: "Interface scale changes Korsi controls. Small screens may limit enlargement." }
             Divider {}
-            F.Action { objectName: "settings-review"; text: "Review in Lahaf"; symbol: "sliders-horizontal"; onClicked: Session.customize() }
+            Explanation {
+                visible: settings.nested
+                text: Live.hostAccessibility ? "Host assistive tools can access this session through AT-SPI."
+                    : "Start Korsi with --accessibility to connect your host’s screen reader."
+            }
+            F.Action {
+                objectName: "settings-review"; text: "Review in Lahaf"; symbol: "sliders-horizontal"; enabled: !Profiles.busy
+                onClicked: settings.customize(settings.nested ? "history" : "")
+            }
         }
     }
     Component {
@@ -151,10 +324,19 @@ Item {
                 source: F.Style.asset(F.Style.light ? "brand/wordmark-dark.svg" : "brand/wordmark-light.svg")
             }
             F.Label { text: "Korsi Desktop 0.4 dev · Aurora"; weight: Font.DemiBold; size: 17 }
-            Explanation { text: "An interactive preview of Forma and Lahaf Studio. Settings, apps and workspaces run inside this window." }
+            Explanation {
+                text: settings.nested ? "A nested Wayland desktop with Niri and Quickshell. Applications run as your user. Your login choices stay in place."
+                    : "An interactive preview of Forma and Lahaf Studio. Settings, apps and workspaces run inside this window."
+            }
             Explanation { text: Profiles.persistent ? "Quickshell · Local Rust profile storage" : "Session profiles · Temporary changes" }
             F.Label { text: "کرسی"; size: 20; weight: Font.Medium; color: F.Style.accent }
-            F.Action { text: "Keyboard shortcuts"; symbol: "keyboard"; onClicked: { Session.guidePage = "keys"; Session.open("browser") } }
+            F.Action {
+                objectName: "settings-shortcuts"; text: "Keyboard shortcuts"; symbol: "keyboard"
+                onClicked: {
+                    if (settings.nested) { Session.settingsPage = "keyboard"; settings.activate() }
+                    else { Session.guidePage = "keys"; Session.open("browser") }
+                }
+            }
         }
     }
 }

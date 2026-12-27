@@ -38,6 +38,7 @@ Item {
             search.forceActiveFocus()
             search.selectAll()
         } else if (entry.photo !== undefined) Session.showPhoto(entry.photo)
+        else if (entry.id === "settings") Session.settings(Session.settingsTarget(query, false))
         else if (entry.symbol) Session.togglePanel(entry.id)
         else Session.open(entry.id)
     }

@@ -296,6 +296,10 @@ fn niri_actions_are_typed_and_lossless() {
             vec!["niri", "keyboard"],
             json!({"SwitchLayout":{"layout":"Next"}}),
         ),
+        (
+            vec!["niri", "keyboard", "1"],
+            json!({"SwitchLayout":{"layout":{"Index":1}}}),
+        ),
         (vec!["niri", "overview"], json!({"ToggleOverview":{}})),
         (
             vec!["niri", "quit"],
@@ -309,6 +313,9 @@ fn niri_actions_are_typed_and_lossless() {
     s.request(&["niri", "keyboard"], "{\"Err\":\"failed\"}\n", false);
     s.request(&["niri", "keyboard"], "{\"Ok\":\"Handled\"}", false);
     s.run(&["niri", "focus", "-2"], false);
+    for index in ["-1", "256", "", "1.5", "Next"] {
+        s.run(&["niri", "keyboard", index], false);
+    }
     s.run(&["niri", "monitor", ""], false);
     s.run(&["niri", "move-to-monitor", &large, "a\nb"], false);
     s.run(&["niri", "spawn", "test"], false);

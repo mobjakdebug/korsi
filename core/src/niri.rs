@@ -159,6 +159,7 @@ pub fn action(args: &[&str]) -> Result<()> {
             json!({"MoveWindowToMonitor":{"id":id.parse::<u64>()?,"output":output}})
         }
         ["keyboard"] => json!({"SwitchLayout":{"layout":"Next"}}),
+        ["keyboard", index] => json!({"SwitchLayout":{"layout":{"Index":index.parse::<u8>()?}}}),
         ["overview"] => json!({"ToggleOverview":{}}),
         ["quit"] => json!({"Quit":{"skip_confirmation":false}}),
         _ => return Err("unsupported compositor action".into()),

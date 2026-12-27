@@ -167,25 +167,7 @@ Column {
             onPicked: value => Profiles.edit("font", value)
         }
     }
-    Item {
-        width: parent.width; height: 34
-        F.Label { anchors.verticalCenter: parent.verticalCenter; text: "Interface scale"; weight: Font.Medium }
-        Row {
-            anchors.right: parent.right; spacing: 4
-            F.Action {
-                objectName: "scale-down"; symbol: "minus"; hint: "Smaller interface"; enabled: Profiles.draft.uiScale > Profiles.ranges.uiScale[0]
-                onClicked: Profiles.edit("uiScale", Math.max(Profiles.ranges.uiScale[0], Profiles.draft.uiScale - 5))
-            }
-            F.Action {
-                objectName: "scale-default"; text: Profiles.draft.uiScale + "%"; width: 76; height: 32; hint: "Reset to 100%"
-                onClicked: Profiles.edit("uiScale", 100)
-            }
-            F.Action {
-                objectName: "scale-up"; symbol: "plus"; hint: "Larger interface"; enabled: Profiles.draft.uiScale < Profiles.ranges.uiScale[1]
-                onClicked: Profiles.edit("uiScale", Math.min(Profiles.ranges.uiScale[1], Profiles.draft.uiScale + 5))
-            }
-        }
-    }
+    InterfaceScale { width: parent.width }
     F.Label {
         width: parent.width; color: F.Style.muted; size: 12; wrapMode: Text.WordWrap
         text: "Scale affects Korsi controls. It’s capped on small screens to keep the editor usable."

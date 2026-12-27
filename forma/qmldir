@@ -7,6 +7,7 @@ Action 1.0 Action.qml
 CheckMark 1.0 CheckMark.qml
 Choice 1.0 Choice.qml
 MenuRow 1.0 MenuRow.qml
+PageList 1.0 PageList.qml
 ScrollPane 1.0 ScrollPane.qml
 SearchField 1.0 SearchField.qml
 Shadow 1.0 Shadow.qml

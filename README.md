@@ -4,6 +4,7 @@
   <a href="#start-here"><strong>Start here</strong></a> ·
   <a href="#try-it-in-lahaf-studio">Lahaf Studio</a> ·
   <a href="#run-the-wayland-shell">Wayland shell</a> ·
+  <a href="#korsi-settings">Settings</a> ·
   <a href="#session-and-displays">Session &amp; displays</a> ·
   <a href="#four-layouts">Screenshots</a> ·
   <a href="docs/design.md#wallpapers">Wallpapers</a> ·
@@ -15,7 +16,7 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: 0.4 · Daily use** (`0.4.0-dev.1`). [Session and Displays](#session-and-displays) add a shell restart that keeps apps open and a 15-second display scale preview. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending. There’s no installer or bootable ISO yet.
+**In development: 0.4 · Daily use** (`0.4.0-dev.2`). [Korsi Settings](#korsi-settings) now works in the nested desktop. Choose a keyboard layout, review your audio output or try high contrast without leaving your session. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending. There’s no installer or bootable ISO yet.
 
 ## Four layouts
 
@@ -44,6 +45,7 @@ cd korsi
 | --- | --- |
 | `./korsi` | [Lahaf Studio](docs/images/lahaf.webp) in a window |
 | `./korsi desktop` | [Windowed preview](docs/images/quick.webp) with demo apps and simulated controls |
+| `./korsi settings` | Settings in the windowed preview, with simulated devices |
 | `./korsi session` | [Nested Wayland desktop](#run-the-wayland-shell) with installed apps and device controls off |
 | `./korsi safe-mode` / `./korsi session --safe-mode` | Preview / nested shell with temporary defaults and no profile or dock writes |
 | `./korsi info` | A summary of your saved design, after building the helper |
@@ -99,6 +101,23 @@ Press **Alt+Space**, type the name of an installed app and press **Enter**. Move
 
 **What changes on your machine?** Korsi uses a temporary Niri config and its own session bus. Applications run as your user with normal access to your files and may reuse an existing window. **Apply** saves the design shared with the Quickshell preview. Pinning saves favorites separately. Notes and notification history last until the shell closes.
 
+### Korsi Settings
+
+Press **Alt+P**, use the gear in **Quick settings** (`Alt+S`) or right-click the wallpaper. To jump to a page, open the launcher with **Alt+Space**, type `reduce motion` or `headphones` and select **Korsi Settings**.
+
+| System | Sound |
+| :---: | :---: |
+| [![System page with Displays, Session, Do not disturb, battery, brightness and power saver](docs/images/live-preferences.webp)](docs/images/live-preferences.webp) | [![Sound page showing the test headphones as the preferred and current output](docs/images/live-preferred-sound.webp)](docs/images/live-preferred-sound.webp) |
+| Open Displays or Session, or silence notification banners. | Check which output is in use before adjusting the volume. |
+
+- **[Keyboard](docs/images/live-preferences-keyboard.webp):** choose English (US) or Persian for nested apps. The check follows Niri’s response. **Alt+Shift+Space** cycles layouts.
+- **[Accessibility](docs/images/live-preferences-access.webp):** try high contrast, reduced motion or a larger interface. Settings and Studio share one draft. **Ctrl+Z** undoes a design edit and **Ctrl+S** applies the entire draft. **Keep editing** returns to the page you were using.
+- **Desktop:** jump to the matching Studio page to edit the bar, dock, widgets or profiles. Both editors use **↑** and **↓** for pages, **→** to enter the controls and **F6** to switch back.
+
+**Host controls are opt-in.** `./korsi session --devices` connects Settings and Quick settings to available [host services](docs/architecture.md#notifications-and-quick-settings). Wi-Fi, Bluetooth, volume, preferred output, brightness and power mode can affect your whole computer and persist after you leave. These changes are separate from design history. Use your host desktop for pairing or joining a network.
+
+In **Sound**, a check marks your preference. **In use** follows the actual default output reported by PipeWire. If they differ, your audio service may be keeping another output active. **Clear preference** lets the service choose again. The screenshots use two virtual outputs.
+
 ### Session and Displays
 
 | Session · `Alt+Shift+S` | Displays · `Alt+D` |
@@ -107,10 +126,8 @@ Press **Alt+Space**, type the name of an installed app and press **Enter**. Move
 | Review unsaved edits and restart the shell while apps stay open. | Try a different size for every app on the [selected display](docs/images/live-displays.webp). |
 
 - **Scale:** press **Esc** to revert or wait 15 seconds. **Keep scale** lasts for the nested session. Lahaf’s interface scale and saved designs stay unchanged. Nested Niri normally presents one virtual display. See [how we test two outputs](docs/testing.md#mixed-scale-hotplug).
-- **Restart:** save any Notes you want to keep. A restart clears Notes, notifications and temporary designs. Apply or discard a pending Studio draft first.
+- **Restart:** save any Notes you want to keep. A restart clears Notes, notifications and temporary designs. Apply or discard a pending design first.
 - **Leave:** save work in your apps, choose **Leave session** and confirm in Niri. **Alt+Shift+E** opens Niri’s exit prompt directly, even if the shell is unavailable.
-
-**Host controls are opt-in.** `./korsi session --devices` connects Quick settings to available [host services](docs/architecture.md#notifications-and-quick-settings). Changing Wi-Fi, Bluetooth, volume, brightness or power mode can affect your whole machine and persist after you exit.
 
 **Locking:** use your host desktop’s lock shortcut. With `--devices`, Python 3, PyGObject and a supported local logind session, **Ask host to lock** can send that desktop a request. Korsi checks the host’s lock hint, warns if it gets no confirmation and never asks for your password. Verify the host lock screen before walking away. [Locking and sleep details](docs/architecture.md#host-locking-and-sleep).
 
@@ -126,7 +143,8 @@ Niri uses <kbd>Alt</kbd> as its modifier when nested. These are the defaults. Yo
 | `Alt+Space` | Search installed apps and desktop actions, or calculate `(14 + 7) × 2` |
 | `Ctrl+P` / `Ctrl+R` | Pin or unpin the selected app / toggle Recent in the launcher |
 | `Alt+,` | Open Lahaf Studio or return from View desktop |
-| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply in Studio |
+| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply the design in Studio or Settings |
+| `Alt+P` | Korsi Settings |
 | `Alt+N` / `Alt+S` / `Alt+T` | Notifications / Quick settings / system tray, where available |
 | `Alt+Shift+S` / `Alt+D` | Session menu / Displays |
 | `Alt+Shift+Space` | Switch between English (US) and Persian |
@@ -186,7 +204,7 @@ These defaults work while the preview has focus. Your desktop may reserve some c
 | --- | --- |
 | `Ctrl+Space` | Search for an app, `calendar`, `Mist` or a calculation such as `(14 + 7) × 2` |
 | `Ctrl+,` | Open Lahaf Studio |
-| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply in Studio |
+| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply the design in Studio or Settings |
 | `Ctrl+Tab` / `Ctrl+D` | Open Overview or show and restore the desktop |
 | `Ctrl+1` … `Ctrl+4` | Switch workspace |
 | `Ctrl+Shift+1` … `Ctrl+Shift+4` | Move the active window and follow it |
@@ -259,7 +277,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml) and [Lahaf Studio
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.4.0-dev.1.tar.gz
+./tools/build.sh --source  # build/korsi-0.4.0-dev.2.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Roadmap](docs/roadmap.md)

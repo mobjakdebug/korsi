@@ -13,6 +13,7 @@ Item {
     readonly property var actions: [
         {name: "Lahaf Studio", action: "studio", keywords: "customize appearance themes layout wallpapers", symbol: "palette"},
         {name: "Quick settings", action: "quick", keywords: "wifi audio bluetooth brightness power", symbol: "sliders-horizontal"},
+        {name: "Korsi Settings", action: "settings", keywords: Session.settingsKeywords(true), symbol: "settings-2"},
         {name: "Displays", action: "displays", keywords: "monitor output scale resolution", symbol: "monitor"},
         {name: "Overview", action: "overview", keywords: "windows workspaces", symbol: "columns-2"},
         {name: "Calendar", action: "calendar", keywords: "date today", symbol: "calendar"},
@@ -58,7 +59,10 @@ Item {
         else if (entry.id) Live.command(["apps", "launch", entry.id])
         else if (entry.action === "calculator") { search.text = entry.name; search.selectAll() }
         else if (entry.action === "overview") Live.command(["niri", "overview"])
-        else Live.toggle(entry.action, Live.output)
+        else {
+            if (entry.action === "settings") Session.settingsPage = Session.settingsTarget(query, true)
+            Live.toggle(entry.action, Live.output)
+        }
     }
     Shortcut { sequence: "Ctrl+R"; enabled: !search.composing; onActivated: Live.recent = !Live.recent }
     Shortcut {

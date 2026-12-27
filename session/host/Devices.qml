@@ -9,6 +9,7 @@ import "../../shell/models"
 Item {
     id: root
     readonly property var audio: sound.service ? sound.service.audio : null
+    readonly property var routing: sound.service ? sound.service.routing : null
     readonly property string outputName: sound.service ? sound.service.description : ""
     readonly property bool hasWifi: !!network.service && network.service.available
     readonly property bool wifi: hasWifi && network.service.wifi

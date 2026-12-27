@@ -78,8 +78,13 @@ class Preview:
 
 
 def convert_session(directory):
-    for name in ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional',
-                 'performance', 'shortcuts', 'recovery', 'session', 'displays', 'try-scale']:
+    names = ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional',
+             'performance', 'shortcuts', 'recovery', 'session', 'displays', 'try-scale',
+             'preferences', 'preferences-keyboard', 'preferences-access']
+    # This capture needs the private two-output server and an AT-SPI client.
+    if (directory / 'preferred-sound.png').is_file():
+        names.append('preferred-sound')
+    for name in names:
         image = QImage(str(directory / (name + '.png')))
         if (image.width(), image.height()) != (1280, 800):
             raise RuntimeError(f'Missing or unexpected {name}.png in {directory}')

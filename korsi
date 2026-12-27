@@ -12,7 +12,7 @@ command_name=${1:-customize}
 devices=0
 accessibility=0
 safe=0
-version=0.4.0-dev.1
+version=0.4.0-dev.2
 if [[ -n $backend && $("$backend" --version) != "korsi-core $version" ]]; then
     echo "Ignoring an incompatible backend. Rebuild with ./tools/build.sh for Korsi $version." >&2
     backend=''
@@ -52,7 +52,8 @@ KORSI_HOST=qt selects the in-memory Qt host. KORSI_HOST=qs requires Quickshell.
 By default, Korsi prefers Quickshell and falls back to Qt Quick.
 The session requires Quickshell, Niri and korsi-core. --devices enables real
 system controls and host lock requests. Launched applications run as your user.
-Alt+D opens Displays. Alt+Shift+S opens Session. Host locking requires logind.
+Alt+P opens Settings. Alt+D opens Displays. Alt+Shift+S opens Session.
+Host locking requires logind.
 --accessibility connects nested apps to the host AT-SPI bus. Use Quickshell
 0.3.2+ for shell accessibility. This works independently of --devices.
 EOF

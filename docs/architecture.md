@@ -1,6 +1,6 @@
 # Korsi Desktop 0.4 architecture
 
-This describes the `0.4.0-dev.1` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
+This describes the `0.4.0-dev.2` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
 
 ## Entry points
 
@@ -43,9 +43,9 @@ The preview uses the current desktop’s accessibility setup. Nested startup cle
 
 Use Quickshell 0.3.2 or later for AT-SPI. Quickshell 0.3.1 can publish an empty application tree; 0.3.2 includes the [upstream fix](https://github.com/quickshell-mirror/quickshell/commit/916a0dd90cf2e349116381e0abbbfcf94387eb77). `./korsi doctor` prints the selected Quickshell version. The [AT-SPI checks](testing.md#input-accessibility-and-desktop-services) exercise a real registry and events on private buses. Screen reader speech, magnification and host-specific accessibility settings still need workstation tests.
 
-[Lahaf Studio](../lahaf/Studio.qml) exposes its pages as a tab list with one stop in the Tab order. Up, Down, Home and End select a page, Right moves to its first available control and F6 switches between the list and controls. An open design form keeps F6 from moving focus. Ending the form returns focus to its invoking action or a surviving control. Both hosts use the same [draft confirmation](../shell/panels/Confirm.qml), with the storage consequences on each button and initial focus on **Keep editing**.
+[Lahaf Studio](../lahaf/Studio.qml) and [Korsi Settings](../settings/Settings.qml) use the same [page list](../forma/PageList.qml) with one stop in the Tab order. Up, Down, Home and End select a page, Right moves to its first available control and F6 switches between the list and controls. An open design form keeps F6 from moving focus. Ending the form returns focus to its invoking action or a surviving control. Both hosts use the same [draft confirmation](../shell/panels/Confirm.qml), with the storage consequences on each button and initial focus on **Keep editing**.
 
-In the windowed preview, raising an existing Studio window preserves its page and reactivates the editor that held focus. Opening the launcher, switching workspaces, showing the desktop and switching back from Settings all preserve the editor’s text and cursor. If a file chooser, import or save finishes during a launcher search, typing still goes to the search field. Choosing a specific page from Settings still opens that page.
+In the windowed preview, raising an existing Studio window preserves its page and reactivates the editor that held focus. Opening the launcher, switching workspaces, showing the desktop and switching back from Settings all preserve the editor’s text and cursor. If a file chooser, import or save finishes during a launcher search, typing still goes to the search field. A Studio link from another window restores an unfinished form before allowing navigation. In nested Niri, another panel would destroy Studio, so the shell asks you to finish or cancel an open form first.
 
 Draft and exit confirmations disable the controls behind them, including buttons and sliders that an assistive client already has a reference to. In Niri, the bar, dock and widgets on each screen also pause input during a scale trial, the Session menu, a file chooser and host sleep or lock. In both hosts, **Cancel** has initial focus for removal, replacement and recovery in Profiles. Tab moves to the action, and both buttons describe its consequences.
 
@@ -59,7 +59,7 @@ With `--devices` and Python 3 with PyGObject, [`SessionBridge.qml`](../session/h
 
 An accepted request can still leave the host unlocked. The watcher looks for a separate `LockedHint` update. Rejection, losing the service or six seconds without confirmation raises a warning. The hint reports the host’s view of the session and cannot prove that authentication is enforced. **Check the host’s lock screen yourself.** Use the host shortcut when the action is unavailable or unconfirmed.
 
-On a lock hint or `PrepareForSleep(true)`, the shell releases its keyboard overlay, hides banners, cancels an open chooser, requests rollback of a scale trial and pauses sampling. It preserves the Studio draft and disables the hidden controls, including actions from assistive tools. When both states clear it refreshes the clock and available command-based controls, expires overdue notifications and restores Studio if it was open. These events come from the host; Korsi does not initiate suspend. The watcher follows logind name changes and retries with backoff if the helper exits.
+On a lock hint or `PrepareForSleep(true)`, the shell releases its keyboard overlay, hides banners, cancels an open chooser, requests rollback of a scale trial and pauses sampling. It preserves the design draft and disables the hidden controls, including actions from assistive tools. When both states clear it refreshes the clock and available command-based controls, expires overdue notifications and restores Settings, Studio or the draft confirmation if open. These events come from the host; Korsi does not initiate suspend. The watcher follows logind name changes and retries with backoff if the helper exits.
 
 ## Live shell
 
@@ -81,7 +81,7 @@ The [scale guard](../core/src/displays.rs) accepts 100–250% in 25-point steps 
 
 **Revert** has initial focus. After the new scale appears, a separate Rust process waits up to 15 seconds for **Keep scale**. Escape, a closed input pipe, loss of the shell or no decision trigger a rollback attempt. The guard rechecks the current scale and available monitor identity before changing anything again. If the display briefly disappears, the guard retries for two seconds and cancels the trial on reconnection. A longer disconnection, a replacement, another adjustment or an IPC failure may prevent restoration. Niri can retain a temporary scale for a disconnected connector. Check the display after reconnecting and reopen the nested session if needed. Keeping a scale changes only this compositor session.
 
-The [session](../session.qml) owns a single panel scene. If its screen disappears, the scene moves to another screen and stays there on reconnection. The launcher and Studio keep their editors and committed text. An overlay that lost focus can reassert its keyboard request once after a change to the attached displays. The shell reports the panel as interactive only after the window and a control have focus and the opening animation has finished.
+The [session](../session.qml) owns a single panel scene. If its screen disappears, the scene moves to another screen and stays there on reconnection. The launcher and Studio keep their editors and committed text. Settings retains its selected page, draft and keyboard focus. An overlay that lost focus can reassert its keyboard request once after a change to the attached displays. The shell reports the panel as interactive only after the window and a control have focus and the opening animation has finished.
 
 Both launchers use a [shared search field](../forma/SearchField.qml) with an accessible name, selected result and count. Shortcuts and search navigation defer to the editor while it has preedit text. On Qt Wayland a cursor attribute can keep `inputMethodComposing` set after Fcitx has committed the text, so controls check `preeditText` directly. Vazirmatn is selected for Persian text, including preedit.
 
@@ -95,6 +95,24 @@ When the Quickshell SystemTray module is available, [`Tray.qml`](../session/host
 
 [`recent.rs`](../core/src/recent.rs) reads `$XDG_DATA_HOME/recently-used.xbel` (usually `~/.local/share/recently-used.xbel`) only when **Recent** is selected. It limits input to 4 MiB, skips private bookmarks, remote URIs, executables, `.desktop` files and symlink entries, and shows up to 12 distinct existing files. It checks membership again before `gio open`. Leaving Recent clears the QML list; Korsi keeps no separate document history.
 
+### Korsi Settings
+
+[Settings](../settings/Settings.qml) is a task in the preview and a centered panel in nested Niri. [`Session.settingsPages`](../shell/models/Session.qml) supplies the page order, labels, icons and launcher keywords. A query matching a single page goes there directly. A general search for Korsi Settings preserves the current page. `Alt+P` opens the nested panel; `Ctrl+Shift+S` opens the preview window.
+
+| Page | Nested Wayland session | Windowed preview |
+| --- | --- | --- |
+| [System](images/live-preferences.webp) | Displays, Session, Do not disturb, battery, backlight and power | Simulated volume, brightness, power saver and local interruptions |
+| Desktop | Links to the relevant Studio page | Same, with protection for a hidden profile editor |
+| [Sound](images/live-preferred-sound.webp) | PipeWire volume, mute, actual default and preferred output | Simulated volume and mute under System |
+| Connectivity | Wi-Fi and Bluetooth radio controls and connection state | Simulated switches |
+| [Keyboard](images/live-preferences-keyboard.webp) | Niri layout selection and a link to Studio shortcuts | Uses the host’s current layout |
+| [Accessibility](images/live-preferences-access.webp) | Contrast, motion, Korsi interface scale and AT-SPI connection status | The same design controls |
+| About | Session type, profile storage and a link to Keyboard | Runtime, profile storage and offline shortcut guide |
+
+Studio and Settings share the [design model](#shared-design-state). Switching editors in the nested session keeps the draft. Closing either editor with changes asks for a decision. **Keep editing** returns to the same page. **Apply** saves the entire design; a successful `Ctrl+S` leaves the editor open. The preview remembers which task to close after confirmation. A failed or stale save keeps the attempt in Redo. The nested shell opens Studio for recovery.
+
+The keyboard page sends a validated index as Niri’s `SwitchLayout` action through the [Rust bridge](../core/src/niri.rs). The bar and Quick settings can also request the next layout. Only the compositor’s event stream changes the selection. Switching layouts affects this compositor session and never changes a design, the host’s keyboard configuration or a user-maintained KDL file.
+
 ### Notifications and quick settings
 
 Quickshell owns `org.freedesktop.Notifications` on the nested bus. [`Alerts.qml`](../shell/models/Alerts.qml) keeps up to 32 plain-text entries grouped by app. Replacements update the same ID. Expiration drops actions and retains ordinary entries; transient notifications disappear. A default timeout lasts 5.2 seconds, except for critical messages. An explicit timeout of zero keeps the notification active until closed or evicted. The banner has its own display timer. Do not disturb suppresses banners while retaining history. The center supports per-message, group and global dismissal.
@@ -106,13 +124,18 @@ Without `--devices`, the shell leaves hardware integrations unloaded. Do not dis
 | Control | Source or action |
 | --- | --- |
 | Volume and mute | Quickshell PipeWire default audio sink |
+| Preferred output | Quickshell PipeWire preferred default sink, with a separate check for the actual default |
 | Wi-Fi | Quickshell Networking, NetworkManager radio state and connected network name; `gdbus` for writes |
 | Bluetooth | Quickshell Bluetooth, the default BlueZ adapter and connected device count; `gdbus` for writes |
 | Battery | UPower display device percentage and charging state, when present |
 | Brightness | `brightnessctl` backlight class, writes limited to 1–100% |
 | Power saver | `powerprofilesctl` switches between power-saver and balanced |
 
-Opening Quick settings or using its refresh button rereads brightness and power. Utilities have a four-second deadline. After a backlight write the slider returns to the level reported by the device, including when a rejected request leaves that level unchanged. Radio requests use the system bus; the switches follow service updates and warn if a change is rejected or unconfirmed after five seconds. Controls with missing capabilities are disabled. Radio toggles affect the whole host, as do audio, brightness and power changes. They are separate from the appearance profile and can outlast the nested session. Pairing, network configuration and audio output selection remain with the host tools.
+Settings and Quick settings share [level controls](../session/DeviceLevel.qml) and [switches](../session/DeviceSwitch.qml). Opening either panel or using its refresh button rereads brightness and power. Utilities have a four-second deadline. After a backlight write the slider returns to the level reported by the device, including when a rejected request leaves that level unchanged. Radio requests use the system bus; the switches follow service updates and warn if a change is rejected or unconfirmed after five seconds. Controls with missing capabilities are disabled. Radio toggles affect the whole host, as do audio, brightness and power changes. They are separate from the appearance profile and can outlast the nested session. Pairing and network configuration remain with the host tools.
+
+The [Sound page](../settings/Sound.qml) lists named audio sinks, filtering out streams, microphones and video nodes. Its [routing model](../session/AudioOutputs.qml) requests `Pipewire.preferredDefaultAudioSink` only after an explicit selection or **Clear preference**. The check follows that preference. **In use**, mute and volume follow `Pipewire.defaultAudioSink`. Host policy can keep a different output active or route individual streams elsewhere. After five seconds the shell distinguishes an unconfirmed preference from a confirmed preference with a different active output.
+
+The list tracks node objects across reordering, ignoring changes that only affect app streams. Removing the requested output cancels the wait. Losing the server clears the rows. Focus follows a surviving node or returns to the Sound tab, and reconnecting sends no automatic write. The shell stores no output IDs or device names in a profile.
 
 The optional GIO watcher tracks the owners of NetworkManager, BlueZ and UPower. A vanished service disables its controls. Quickshell 0.3.1 can retain stale objects after a daemon is replaced, even at the same D-Bus path. Affected controls stay unavailable until the user restarts the shell from **Session**. Unaffected controls remain usable. Quickshell can reconnect to a returning default PipeWire socket. Custom audio remotes and setups without the watcher may require a manual restart.
 

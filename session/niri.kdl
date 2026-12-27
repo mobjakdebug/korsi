@@ -20,6 +20,7 @@ workspace "Four"
 binds {
     Mod+N repeat=false hotkey-overlay-title="Notifications" { spawn "korsi-panel" "notifications"; }
     Mod+S repeat=false hotkey-overlay-title="Quick settings" { spawn "korsi-panel" "quick"; }
+    Mod+P repeat=false hotkey-overlay-title="Korsi Settings" { spawn "korsi-panel" "settings"; }
     Mod+Shift+S repeat=false hotkey-overlay-title="Session" { spawn "korsi-panel" "session"; }
     Mod+D repeat=false hotkey-overlay-title="Displays" { spawn "korsi-panel" "displays"; }
     Mod+T repeat=false hotkey-overlay-title="System tray" { spawn "korsi-panel" "tray"; }

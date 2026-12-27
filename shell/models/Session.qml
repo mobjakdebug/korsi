@@ -4,9 +4,36 @@ import "../../forma" as F
 
 QtObject {
     id: root
+    // One source for the sidebar and launcher. A narrow query such as
+    // “reduce motion” goes straight to the page in either host.
+    readonly property var settingsPages: [
+        {id: "system", title: "System", symbol: "monitor", terms: "power battery brightness display quiet"},
+        {id: "desktop", title: "Desktop", symbol: "layout-dashboard", terms: "layout appearance dock widgets"},
+        {id: "sound", title: "Sound", symbol: "volume-2", terms: "volume audio output speakers headphones mute", nested: true},
+        {id: "connections", title: "Connectivity", symbol: "wifi", terms: "network bluetooth wifi wi-fi"},
+        {id: "keyboard", title: "Keyboard", symbol: "keyboard", terms: "input english persian shortcuts", nested: true},
+        {id: "access", title: "Accessibility", symbol: "accessibility", terms: "high contrast reduce motion interface scale"},
+        {id: "about", title: "About", symbol: "info", terms: "version aurora"}
+    ]
+    readonly property var previewPages: settingsPages.filter(p => !p.nested)
+    function settingsKeywords(nested) {
+        return (nested ? "preferences devices " : "preferences sound volume audio mute ")
+            + (nested ? settingsPages : previewPages).map(p => p.title + " " + p.terms).join(" ")
+    }
+    function settingsTarget(query, nested) {
+        const terms = query.split(/\s+/).filter(t => t && !["korsi", "settings", "preferences"].includes(t))
+        if (!terms.length) return settingsPage
+        const matches = settingsPages.filter(p => {
+            const words = (p.title + " " + p.terms).toLowerCase().split(" ")
+            return terms.every(t => words.some(w => w.startsWith(t)))
+        })
+        if (matches.length !== 1) return settingsPage
+        if (!nested && matches[0].nested) return "system"
+        return matches[0].id
+    }
     readonly property var apps: [
         {id: "studio", title: "Lahaf Studio", keywords: "customize design appearance layout wallpapers themes profiles performance", icon: "apps/lahaf", file: "../../lahaf/Studio.qml", w: 1112, h: 632},
-        {id: "settings", title: "Korsi Settings", keywords: "sound network display battery bluetooth power wifi system preferences", icon: "apps/settings", file: "../../settings/Settings.qml", w: 716, h: 490},
+        {id: "settings", title: "Korsi Settings", keywords: settingsKeywords(false), icon: "apps/settings", file: "../../settings/Settings.qml", w: 716, h: 490},
         {id: "welcome", title: "Korsi Welcome", keywords: "about aurora version shortcuts help tour", icon: "apps/welcome", file: "../../apps/Welcome.qml", w: 612, h: 428},
         {id: "files", title: "Files", keywords: "thunar home folders wallpapers pictures", icon: "papirus/folder-blue", file: "../../apps/Files.qml", w: 724, h: 470},
         {id: "browser", title: "Firefox · Korsi Guide", keywords: "web browser guide shortcuts help", icon: "papirus/firefox", file: "../../apps/Guide.qml", w: 752, h: 502},
@@ -70,6 +97,7 @@ QtObject {
     property string panel: ""
     property real menuX: 0
     property real menuY: 0
+    property string confirmFrom: "studio"
     property bool closeAfterSave: false
     property var notifications: []
     property int unread: 0
@@ -175,9 +203,12 @@ QtObject {
     }
 
     function customize(page = "") {
-        // A shortcut that raises an existing window must keep its open form.
-        if (!tasks.studio || (page && !Profiles.busy)) studioPage = page || "appearance"
+        // A link from Settings or the wallpaper must not replace a hidden
+        // name, path or JSON editor. Bring that form back first.
+        const resumeForm = tasks.studio && Designs.formOpen && page && page !== studioPage
+        if (!tasks.studio || (page && !Profiles.busy && !resumeForm)) studioPage = page || "appearance"
         open("studio")
+        if (resumeForm) toast("Finish or cancel the open design form first.")
     }
 
     function preview() {
@@ -186,7 +217,7 @@ QtObject {
         previewing = true
     }
 
-    function settings(page = "system") {
+    function settings(page = settingsPage) {
         settingsPage = page
         open("settings")
     }
@@ -213,17 +244,26 @@ QtObject {
 
     function close(id) {
         if (!tasks[id]) return
-        if (id === "studio" && Profiles.busy) return
-        if (id === "studio" && Profiles.dirty) {
-            if (!Profiles.saving) panel = "confirm"
-            return
+        if (id === "studio" || id === "settings") {
+            if (Profiles.busy) return
+            if (id === "studio" && Designs.formOpen) {
+                open(id)
+                toast("Finish or cancel the open design form first.")
+                return
+            }
+            if (Profiles.dirty) {
+                open(id)
+                confirmFrom = id
+                panel = "confirm"
+                return
+            }
         }
         const next = Object.assign({}, tasks)
         delete next[id]
         if (id === "terminal") { transcript = ""; commands = [] }
         if (id === "studio") previewing = false
         tasks = next
-        if (id === "studio" && panel === "confirm") panel = ""
+        if (id === confirmFrom && panel === "confirm") panel = ""
     }
 
     function showDesktop() {

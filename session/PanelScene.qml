@@ -2,12 +2,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../forma" as F
 import "../lahaf"
+import "../settings" as Preferences
 import "../shell/models"
 import "../shell/panels" as Panels
 
 FocusScope {
     id: scene
-    readonly property bool centered: ["launcher", "studio", "session", "displays", "confirm", "notes"].includes(Live.panel)
+    readonly property bool centered: Live.editingDesign || ["launcher", "session", "displays", "confirm", "notes"].includes(Live.panel)
     readonly property int reserve: Session.barHeight + Session.margin + 8
     readonly property int available: height - reserve - 12
     focus: true
@@ -30,7 +31,7 @@ FocusScope {
         if (event.accepted && !event.isAutoRepeat) Live.dismiss()
     }
     Shortcut { sequence: "Ctrl+W"; enabled: scene.enabled && !scene.composing; onActivated: Live.dismiss() }
-    readonly property bool editing: enabled && Live.panel === "studio" && !Designs.dialogOpen && !composing
+    readonly property bool editing: enabled && Live.editingDesign && !Designs.dialogOpen && !composing
     Shortcut { sequence: "Ctrl+Z"; enabled: scene.editing; onActivated: Profiles.undo() }
     Shortcut { sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]; enabled: scene.editing; onActivated: Profiles.redo() }
     Shortcut { sequence: "Ctrl+S"; enabled: scene.editing; onActivated: Profiles.apply() }
@@ -53,7 +54,7 @@ FocusScope {
         F.Shadow { depth: 10; visible: Session.profile.shadows && !F.Style.contrast }
         Rectangle {
             anchors.fill: parent
-            color: Live.panel === "studio" ? F.Style.bg : F.Style.panel
+            color: Live.editingDesign ? F.Style.bg : F.Style.panel
             radius: Session.profile.panelRadius; border.color: F.Style.border
         }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
@@ -65,6 +66,7 @@ FocusScope {
                 case "launcher": return launcher
                 case "context": return contextMenu
                 case "quick": return quick
+                case "settings": return settings
                 case "calendar": return calendar
                 case "notifications": return notifications
                 case "tray": return Live.tray ? Live.tray.panel : null
@@ -105,6 +107,7 @@ FocusScope {
     Component { id: launcher; LiveLauncher {} }
     Component { id: contextMenu; Panels.ContextMenu { nested: true } }
     Component { id: quick; LiveSettings {} }
+    Component { id: settings; Preferences.Settings { nested: true } }
     Component { id: notifications; AlertCenter {} }
     Component { id: calendar; Panels.CalendarPanel {} }
     Component {

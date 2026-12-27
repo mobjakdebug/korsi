@@ -43,8 +43,8 @@ Item {
             onClicked: menu.nested ? Live.command(["niri", "overview"]) : Session.togglePanel("overview")
         }
         RowButton {
-            text: menu.nested ? "Quick settings" : "Settings"; symbol: "settings-2"; suffix: menu.nested ? "Alt+S" : "Ctrl+Shift+S"
-            onClicked: menu.nested ? Live.panel = "quick" : Session.settings()
+            objectName: "context-settings"; text: "Settings"; symbol: "settings-2"; suffix: menu.nested ? "Alt+P" : "Ctrl+Shift+S"
+            onClicked: menu.nested ? Live.toggle("settings", Live.output) : Session.settings()
         }
         RowButton {
             visible: menu.nested; text: "Displays"; symbol: "monitor"; suffix: "Alt+D"
