@@ -16,14 +16,14 @@ The Korsi wordmarks and installer lockup use outlined Inter lettering. The geome
 
 ## Bundled icons
 
-- [Lucide](assets/icons/lucide/): 72 unmodified SVGs from [`lucide-static` 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0). Copyright Lucide Contributors, with portions from Feather by Cole Bemis. See the [ISC notice](assets/icons/lucide/LICENSE) and [Feather MIT notice](assets/icons/lucide/FEATHER-LICENSE). Forma tints these files at display time.
+- [Lucide](assets/icons/lucide/): 73 unmodified SVGs from [`lucide-static` 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0). Copyright Lucide Contributors, with portions from Feather by Cole Bemis. See the [ISC notice](assets/icons/lucide/LICENSE) and [Feather MIT notice](assets/icons/lucide/FEATHER-LICENSE). Forma tints these files at display time.
 - [Papirus](assets/icons/papirus/): five unmodified 64 px SVG source files from [Papirus Icon Theme, revision `e37bfc3183`](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/tree/e37bfc3183379430e26bf46769c7e8cd715a8c10/Papirus/64x64), by Alexey Varfolomeev and the [Papirus contributors](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/blob/e37bfc3183379430e26bf46769c7e8cd715a8c10/AUTHORS), under the [GNU GPL v3](assets/icons/papirus/LICENSE). The source paths are `places/folder-blue.svg` and `apps/{accessories-text-editor,firefox,multimedia-photo-viewer,utilities-terminal}.svg`.
 
 Firefox is a trademark of the Mozilla Foundation. The preview tile identifies an offline guide. In a Niri session, Korsi can launch a separately installed browser and use icons from the local icon theme. Other product names and marks belong to their respective owners. The screenshots in `docs/images/` show the running preview and shell.
 
 ## Runtime, build and test dependencies
 
-The preview uses [Qt](https://www.qt.io/licensing/), [Quickshell](https://quickshell.org/) or [Qt for Python](https://doc.qt.io/qtforpython-6/). The nested Wayland session uses [Niri](https://github.com/niri-wm/niri), Quickshell, D-Bus and GLib/GIO. Optional integrations use Xwayland, [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite), PipeWire, NetworkManager, BlueZ, UPower, `brightnessctl` and `powerprofilesctl`. These are external programs and services. Development builds in `build/` and `target/` are excluded from the source distribution. Check each upstream license before distributing binaries.
+The preview uses [Qt](https://www.qt.io/licensing/), [Quickshell](https://quickshell.org/) or [Qt for Python](https://doc.qt.io/qtforpython-6/). The nested Wayland session uses [Niri](https://github.com/niri-wm/niri), Quickshell, util-linux `setsid`, D-Bus and GLib/GIO. Optional integrations use Xwayland, [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite), PipeWire, NetworkManager, BlueZ, UPower, `gdbus`, `brightnessctl` and `powerprofilesctl`. Python 3 with [PyGObject](https://pygobject.gnome.org/) provides the optional GIO bridge to [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/), [AT-SPI](https://gitlab.gnome.org/GNOME/at-spi2-core), logind and device service monitoring. These are external programs and services. Development builds in `build/` and `target/` are excluded from the source distribution. Check each upstream license before distributing binaries.
 
 The Rust workspace pins crate versions in [Cargo.lock](Cargo.lock). The Linux build resolves the following dependencies. Inspect the tree with `cargo tree --locked --format '{p} {l}'`.
 
@@ -35,4 +35,4 @@ The Rust workspace pins crate versions in [Cargo.lock](Cargo.lock). The Linux bu
 | (MIT or Apache-2.0) and Unicode-3.0 | `unicode-ident` |
 | Unlicense or MIT | `memchr` |
 
-Artwork regeneration uses NumPy, SciPy, Pillow, CairoSVG and fontTools. Integration checks use external tools including Weston, Xvfb, xdotool, Foot, Grim, libnotify, WirePlumber utilities, python-dbusmock and xmessage. None of their binaries are included.
+Artwork regeneration uses NumPy, SciPy, Pillow, CairoSVG and fontTools. Integration checks use external tools including Weston, Sway, wtype, Xvfb, xdotool, Foot, Grim, libnotify, WirePlumber utilities, dbus-python, python-dbusmock, the GTK portal backend, AT-SPI, Fcitx 5, m17n and xmessage. The optional headless test builds inside a separate [Niri 26.04](https://github.com/niri-wm/niri/tree/v26.04) checkout (GPL-3.0-or-later) and links its libraries and dependencies. None of these binaries are included.

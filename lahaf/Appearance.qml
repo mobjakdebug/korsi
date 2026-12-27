@@ -30,7 +30,7 @@ Column {
                     corners: 10
                     text: modelData.name
                     Accessible.role: Accessible.RadioButton
-                    Accessible.checked: chosen
+                    checked: chosen
                     onClicked: Profiles.edit("theme", modelData.id)
                     background: Rectangle {
                         radius: theme.corners
@@ -91,18 +91,18 @@ Column {
                     text: modelData === "auto" ? "Theme accent" : modelData[0].toUpperCase() + modelData.slice(1)
                     hint: F.Style.contrast ? "Contrast uses its own accent" : text
                     Accessible.role: Accessible.RadioButton
-                    Accessible.checked: modelData === (F.Style.contrast ? "auto" : Profiles.draft.accent)
+                    checked: modelData === (F.Style.contrast ? "auto" : Profiles.draft.accent)
                     onClicked: Profiles.edit("accent", modelData)
                     Rectangle {
                         anchors.centerIn: parent
                         width: 30; height: 30; radius: 15; color: "transparent"
-                        border.width: accent.Accessible.checked ? 2 : 0; border.color: F.Style.accent
+                        border.width: accent.checked ? 2 : 0; border.color: F.Style.accent
                         Rectangle {
                             anchors.centerIn: parent
                             width: 22; height: 22; radius: 11
                             color: accent.modelData === "auto" ? F.Style.surface : F.Style.accentFor(F.Style.palette, accent.modelData)
                             F.Icon { anchors.centerIn: parent; visible: accent.modelData === "auto"; symbol: "palette"; size: 15 }
-                            F.Icon { anchors.centerIn: parent; visible: accent.modelData !== "auto" && accent.Accessible.checked; symbol: "check"; color: F.Style.accentInk; size: 15 }
+                            F.Icon { anchors.centerIn: parent; visible: accent.modelData !== "auto" && accent.checked; symbol: "check"; color: F.Style.accentInk; size: 15 }
                         }
                     }
                 }
@@ -142,7 +142,7 @@ Column {
                     height: Math.min(166, Math.max(68, Math.round(width * 0.58)))
                     text: modelData
                     Accessible.role: Accessible.RadioButton
-                    Accessible.checked: chosen
+                    checked: chosen
                     onClicked: Profiles.edit("wallpaper", modelData.toLowerCase())
                     F.Thumbnail {
                         anchors.fill: parent

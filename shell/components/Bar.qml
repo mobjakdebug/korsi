@@ -86,7 +86,7 @@ Item {
                     width: current ? 32 : 20; height: root.target
                     hint: "Workspace " + (index + 1) + " · Ctrl+" + (index + 1)
                     hintBelow: Session.barTop
-                    Accessible.checked: current
+                    checked: current
                     onClicked: Session.switchTo(index)
                     Rectangle {
                         anchors.centerIn: parent

@@ -14,5 +14,4 @@ Item {
         }
         return radios.some(d => d.state === ConnectionState.Connecting) ? "Connecting…" : "Not connected"
     }
-    function toggle() { Networking.wifiEnabled = !wifi }
 }

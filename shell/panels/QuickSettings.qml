@@ -8,6 +8,8 @@ Item {
     id: root
     implicitWidth: 382
     implicitHeight: 402
+    Accessible.role: Accessible.Dialog
+    Accessible.name: "Quick settings"
     component Switch: F.Tile {
         id: toggle
         required property string symbol
@@ -16,7 +18,8 @@ Item {
         corners: 10
         idle: F.Style.surface; highlight: F.Style.raised
         Accessible.role: Accessible.CheckBox
-        Accessible.checked: active
+        checked: active
+        Accessible.description: subtext
         F.Icon {
             anchors { left: parent.left; leftMargin: 13; verticalCenter: parent.verticalCenter }
             symbol: toggle.symbol
@@ -52,6 +55,7 @@ Item {
             Switch {
                 objectName: "quick-dnd"; text: "Do not disturb"; active: Session.dnd
                 subtext: active ? "Quiet" : "Off"; symbol: active ? "bell-off" : "bell"
+                Component.onCompleted: forceActiveFocus(Qt.TabFocusReason)
                 onClicked: Session.dnd = !Session.dnd
             }
             Switch {
@@ -66,7 +70,8 @@ Item {
         F.MenuRow {
             width: parent.width; height: 30
             text: F.Style.palette.name; suffix: "Edit theme"; symbol: "palette"; inset: 6
-            onClicked: Session.customize()
+            Accessible.description: suffix
+            onClicked: Session.customize("appearance")
         }
         F.Label { text: "Preview only · Your device settings stay unchanged."; size: 12; color: F.Style.muted }
     }

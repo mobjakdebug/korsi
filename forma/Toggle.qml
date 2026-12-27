@@ -8,7 +8,8 @@ Tile {
     signal edited(bool value)
     implicitHeight: description ? 58 : 44
     Accessible.role: Accessible.CheckBox
-    Accessible.checked: value
+    Accessible.description: description
+    checked: value
     onClicked: edited(!value)
     Icon {
         id: leading

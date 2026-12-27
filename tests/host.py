@@ -105,6 +105,7 @@ def check(host, home):
         # must reload it and leave both copies (and the active design) intact.
         run('./korsi', 'profile', 'copy', 'Workday')
         click(win, 1240, 399)
+        key('Tab')  # Cancel is focused before a destructive action.
         key('space')
         assert run('./korsi', 'profile', 'list').splitlines()[-2:] == ['Workday', 'Night desk']
         assert profile() == first
@@ -163,13 +164,18 @@ def check(host, home):
         click(win, 252, 540)
         click(win, 1000, 340)  # Recover previous design
         backup.write_text(json.dumps(first), encoding='utf-8')
+        key('Tab')
         key('space')  # Reject a different backup after opening the dialog.
         assert active.read_text(encoding='utf-8') == '{broken'
     backup.write_bytes(previous)
     with preview(host) as win:
         click(win, 252, 540)
         click(win, 1000, 340)
-        key('space')  # Activate the focused confirmation
+        key('space')  # Cancel by default.
+        assert active.read_text(encoding='utf-8') == '{broken'
+        click(win, 1000, 340)
+        key('Tab')
+        key('space')
     assert profile() == second
 
     # A broken library can be repaired without changing the active desktop.
@@ -181,6 +187,7 @@ def check(host, home):
         key('Escape')
         assert library.read_text(encoding='utf-8') == 'bad library'
         click(win, 1185, 393)
+        key('Tab')
         key('space')
         assert run('./korsi', 'profile', 'list').splitlines()[4:] == ['Night desk']
         assert json.loads(run('./korsi', 'profile', 'export', 'Night desk')) == first

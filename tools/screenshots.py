@@ -79,7 +79,7 @@ class Preview:
 
 def convert_session(directory):
     for name in ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional',
-                 'performance', 'shortcuts', 'recovery']:
+                 'performance', 'shortcuts', 'recovery', 'session', 'displays', 'try-scale']:
         image = QImage(str(directory / (name + '.png')))
         if (image.width(), image.height()) != (1280, 800):
             raise RuntimeError(f'Missing or unexpected {name}.png in {directory}')

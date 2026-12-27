@@ -5,9 +5,13 @@ set -euo pipefail
 export XDG_CURRENT_DESKTOP=Korsi:niri XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 # This bus was created before Niri. Replace its inherited host display, even
 # when Xwayland is unavailable. Never import into the user's service manager.
-dbus-update-activation-environment "DISPLAY=${DISPLAY:-}" WAYLAND_DISPLAY NIRI_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+if ! dbus-update-activation-environment "DISPLAY=${DISPLAY:-}" WAYLAND_DISPLAY NIRI_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORM; then
+    touch "$KORSI_SESSION_DIR/activation-failed"
+    niri msg action quit
+    exit 1
+fi
 if [[ $KORSI_DEVICES == 1 ]]; then
-    for tool in brightnessctl powerprofilesctl; do
+    for tool in brightnessctl powerprofilesctl gdbus; do
         if path=$(command -v "$tool"); then export "KORSI_${tool^^}=$path"; fi
     done
 fi
@@ -17,7 +21,9 @@ fi
 failures=0
 while [[ -S $NIRI_SOCKET ]]; do
     started=$SECONDS
-    "$KORSI_QS" -p "$KORSI_ROOT/session.qml" && exit 0
+    # A clean Qt.quit() requests a restart, too. Only the compositor ending
+    # should end this supervision loop. Bound repeated clean exits as well.
+    QS_PIPEWIRE_IMMEDIATE_RECONNECT=${QS_PIPEWIRE_IMMEDIATE_RECONNECT:-1} "$KORSI_QS" -p "$KORSI_ROOT/session.qml" || :
     [[ -S $NIRI_SOCKET ]] || exit 0
     if (( SECONDS - started > 30 )); then failures=0; fi
     failures=$((failures + 1))

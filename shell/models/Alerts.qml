@@ -21,14 +21,14 @@ QtObject {
 
     onQuietChanged: if (quiet) popup = null
     readonly property Timer bannerTimer: Timer { interval: 5200; onTriggered: root.popup = null }
-    readonly property Timer expiry: Timer {
-        onTriggered: {
-            const now = Date.now()
-            for (const n of root.history.filter(item => item.expires && item.expires <= now)) {
-                if (n.source) n.source.expire()
-            }
-            root.schedule()
+    readonly property Timer expiry: Timer { onTriggered: root.expireDue() }
+
+    function expireDue() {
+        const now = Date.now()
+        for (const n of history.filter(item => item.expires && item.expires <= now)) {
+            if (n.source) n.source.expire()
         }
+        schedule()
     }
 
     function schedule() {
@@ -52,7 +52,7 @@ QtObject {
         const next = [n].concat(history.filter(item => item.id !== id))
         history = next.slice(0, 32)
         for (const old of next.slice(32)) if (old.source) old.source.expire()
-        if (!quiet && !Live.panel && !source.lastGeneration) {
+        if (!quiet && !Live.asleep && !Live.panel && !source.lastGeneration) {
             popup = n
             bannerTimer.restart()
         }

@@ -7,18 +7,30 @@ import "../shell/panels" as Panels
 
 FocusScope {
     id: scene
-    readonly property bool centered: ["launcher", "studio", "session", "confirm", "notes"].includes(Live.panel)
+    readonly property bool centered: ["launcher", "studio", "session", "displays", "confirm", "notes"].includes(Live.panel)
     readonly property int reserve: Session.barHeight + Session.margin + 8
     readonly property int available: height - reserve - 12
     focus: true
+    // The scene survives while its layer is unmapped. A client may still
+    // have an accessible reference to an editor or a confirmation button.
+    enabled: !Live.asleep && !Designs.browsing
     Binding {
         target: Live; property: "interactive"
-        value: scene.activeFocus && !!content.item && !enter.running
+        // Restoring a control after hotplug can give it activeFocus before
+        // the compositor returns keyboard focus to the window.
+        value: scene.enabled && scene.Window.active && scene.activeFocus && !!content.item && !enter.running
         restoreMode: Binding.RestoreValue
     }
-    Shortcut { sequence: "Escape"; enabled: !Designs.dialogOpen; onActivated: Live.dismiss() }
-    Shortcut { sequence: "Ctrl+W"; onActivated: Live.dismiss() }
-    readonly property bool editing: Live.panel === "studio" && !Designs.dialogOpen
+    readonly property var editor: Window.window ? Window.window.activeFocusItem : null
+    readonly property bool composing: !!editor && !!editor.preeditText
+    // Wayland can deliver the first key along with keyboard enter, before
+    // Qt enables window shortcuts. Handle Escape on the focused path itself.
+    Keys.onEscapePressed: event => {
+        event.accepted = event.modifiers === Qt.NoModifier && !Designs.dialogOpen && !scene.composing
+        if (event.accepted && !event.isAutoRepeat) Live.dismiss()
+    }
+    Shortcut { sequence: "Ctrl+W"; enabled: scene.enabled && !scene.composing; onActivated: Live.dismiss() }
+    readonly property bool editing: enabled && Live.panel === "studio" && !Designs.dialogOpen && !composing
     Shortcut { sequence: "Ctrl+Z"; enabled: scene.editing; onActivated: Profiles.undo() }
     Shortcut { sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]; enabled: scene.editing; onActivated: Profiles.redo() }
     Shortcut { sequence: "Ctrl+S"; enabled: scene.editing; onActivated: Profiles.apply() }
@@ -60,6 +72,7 @@ FocusScope {
                 case "confirm": return confirm
                 case "notes": return notes
                 case "session": return sessionMenu
+                case "displays": return displays
                 default: return null
                 }
             }
@@ -76,7 +89,18 @@ FocusScope {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
         color: F.Style.raised; border.color: F.Style.border; radius: 10
         width: Math.min(parent.width - 32, statusText.implicitWidth + 32); height: 38
-        F.Label { id: statusText; anchors.centerIn: parent; width: parent.width - 32; size: 13; text: Live.status }
+        F.Label {
+            id: statusText
+            anchors.centerIn: parent; width: parent.width - 32; size: 13; text: Live.status
+            Accessible.role: Accessible.AlertMessage
+            Connections {
+                target: Live
+                function onStatusPosted() { Qt.callLater(statusText.announce) }
+            }
+            function announce() {
+                if (visible && text && !Live.asleep && !Designs.browsing && Live.panel) Accessible.announce(text)
+            }
+        }
     }
     Component { id: launcher; LiveLauncher {} }
     Component { id: contextMenu; Panels.ContextMenu { nested: true } }
@@ -109,25 +133,7 @@ FocusScope {
             Studio { anchors.fill: parent; anchors.topMargin: 56; nested: true; enabled: !Profiles.saving }
         }
     }
-    Component {
-        id: confirm
-        Item {
-            implicitWidth: 454; implicitHeight: 186
-            F.Label { x: 24; y: 22; text: "Apply your changes?"; size: 20; weight: Font.DemiBold }
-            F.Label {
-                x: 24; y: 62; width: parent.width - 48; wrapMode: Text.WordWrap; color: F.Style.muted
-                text: Profiles.persistent ? "Apply saves this design for the preview and the Wayland session. Discard restores the last saved design."
-                    : "This session is using temporary settings. Discard restores the previous design."
-            }
-            Row {
-                anchors { right: parent.right; bottom: parent.bottom; margins: 20 }
-                spacing: 8; enabled: !Profiles.saving
-                F.Action { text: "Keep editing"; flat: true; onClicked: Live.dismiss() }
-                F.Action { text: "Discard"; destructive: true; onClicked: { Profiles.discard(); Live.panel = "" } }
-                F.Action { text: "Apply"; primary: true; enabled: !Profiles.saving; onClicked: { Live.closeAfterSave = true; Profiles.apply() } }
-            }
-        }
-    }
+    Component { id: confirm; Panels.Confirm { nested: true } }
     Component {
         id: notes
         Item {
@@ -144,23 +150,6 @@ FocusScope {
             F.Label { x: 22; y: parent.height - 34; size: 12; color: F.Style.muted; text: "Notes last until the shell closes." }
         }
     }
-    Component {
-        id: sessionMenu
-        Item {
-            implicitWidth: 434; implicitHeight: 216
-            Image { x: 24; y: 24; width: 42; height: 42; source: F.Style.asset(F.Style.light ? "brand/korsi-dark.svg" : "brand/korsi.svg") }
-            F.Label { x: 80; y: 22; text: "Korsi Desktop"; size: 21; weight: Font.DemiBold }
-            F.Label { x: 80; y: 52; text: "Aurora 0.3  ·  Nested Wayland session"; size: 13; color: F.Style.muted }
-            F.Label {
-                x: 24; y: 90; width: parent.width - 48; wrapMode: Text.WordWrap; color: F.Style.muted
-                text: "Save your work before leaving. Niri will ask for confirmation before closing these windows."
-            }
-            Row {
-                anchors { right: parent.right; bottom: parent.bottom; margins: 22 }
-                spacing: 10
-                F.Action { text: "Cancel"; flat: true; onClicked: Live.dismiss() }
-                F.Action { text: "Leave session"; symbol: "log-out"; destructive: true; onClicked: Live.command(["niri", "quit"]) }
-            }
-        }
-    }
+    Component { id: sessionMenu; SessionPanel {} }
+    Component { id: displays; DisplayPanel {} }
 }

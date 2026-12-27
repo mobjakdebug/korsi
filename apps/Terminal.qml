@@ -10,7 +10,7 @@ Item {
     property bool showHeader: true
     readonly property string prompt: "korsi@aurora  ~  ›  "
     readonly property string info: [
-        "Korsi Desktop 0.3",
+        "Korsi Desktop 0.4 · Development",
         "─────────────────",
         "Edition     Aurora preview",
         "Theme       " + F.Style.palette.name,
@@ -112,9 +112,9 @@ Item {
                     Accessible.name: "Preview command"
                     selectByMouse: true
                     selectionColor: F.Style.accent; selectedTextColor: F.Style.accentInk
-                    Keys.onUpPressed: root.recall(-1)
-                    Keys.onDownPressed: root.recall(1)
-                    onAccepted: root.run(text)
+                    Keys.onUpPressed: event => { event.accepted = !preeditText; if (event.accepted) root.recall(-1) }
+                    Keys.onDownPressed: event => { event.accepted = !preeditText; if (event.accepted) root.recall(1) }
+                    onAccepted: if (!preeditText) root.run(text)
                     onTextEdited: root.scrollToEnd()
                 }
             }

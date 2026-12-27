@@ -3,4 +3,5 @@ singleton Designs 1.0 Designs.qml
 singleton Performance 1.0 Performance.qml
 singleton Session 1.0 Session.qml
 singleton Live 1.0 Live.qml
+singleton Displays 1.0 Displays.qml
 singleton Alerts 1.0 Alerts.qml

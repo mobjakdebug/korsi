@@ -150,7 +150,7 @@ Item {
                 width: 160; height: 50; sourceSize.width: 160
                 source: F.Style.asset(F.Style.light ? "brand/wordmark-dark.svg" : "brand/wordmark-light.svg")
             }
-            F.Label { text: "Korsi Desktop 0.3 · Aurora"; weight: Font.DemiBold; size: 17 }
+            F.Label { text: "Korsi Desktop 0.4 dev · Aurora"; weight: Font.DemiBold; size: 17 }
             Explanation { text: "An interactive preview of Forma and Lahaf Studio. Settings, apps and workspaces run inside this window." }
             Explanation { text: Profiles.persistent ? "Quickshell · Local Rust profile storage" : "Session profiles · Temporary changes" }
             F.Label { text: "کرسی"; size: 20; weight: Font.Medium; color: F.Style.accent }

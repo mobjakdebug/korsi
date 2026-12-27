@@ -18,74 +18,171 @@ Item {
     readonly property bool bluetooth: hasBluetooth && blue.service.powered
     readonly property int connections: bluetooth ? blue.service.connected : 0
     readonly property int battery: batteryStatus.service ? batteryStatus.service.percent : -1
-    readonly property bool charging: !!batteryStatus.service && batteryStatus.service.charging
+    readonly property bool charging: battery >= 0 && batteryStatus.service.charging
     readonly property string backlight: Quickshell.env("KORSI_BRIGHTNESSCTL") || ""
     readonly property string profiles: Quickshell.env("KORSI_POWERPROFILESCTL") || ""
+    readonly property string dbus: Quickshell.env("KORSI_GDBUS") || ""
     property int brightness: -1
+    // A positive request drives the thumb only until the next confirmed read.
+    property int requestedBrightness: 0
     property string power: ""
-    readonly property bool changingPower: writePower.running
+    readonly property bool changingPower: writePower.pending || readPower.pending
+    readonly property bool changingWifi: writeWifi.pending || wifiDeadline.running
+    readonly property bool changingBluetooth: writeBluetooth.pending || bluetoothDeadline.running
+    readonly property bool refreshing: readPower.pending || readLight.pending
 
-    component OptionalService: Loader { readonly property var service: item }
+    readonly property bool watchingServices: !!Quickshell.env("KORSI_GIO_PYTHON")
+    readonly property bool needsRestart: network.replaced || blue.replaced || batteryStatus.replaced
+
+    // Quickshell 0.3.1 keeps these D-Bus clients for the life of the process.
+    // Wait for first availability. After a daemon replacement its old objects
+    // can still look valid, so keep the affected controls off until a restart.
+    component OptionalService: Loader {
+        property string key: ""
+        property string original: ""
+        readonly property string owner: Live.services[key] || ""
+        readonly property bool replaced: !!original && !!owner && owner !== original
+        active: !key || !root.watchingServices || (!!owner && !replaced)
+        readonly property var service: active ? item : null
+        onLoaded: if (key && !original) original = owner
+    }
     OptionalService { id: sound; source: "Audio.qml" }
-    OptionalService { id: network; source: "Network.qml" }
-    OptionalService { id: blue; source: "BluetoothRadio.qml" }
-    OptionalService { id: batteryStatus; source: "Battery.qml" }
+    OptionalService { id: network; key: "network"; source: "Network.qml" }
+    OptionalService { id: blue; key: "bluez"; source: "BluetoothRadio.qml" }
+    OptionalService { id: batteryStatus; key: "upower"; source: "Battery.qml" }
 
-    function toggleWifi() { if (hasWifi) network.service.toggle() }
-    function toggleBluetooth() { if (hasBluetooth) blue.service.toggle() }
+    // Quickshell's radio setters update their cache before D-Bus replies. Send
+    // the request separately and let only service events change the indicators.
+    // When monitoring is available, address the exact owner we displayed.
+    function setRadio(owner, path, iface, property, value) {
+        return [dbus, "call", "--system", "--timeout", "3", "--dest", owner, "--object-path", path,
+                "--method", "org.freedesktop.DBus.Properties.Set", iface, property, value ? "<true>" : "<false>"]
+    }
+    function toggleWifi() {
+        if (!dbus || !hasWifi || changingWifi || Live.asleep) return
+        const nm = "org.freedesktop.NetworkManager"
+        wifiDeadline.start()
+        writeWifi.run(setRadio(network.owner || nm, "/org/freedesktop/NetworkManager", nm, "WirelessEnabled", !wifi))
+    }
+    function toggleBluetooth() {
+        if (!dbus || !hasBluetooth || changingBluetooth || Live.asleep) return
+        bluetoothDeadline.start()
+        writeBluetooth.run(setRadio(blue.owner || "org.bluez", blue.service.path, "org.bluez.Adapter1", "Powered", !bluetooth))
+    }
+    onWifiChanged: wifiDeadline.stop()
+    onBluetoothChanged: bluetoothDeadline.stop()
+    onHasWifiChanged: if (!hasWifi) wifiDeadline.stop()
+    onHasBluetoothChanged: if (!hasBluetooth) bluetoothDeadline.stop()
+    component Confirmation: Timer {
+        required property string warning
+        interval: 5000
+        onTriggered: Live.message(warning)
+        function rejected() { if (running) { stop(); Live.message(warning) } }
+    }
+    Confirmation { id: wifiDeadline; warning: "Wi-Fi change unconfirmed. Check NetworkManager permissions." }
+    Confirmation { id: bluetoothDeadline; warning: "Bluetooth change unconfirmed. Check the adapter and permissions." }
+    Utility { id: writeWifi; onFinished: ok => { if (!ok) wifiDeadline.rejected() } }
+    Utility { id: writeBluetooth; onFinished: ok => { if (!ok) bluetoothDeadline.rejected() } }
+    Connections {
+        target: Live
+        function onAsleepChanged() {
+            if (!Live.asleep) return
+            lightDelay.stop()
+            root.requestedBrightness = 0
+            bluetoothDeadline.stop()
+            wifiDeadline.stop()
+        }
+    }
     function refresh() {
-        if (backlight && !readLight.running) readLight.running = true
-        if (profiles && !readPower.running) readPower.running = true
+        if (Live.asleep) return
+        if (backlight && !writeLight.pending) readLight.run([backlight, "-c", "backlight", "-m", "info"])
+        if (profiles && !writePower.pending) readPower.run([profiles, "get"])
     }
     function setBrightness(percent) {
-        if (brightness < 0 || !backlight) return
-        lightDelay.requested = Math.min(100, Math.max(1, Math.round(percent)))
+        if (brightness < 0 || !backlight || Live.asleep || !Number.isFinite(percent)) return
+        requestedBrightness = Math.min(100, Math.max(1, Math.round(percent)))
         lightDelay.restart()
     }
     function toggleSaver() {
-        if (profiles && power && !changingPower)
-            writePower.exec([profiles, "set", power === "power-saver" ? "balanced" : "power-saver"])
+        if (profiles && power && !changingPower && !Live.asleep)
+            writePower.run([profiles, "set", power === "power-saver" ? "balanced" : "power-saver"])
     }
     Component.onCompleted: refresh()
     Timer {
         id: lightDelay
-        property int requested: 0
         interval: 80
         onTriggered: {
-            if (writeLight.running) restart()
-            else writeLight.exec([root.backlight, "-c", "backlight", "set", requested + "%"])
+            if (root.brightness < 0 || !root.requestedBrightness || Live.asleep) return
+            if (writeLight.pending || readLight.pending) restart()
+            else writeLight.run([root.backlight, "-c", "backlight", "set", root.requestedBrightness + "%"])
         }
     }
-    Process {
+    // Failed starts only emit runningChanged in Quickshell 0.3.1. Release
+    // the control on that path too, and never wait forever on a device tool.
+    component Utility: Process {
+        id: job
+        property bool pending: false
+        property bool expired: false
+        signal finished(bool ok)
+        function run(args) {
+            if (pending || running) return
+            expired = false
+            pending = true
+            deadline.restart()
+            exec(args)
+        }
+        function complete(ok) {
+            if (!pending) return
+            deadline.stop()
+            pending = false
+            finished(ok && !expired)
+        }
+        readonly property Timer deadline: Timer {
+            interval: 4000
+            onTriggered: {
+                job.expired = true
+                if (job.running && Number(job.processId) > 1) job.signal(9)
+                else job.complete(false)
+            }
+        }
+        onExited: (code, status) => complete(!code && !status) // qmllint disable signal-handler-parameters
+        onRunningChanged: if (!running) complete(false)
+    }
+    Utility {
         id: readLight
-        command: [root.backlight, "-c", "backlight", "-m", "info"]
         stdout: StdioCollector { id: light }
-        onExited: (code, status) => { // qmllint disable signal-handler-parameters
-            const match = light.text.match(/,backlight,\d+,(\d{1,3})%,/)
-            root.brightness = !code && !status && match ? Math.min(100, Number(match[1])) : -1
+        onFinished: ok => {
+            const match = light.text.trim().match(/^[^,\n]+,backlight,\d+,(\d{1,3})%,[1-9]\d*$/)
+            root.brightness = ok && match && Number(match[1]) <= 100 ? Number(match[1]) : -1
+            if (root.brightness < 0) lightDelay.stop()
+            if (!lightDelay.running) root.requestedBrightness = 0
+            if (expired) Live.message("Backlight check timed out. Refresh to try again.")
         }
     }
-    Process {
+    Utility {
         id: writeLight
-        onExited: (code, status) => { // qmllint disable signal-handler-parameters
-            if (code || status) Live.message("Couldn't change the backlight. Check device permissions.")
-            readLight.running = true
+        onFinished: ok => {
+            if (!ok) {
+                lightDelay.stop()
+                Live.message("Couldn't change the backlight. Check device permissions.")
+            }
+            if (!Live.asleep) readLight.run([root.backlight, "-c", "backlight", "-m", "info"])
         }
     }
-    Process {
+    Utility {
         id: readPower
-        command: [root.profiles, "get"]
         stdout: StdioCollector { id: mode }
-        onExited: (code, status) => { // qmllint disable signal-handler-parameters
+        onFinished: ok => {
             const value = mode.text.trim()
-            root.power = !code && !status && ["balanced", "power-saver", "performance"].includes(value) ? value : ""
+            root.power = ok && ["balanced", "power-saver", "performance"].includes(value) ? value : ""
+            if (expired) Live.message("Power profile check timed out. Refresh to try again.")
         }
     }
-    Process {
+    Utility {
         id: writePower
-        onExited: (code, status) => { // qmllint disable signal-handler-parameters
-            if (code || status) Live.message("Couldn't change the power profile.")
-            readPower.running = true
+        onFinished: ok => {
+            if (!ok) Live.message("Couldn't change the power profile.")
+            if (!Live.asleep) readPower.run([root.profiles, "get"])
         }
     }
 }

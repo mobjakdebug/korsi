@@ -6,6 +6,7 @@ import "../shell/components"
 
 Item {
     id: dock
+    enabled: Live.desktopEnabled
     required property string output
     readonly property string side: Session.profile.dock
     readonly property bool vertical: side === "left" || side === "right"

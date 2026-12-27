@@ -285,6 +285,14 @@ fn niri_actions_are_typed_and_lossless() {
             json!({"FocusWindow":{"id":u64::MAX}}),
         ),
         (
+            vec!["niri", "monitor", "DP-2"],
+            json!({"FocusMonitor":{"output":"DP-2"}}),
+        ),
+        (
+            vec!["niri", "move-to-monitor", &large, "eDP-1"],
+            json!({"MoveWindowToMonitor":{"id":u64::MAX,"output":"eDP-1"}}),
+        ),
+        (
             vec!["niri", "keyboard"],
             json!({"SwitchLayout":{"layout":"Next"}}),
         ),
@@ -301,6 +309,8 @@ fn niri_actions_are_typed_and_lossless() {
     s.request(&["niri", "keyboard"], "{\"Err\":\"failed\"}\n", false);
     s.request(&["niri", "keyboard"], "{\"Ok\":\"Handled\"}", false);
     s.run(&["niri", "focus", "-2"], false);
+    s.run(&["niri", "monitor", ""], false);
+    s.run(&["niri", "move-to-monitor", &large, "a\nb"], false);
     s.run(&["niri", "spawn", "test"], false);
 }
 
@@ -323,11 +333,18 @@ fn niri_snapshots_deltas_and_disconnect() {
         json!({"WindowClosed":{"id":2}}),
         json!({"KeyboardLayoutsChanged":{"keyboard_layouts":{"names":["English", "Persian"],"current_idx":0}}}),
         json!({"KeyboardLayoutSwitched":{"idx":1}}),
+        json!({"WorkspaceActiveWindowChanged":{"workspace_id":4,"active_window_id":u64::MAX}}),
+        json!({"WorkspaceActiveWindowChanged":{"workspace_id":4,"active_window_id":null}}),
     ].iter().map(|v|format!("{v}\n")).collect::<String>();
     // EOF is an error: Quickshell must reconnect and get fresh snapshots.
     let (request, updates) = s.request(&["niri", "watch"], &stream, false);
     assert_eq!(request, "EventStream");
-    assert_eq!(updates.len(), 10);
+    assert_eq!(updates.len(), 12);
+    assert_eq!(
+        updates[10]["workspaces"][2]["activeWindow"],
+        u64::MAX.to_string()
+    );
+    assert!(updates[11]["workspaces"][2]["activeWindow"].is_null());
     assert_eq!(updates[0]["workspaces"][0]["id"], u64::MAX.to_string());
     assert_eq!(updates[1]["workspaces"][0]["active"], false);
     assert_eq!(updates[1]["workspaces"][1]["active"], true);
@@ -346,6 +363,184 @@ fn niri_snapshots_deltas_and_disconnect() {
         updates[9]["keyboard"],
         json!({"names":["English", "Persian"],"current_idx":1})
     );
+}
+
+fn output(scale: f64) -> Value {
+    json!({"name":"DP-1", "make":"Korsi", "model":"Test", "serial":"private-123",
+        "modes":[{"refresh_rate":59940}], "current_mode":0,
+        "logical":{"x":-1024,"y":40,"width":1024,"height":640,"scale":scale}})
+}
+
+#[test]
+fn displays_sorted_active_only_and_no_hardware_identifiers() {
+    let s = Session::new();
+    let mut other = output(1.5);
+    other["name"] = "HDMI-A-1".into();
+    other["logical"]["x"] = 0.into();
+    let list = json!({"Ok":{"Outputs":{
+        "HDMI-A-1":other, "DP-1":output(1.25), "DP-2":{"name":"DP-2","logical":null},
+        "wrong":output(1.0), "off":{"name":"off","logical":{"width":0,"height":480,"scale":1.0}}
+    }}});
+    let (req, rows) = s.request(&["niri", "displays"], &format!("{list}\n"), true);
+    assert_eq!(req, "Outputs");
+    assert_eq!(rows[0].as_array().unwrap().len(), 2);
+    assert_eq!(
+        rows[0][0],
+        json!({"name":"DP-1","scale":1.25,"x":-1024,"y":40,
+        "width":1024,"height":640,"refresh":59940})
+    );
+    assert_eq!(rows[0][1]["name"], "HDMI-A-1");
+    assert!(!rows[0].to_string().contains("private-123"));
+    s.request(&["niri", "displays"], "{\"Ok\":\"Handled\"}\n", false);
+}
+
+#[test]
+fn scale_guards_require_exclusive_access_to_the_private_session() {
+    let s = Session::new();
+    let socket = UnixListener::bind(s.0.join("niri.sock")).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let dir = s.0.join("korsi.test");
+    let locked = fs::File::open(&dir).unwrap();
+    locked.lock().unwrap();
+    let args = ["niri", "try-scale", "DP-1", "1.25", "150"];
+    s.run(&args, false);
+    drop(locked);
+    let link = s.0.join("korsi.link");
+    symlink(&dir, &link).unwrap();
+    for invalid in [&s.0, &link, &s.0.join("applications")] {
+        let out = s
+            .command()
+            .env("KORSI_SESSION_DIR", invalid)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+    }
+    // No rejected trial should even reach Niri.
+    assert_eq!(
+        socket.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn stale_or_unreadable_scale_requests_do_not_change_an_output() {
+    let s = Session::new();
+    for (scale, target) in [(1.0, "150"), (1.25, "125"), (1.25, "175")] {
+        let list = json!({"Ok":{"Outputs":{"DP-1":output(scale)}}});
+        let (req, _) = s.request(
+            &["niri", "guard-scale", "DP-1", "1.25", target],
+            &format!("{list}\n"),
+            false,
+        );
+        assert_eq!(req, "Outputs");
+    }
+    for target in ["0", "-1", "101", "125.5", "275", "NaN"] {
+        s.run(&["niri", "guard-scale", "DP-1", "1.25", target], false);
+    }
+}
+
+// Script exact exchanges with a compositor, including dropped acknowledgements
+// and a physical output being replaced in the middle of a trial.
+fn trial(answer: &str, ack: Option<&str>, snapshots: &[Value], expected: &str) {
+    let s = Session::new();
+    let listener = UnixListener::bind(s.0.join("niri.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut child = s
+        .command()
+        .args(["niri", "try-scale", "DP-1", "1.25", "150"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(answer.as_bytes()).unwrap();
+    drop(input);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    let mut requests = Vec::new();
+    let mut scale = 1.25;
+    let mut checked = false;
+    let mut ready = false;
+    let mut after = snapshots.iter();
+    while child.try_wait().unwrap().is_none() {
+        assert!(std::time::Instant::now() < until, "{requests:?}");
+        let Ok((mut sock, _)) = listener.accept() else {
+            std::thread::sleep(Duration::from_millis(2));
+            continue;
+        };
+        sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut line = String::new();
+        BufReader::new(&sock).read_line(&mut line).unwrap();
+        let req: Value = serde_json::from_str(&line).unwrap();
+        if req == "Outputs" {
+            let row = if scale == 1.25 {
+                output(scale)
+            } else if !checked {
+                // One stale frame is normal even if the reply was lost.
+                checked = true;
+                output(1.25)
+            } else if !ready && ack == Some("Applied") {
+                ready = true;
+                output(scale)
+            } else {
+                after.next().or_else(|| snapshots.last()).unwrap().clone()
+            };
+            writeln!(sock, "{}", json!({"Ok":{"Outputs":{"DP-1":row}}})).unwrap();
+        } else {
+            assert_eq!(req["Output"]["output"], "DP-1");
+            scale = req["Output"]["action"]["Scale"]["scale"]["Specific"]
+                .as_f64()
+                .unwrap();
+            requests.push(scale);
+            if let Some(reply) = if scale == 1.25 { Some("Applied") } else { ack } {
+                writeln!(sock, "{}", json!({"Ok":{"OutputConfigChanged":reply}})).unwrap();
+            }
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.success(), !expected.is_empty(), "{out:?}");
+    let response = if expected.is_empty() && ready {
+        "ready\n"
+    } else {
+        expected
+    };
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), response);
+    assert_eq!(
+        requests,
+        if expected.ends_with("restored\n") {
+            vec![1.5, 1.25]
+        } else {
+            vec![1.5]
+        }
+    );
+}
+
+#[test]
+fn display_trial_keep_revert_and_shell_loss() {
+    for input in ["undo\n", "", "ke", "nope\n"] {
+        trial(input, Some("Applied"), &[output(1.5)], "ready\nrestored\n");
+    }
+    trial("keep\n", Some("Applied"), &[output(1.5)], "ready\nkept\n");
+    trial("keep\n", None, &[output(1.5)], "restored\n");
+}
+
+#[test]
+fn display_trial_undo_on_brief_reconnection() {
+    let snapshots = [Value::Null, output(1.5)];
+    trial("keep\n", Some("Applied"), &snapshots, "ready\nrestored\n");
+    trial("undo\n", Some("Applied"), &snapshots, "ready\nrestored\n");
+    trial("keep\n", Some("OutputWasMissing"), &snapshots, "restored\n");
+}
+
+#[test]
+fn display_trial_does_not_overwrite_an_external_change_or_replacement() {
+    let mut swapped = output(1.5);
+    swapped["serial"] = "replacement".into();
+    trial("undo\n", Some("Applied"), &[Value::Null, swapped], "");
+    trial("undo\n", Some("Applied"), &[output(1.0)], "");
+    trial("keep\n", Some("Applied"), &[Value::Null], "");
+    trial("keep\n", Some("OutputWasMissing"), &[Value::Null], "");
 }
 
 #[test]

@@ -60,7 +60,7 @@ Column {
             objectName: "history-step-" + position
             width: root.width; height: 46; active: position === Profiles.past.length
             text: root.describe(modelData)
-            Accessible.checked: active
+            checked: active
             onClicked: Profiles.jump(position)
             F.Icon { x: 12; anchors.verticalCenter: parent.verticalCenter; symbol: entry.active ? "check" : entry.position > Profiles.past.length ? "redo-2" : "undo-2"; color: entry.active ? F.Style.accent : F.Style.muted; size: 16 }
             F.Label {

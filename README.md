@@ -4,15 +4,18 @@
   <a href="#start-here"><strong>Start here</strong></a> ·
   <a href="#try-it-in-lahaf-studio">Lahaf Studio</a> ·
   <a href="#run-the-wayland-shell">Wayland shell</a> ·
+  <a href="#session-and-displays">Session &amp; displays</a> ·
   <a href="#four-layouts">Screenshots</a> ·
   <a href="docs/design.md#wallpapers">Wallpapers</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="docs/roadmap.md">Roadmap</a>
 </p>
 
-**Korsi Linux 0.3 · Lahaf** lets you build a Wayland desktop around the way you work. Open **Lahaf Studio**, move the dock, rearrange the bar and drag a clock into place. Compare the result with your last design, undo a change or save a named copy for later.
+**Korsi Linux** lets you shape a Wayland desktop in **Lahaf Studio**. Move the dock, rearrange the bar and drag a clock into place. Compare the result with your last design, undo a change or save a named copy for later.
 
-Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes run offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. There’s no installer or bootable ISO yet.
+Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
+
+**In development: 0.4 · Daily use** (`0.4.0-dev.1`). [Session and Displays](#session-and-displays) add a shell restart that keeps apps open and a 15-second display scale preview. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending. There’s no installer or bootable ISO yet.
 
 ## Four layouts
 
@@ -69,7 +72,7 @@ The standalone Qt preview keeps your design in memory. You can copy a design as 
 <details>
 <summary>Runtime requirements and X11 troubleshooting</summary>
 
-The Qt runtime needs Qt Quick, Controls Basic, Templates, Layouts, SVG, WebP and a Wayland or X11 platform plugin. Korsi loads its own fonts, icons and artwork. The optional development runtime in `build/qt/` is excluded from Git. We tested Quickshell 0.3.1 with Qt 6.9.3 and ran the Qt Quick tests on 6.8.3, 6.9.3 and 6.12.1.
+The Qt runtime needs Qt Quick, Controls Basic, Templates, Layouts, SVG, WebP and a Wayland or X11 platform plugin. Korsi loads its own fonts, icons and artwork. The optional development runtime in `build/qt/` is excluded from Git. We tested Quickshell 0.3.1 and 0.3.2 with Qt 6.9.3 and ran the Qt Quick tests on 6.8.3, 6.9.3 and 6.12.1. For screen readers, choose Quickshell **0.3.2+** or `KORSI_HOST=qt` for the preview. Quickshell 0.3.1 can expose an empty accessibility tree.
 
 On X11, PySide6 supplies Qt’s XCB plugin, which depends on native libraries. If `KORSI_HOST=qt ./korsi doctor` reports a missing library on Debian or Ubuntu, check for `libxcb-cursor0`, `libxcb-icccm4`, `libxcb-image0`, `libxcb-keysyms1`, `libxcb-render-util0`, `libxcb-shape0`, `libxcb-util1` and `libxkbcommon-x11-0`. Package names vary by distribution.
 
@@ -79,7 +82,7 @@ On a machine without a display, use `./tools/check.sh qml` for the [headless tes
 
 ## Run the Wayland shell
 
-Use a regular user account inside your existing graphical session. You’ll need **Rust 1.89+** with Cargo, **Niri**, **Quickshell** with Wayland and Notifications support, Qt’s Wayland plugin, `dbus-run-session`, `dbus-update-activation-environment` and `gio`. The [integration checks](docs/testing.md#nested-niri-session) use Niri 26.04 and Quickshell 0.3.1 with Qt 6.9.3. For X11 apps inside Niri, add Xwayland and [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite).
+Use a regular user account inside your existing graphical session. You’ll need **Rust 1.89+** with Cargo, **Niri**, **Quickshell** with Wayland and Notifications support, Qt’s Wayland plugin, `setsid`, `dbus-run-session`, `dbus-update-activation-environment` and `gio`. The [integration checks](docs/testing.md#nested-niri-session) use Niri 26.04 and Quickshell 0.3.2 with Qt 6.9.3. For X11 apps inside Niri, add Xwayland and [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite).
 
 ```sh
 ./tools/build.sh          # Cargo downloads dependencies on first use
@@ -96,9 +99,22 @@ Press **Alt+Space**, type the name of an installed app and press **Enter**. Move
 
 **What changes on your machine?** Korsi uses a temporary Niri config and its own session bus. Applications run as your user with normal access to your files and may reuse an existing window. **Apply** saves the design shared with the Quickshell preview. Pinning saves favorites separately. Notes and notification history last until the shell closes.
 
-**Device controls are opt-in.** `./korsi session --devices` connects Quick settings to available host services. Changing Wi-Fi, Bluetooth, volume, brightness or power mode can affect your whole machine and persist after you exit. The [device table](docs/architecture.md#notifications-and-quick-settings) lists the optional dependencies. Physical hardware testing is still ahead.
+### Session and Displays
 
-**Leaving:** save any work in open apps, then use the power menu or **Alt+Shift+E** and confirm in Niri. Use your host desktop to lock the screen.
+| Session · `Alt+Shift+S` | Displays · `Alt+D` |
+| :---: | :---: |
+| [![Korsi session showing Niri status, open windows, profile storage and restart options](docs/images/live-session.webp)](docs/images/live-session.webp) | [![A 125% scale trial with 15 seconds remaining and Revert focused](docs/images/live-try-scale.webp)](docs/images/live-try-scale.webp) |
+| Review unsaved edits and restart the shell while apps stay open. | Try a different size for every app on the [selected display](docs/images/live-displays.webp). |
+
+- **Scale:** press **Esc** to revert or wait 15 seconds. **Keep scale** lasts for the nested session. Lahaf’s interface scale and saved designs stay unchanged. Nested Niri normally presents one virtual display. See [how we test two outputs](docs/testing.md#mixed-scale-hotplug).
+- **Restart:** save any Notes you want to keep. A restart clears Notes, notifications and temporary designs. Apply or discard a pending Studio draft first.
+- **Leave:** save work in your apps, choose **Leave session** and confirm in Niri. **Alt+Shift+E** opens Niri’s exit prompt directly, even if the shell is unavailable.
+
+**Host controls are opt-in.** `./korsi session --devices` connects Quick settings to available [host services](docs/architecture.md#notifications-and-quick-settings). Changing Wi-Fi, Bluetooth, volume, brightness or power mode can affect your whole machine and persist after you exit.
+
+**Locking:** use your host desktop’s lock shortcut. With `--devices`, Python 3, PyGObject and a supported local logind session, **Ask host to lock** can send that desktop a request. Korsi checks the host’s lock hint, warns if it gets no confirmation and never asks for your password. Verify the host lock screen before walking away. [Locking and sleep details](docs/architecture.md#host-locking-and-sleep).
+
+**Screen readers:** start `./korsi session --accessibility` to share the host’s AT-SPI bus with the shell and nested apps. Use Quickshell 0.3.2+, Python 3 and PyGObject. This option works with `--safe-mode` or `--devices`. Korsi checks that the host registry responds before opening Niri. The [accessibility tests](docs/testing.md#input-accessibility-and-desktop-services) check what assistive tools can read and activate. Testing with a screen reader on a workstation is still pending.
 
 <details>
 <summary>Wayland shortcuts and controls</summary>
@@ -112,6 +128,7 @@ Niri uses <kbd>Alt</kbd> as its modifier when nested. These are the defaults. Yo
 | `Alt+,` | Open Lahaf Studio or return from View desktop |
 | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply in Studio |
 | `Alt+N` / `Alt+S` / `Alt+T` | Notifications / Quick settings / system tray, where available |
+| `Alt+Shift+S` / `Alt+D` | Session menu / Displays |
 | `Alt+Shift+Space` | Switch between English (US) and Persian |
 | `Alt+O` / `Alt+←` / `Alt+→` | Overview / focus the previous or next column |
 | `Alt+1` … `Alt+4` | Focus a workspace. Add `Shift` to move the active window there. |
@@ -122,11 +139,17 @@ Niri uses <kbd>Alt</kbd> as its modifier when nested. These are the defaults. Yo
 
 Right-click a dock icon to change its pin. Click repeatedly to cycle through an app’s windows. **Recent** reads up to 12 local documents from the desktop’s XBEL history on demand. Clearing a notification removes it from Korsi’s in-memory history.
 
+**Quick settings** and **Notifications** open on **Do not disturb**. Press **Space** to toggle it, or **Tab** to move on. New notifications leave focus on the message you’re reading. In **Displays**, use **←** and **→** to select a monitor, then **Tab** to reach its controls.
+
+In the **system tray**, use **↑** and **↓** to move, **Home** and **End** to jump, or **Enter** to activate an item. **→** opens a menu. **←** or **Backspace** returns to your previous selection.
+
 </details>
 
 ## Try it in Lahaf Studio
 
 Start with `./korsi`. The center of Studio is an interactive desktop. On smaller screens, use the monitor button beside the page title to open it.
+
+**Using the keyboard:** Studio opens on its selected page. Use **↑** and **↓** to change pages, **Home** or **End** to jump to the first or last page, and **→** to enter the controls. **F6** moves between the page list and its controls. Use **Tab** to move and **Space** to choose. Closing a changed design focuses **Keep editing** first. Removing, replacing or restoring a design starts on **Cancel**.
 
 1. Choose **Flow**. Drag the dock to the left and the bar to the bottom. Open **Bar** and drag a module into a different position. You can also focus a tile and use **←** or **→**.
 2. In **Appearance**, try **Tide** with **Depth**, choose an accent, then adjust the font or interface scale. Switch to **Canvas**. Drag the clock and Notes in the preview. Drag a corner to resize a widget, or use the controls in **Widgets**.
@@ -179,6 +202,8 @@ Run `./korsi welcome` for a tour, `./korsi desktop` for the empty desktop, or `.
 
 The windows, four workspaces and hardware controls are simulations. **Files** shows the bundled artwork, the **Firefox** tile opens an offline guide and **Terminal** accepts only demo commands. Adjusting volume, brightness or Wi-Fi here leaves your machine unchanged. Copy any notes you want to keep before closing the preview.
 
+If you close the preview window with a draft, temporary design, open design form or Notes, **Preview session** asks before exiting. **Cancel** returns to your workspace. **Review in Lahaf Studio** brings back the editor, even on another workspace. Wait for any save or transfer to finish before choosing **Exit preview**.
+
 ## Saving a design
 
 The Wayland shell already uses `korsi-core`. To enable saving in the **Quickshell preview**, build the same helper using **Rust 1.89+** and Cargo:
@@ -193,11 +218,13 @@ KORSI_HOST=qs ./korsi
 | --- | --- |
 | **Apply** | Saves the active design shared by the Quickshell preview and nested session. Starts a fresh edit history. |
 | **Save a copy** | Adds your draft to a library of up to 12 named designs. Select a copy to preview it. Renaming or removing a copy leaves the desktop alone. |
-| **Import / Export** | Preview a local `.json` design or export the draft to a **new** file. Enter a full path or one starting with `~/`. Standalone Qt and safe mode exchange plain JSON text. |
+| **Import / Export** | Preview a local `.json` design or export the draft to a **new** file. Browse for a file or enter a full path or one starting with `~/`. Confirm the path in Studio. Standalone Qt and safe mode exchange plain JSON text. |
 | **History** | Step through up to 64 edits. A single drag is one edit. **Revert all edits** can itself be undone. |
 | **Previous design** | Preview the recovery point before applying it. **Restore library** recovers the previous set of named designs separately. |
 
-The helper stores private files under `$XDG_CONFIG_HOME/korsi/` (usually `~/.config/korsi/`). It reads older 0.1 and 0.2 designs without rewriting them. A new save uses schema 2. Notes, device settings, favorites and measurements stay out of exports. Open editors don’t automatically follow external saves. If another editor saves first, Studio loads that version and keeps your draft in **Redo**.
+The optional file chooser uses Python 3 with PyGObject and a working XDG FileChooser portal on the current session bus. Canceling the chooser keeps your typed path. If the dialog is unavailable, type the path instead. In nested Niri, use the Studio shortcut again to cancel a stuck chooser. In the windowed preview, raising Studio with **Ctrl+,** brings you back to an open form with your text and cursor in place.
+
+The helper stores private files under `$XDG_CONFIG_HOME/korsi/` (usually `~/.config/korsi/`). It reads older designs without rewriting them. A new save uses schema 2. Notes, device settings, favorites and measurements stay out of exports. Open editors don’t automatically follow external saves. If another editor saves first, Studio loads that version and keeps your draft in **Redo**.
 
 <details>
 <summary>Export, validate or restore a profile</summary>
@@ -230,7 +257,9 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml) and [Lahaf Studio
 ./tools/check.sh qml       # UI and assets only
 ./tools/check.sh rust      # backend only
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
-./tools/build.sh --source  # build/korsi-0.3.0.tar.gz
+./tools/hotplug-check.sh   # two headless Wayland outputs
+./tools/services-check.sh  # private login and portal fixtures
+./tools/build.sh --source  # build/korsi-0.4.0-dev.1.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Roadmap](docs/roadmap.md)

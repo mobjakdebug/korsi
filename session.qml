@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import "shell/models"
+import "session"
 import "session/host"
 import "forma" as F
 
@@ -24,12 +25,24 @@ ShellRoot {
             Binding { target: Session; property: "powerSaver"; value: !!Live.devices && Live.devices.power === "power-saver" }
             Binding { target: F.Style; property: "reduceMotion"; value: Profiles.draft.reduceMotion || Session.powerSaver }
             Variants {
+                id: outputs
                 model: Quickshell.screens
                 delegate: Output {
                     required property var modelData
                     monitor: modelData
                     ready: backend.ready
                 }
+            }
+            // Own the scene here, outside the lifetime of any screen. Moving
+            // the visual parent on unplug keeps the original editor, cursor,
+            // selection and draft with the single remaining keyboard layer.
+            Loader {
+                readonly property Output owner: outputs.instances.find(o => o && o.open) || null
+                parent: owner ? owner.panelArea : null
+                anchors.fill: parent
+                focus: true
+                active: !!Live.panel
+                sourceComponent: PanelScene {}
             }
         }
     }

@@ -33,13 +33,14 @@ QtObject {
     }
 
     property date now: new Date()
+    function refreshClock() {
+        now = new Date()
+        clockTimer.restart()
+    }
     readonly property Timer clockTimer: Timer {
         interval: Math.max(80, 60020 - (root.now.getTime() % 60000))
         running: true
-        onTriggered: {
-            root.now = new Date()
-            restart()
-        }
+        onTriggered: root.refreshClock()
     }
     readonly property string timeText: Qt.formatTime(now, profile.clock24 ? "HH:mm" : "h:mm AP")
     readonly property string dateText: Qt.formatDate(now, "ddd, MMM d")
@@ -75,6 +76,27 @@ QtObject {
     signal toast(string message)
     signal fullscreenRequested()
     signal exitRequested()
+
+    readonly property bool unsavedDesign: Profiles.dirty || !!Profiles.problem || Designs.formOpen
+        || (!Profiles.persistent && !Profiles.equal(Profiles.saved, Profiles.defaults))
+        || (!Designs.connected && Designs.copies.length > 0)
+    property bool exiting: false
+
+    // A window-manager close can arrive while a save or export is pending.
+    // A repeated close request must never count as accepting the warning.
+    function acceptClose() {
+        if (exiting) return true
+        if (panel !== "session" && !Profiles.busy && !unsavedDesign && !note) return true
+        panel = "session"
+        return false
+    }
+
+    function exitPreview() {
+        if (panel !== "session" || Profiles.busy) return
+        exiting = true
+        exitRequested()
+        exiting = false
+    }
 
     function toggleMute() {
         if (volume) {
@@ -152,8 +174,9 @@ QtObject {
         if (activeId !== id) update(id, {workspace: workspace, z: ++sequence, minimized: false})
     }
 
-    function customize(page = "appearance") {
-        studioPage = page
+    function customize(page = "") {
+        // A shortcut that raises an existing window must keep its open form.
+        if (!tasks.studio || (page && !Profiles.busy)) studioPage = page || "appearance"
         open("studio")
     }
 
@@ -200,7 +223,7 @@ QtObject {
         if (id === "terminal") { transcript = ""; commands = [] }
         if (id === "studio") previewing = false
         tasks = next
-        panel = ""
+        if (id === "studio" && panel === "confirm") panel = ""
     }
 
     function showDesktop() {

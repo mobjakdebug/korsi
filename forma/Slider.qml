@@ -3,6 +3,10 @@ import QtQuick.Templates as T
 
 T.Slider {
     id: root
+    required property int modelValue
+    readonly property int boundedValue: Math.max(from, Math.min(to, modelValue))
+    property bool initialized: false
+    signal edited(int newValue)
     implicitWidth: 180
     implicitHeight: 32
     from: 0
@@ -13,6 +17,17 @@ T.Slider {
     focusPolicy: Qt.StrongFocus
     leftPadding: 0
     rightPadding: 0
+    // AT-SPI steps and direct Value writes change value without emitting
+    // moved. Compare with the model so updates from Undo, a service or a
+    // denied write never generate a new edit. All Forma levels are integers.
+    Component.onCompleted: { value = boundedValue; initialized = true }
+    onBoundedValueChanged: if (initialized) value = boundedValue
+    onValueChanged: {
+        if (!initialized || value === boundedValue) return
+        if (!enabled || !visible || !Number.isFinite(value)) value = boundedValue
+        else if (!Number.isInteger(value)) value = Math.round(value)
+        else edited(value)
+    }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     background: Rectangle {
         x: root.leftPadding + 6

@@ -11,10 +11,12 @@ Scope {
     id: root
     required property var monitor
     required property bool ready
-    readonly property string name: monitor.name
+    // A removed QScreen can disappear before Variants drops its delegate.
+    readonly property string name: monitor ? monitor.name : ""
     readonly property bool current: owns(Live.focusedOutput)
     readonly property bool open: !!Live.panel && owns(Live.output)
-    readonly property real factor: Session.scaleFor(monitor.width, monitor.height)
+    readonly property Item panelArea: area
+    readonly property real factor: monitor ? Session.scaleFor(monitor.width, monitor.height) : 1
     readonly property int barReserve: Math.ceil((Session.barHeight + Session.margin) * factor)
     readonly property int dockReserve: Math.ceil(dock.thickness * factor)
 
@@ -29,8 +31,10 @@ Scope {
     }
 
     function owns(output) {
+        if (!monitor) return false
         const screens = Quickshell.screens
-        if (screens.some(s => s.name === output)) return name === output
+        const target = Live.resolveOutput(output)
+        if (target) return screens.find(s => s && s.name === target) === monitor
         return screens[0] === monitor
     }
 
@@ -79,6 +83,7 @@ Scope {
         }
         MouseArea {
             anchors.fill: parent
+            enabled: Live.desktopEnabled
             acceptedButtons: Qt.RightButton
             onClicked: event => {
                 Session.menuX = event.x / root.factor
@@ -90,6 +95,7 @@ Scope {
             overscan: backdrop.overscan
             Widgets {
                 anchors.fill: parent
+                enabled: Live.desktopEnabled
                 anchors.topMargin: Session.barTop ? root.barReserve / root.factor + 8 : 8
                 anchors.bottomMargin: (Session.barTop ? 8 : root.barReserve / root.factor + 8) + (dock.side === "bottom" ? dock.thickness : 0)
                 anchors.leftMargin: dock.side === "left" ? dock.thickness : 8
@@ -163,37 +169,54 @@ Scope {
         id: overlay
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "korsi-panel"
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: rearm.running ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
         color: "transparent"
-        visible: root.open
-        ScaledArea {
-            overscan: overlay.overscan
-            // The loader owns keyboard focus in this window. A second focused
-            // Item in the same scope can steal it when the surface remaps.
-            Loader {
-                active: root.open
-                anchors.fill: parent
-                focus: true
-                sourceComponent: PanelScene {}
+        visible: root.open && !Designs.browsing && !Live.asleep
+        // Attaching another display can move the seat to its new workspace
+        // without returning the keyboard to an existing exclusive layer.
+        // Reassert the request once, only after a topology change. The scene
+        // and its editor stay mapped, including on fractional-scale outputs.
+        Connections {
+            target: Quickshell
+            function onScreensChanged() { if (overlay.visible) checkFocus.restart() }
+        }
+        Timer {
+            id: checkFocus
+            interval: 180
+            onTriggered: {
+                const window = overlay.contentItem.Window.window
+                if (overlay.visible && window && !window.active) rearm.start()
             }
+        }
+        Timer { id: rearm; interval: 60 }
+        ScaledArea {
+            id: area
+            overscan: overlay.overscan
         }
     }
 
     PanelWindow { // qmllint disable uncreatable-type
+        id: bannerWindow
         screen: root.monitor
         anchors { right: true; top: true }
-        implicitWidth: Math.min(Math.ceil(442 * root.factor), root.monitor.width)
+        implicitWidth: Math.min(Math.ceil(442 * root.factor), root.monitor ? root.monitor.width : 0)
         implicitHeight: Math.ceil((banner.implicitHeight + 24) * root.factor)
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: 0
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "korsi-banner"
         color: "transparent"
-        visible: root.current && !Live.panel && (!!Live.status || !!Alerts.popup)
+        visible: root.current && !Live.asleep && !Live.panel && (!!Live.status || !!Alerts.popup)
         mask: Region {
             x: Math.floor(16 * root.factor); y: Math.floor(12 * root.factor)
             width: Math.ceil(banner.width * root.factor); height: Math.ceil(banner.height * root.factor)
         }
-        ScaledArea { Banner { id: banner; x: 16; y: 12; width: parent.width - 32; output: root.name } }
+        ScaledArea {
+            Banner {
+                id: banner
+                x: 16; y: 12; width: parent.width - 32
+                output: root.name; showing: bannerWindow.visible
+            }
+        }
     }
 }

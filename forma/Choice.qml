@@ -34,7 +34,7 @@ Rectangle {
                 hint: modelData.hint || ""
                 Accessible.name: root.label + " " + text
                 Accessible.role: Accessible.RadioButton
-                Accessible.checked: chosen
+                checked: chosen
                 idle: chosen ? (Style.contrast ? Style.accent : Style.raised) : "transparent"
                 highlight: chosen ? idle : Style.hover
                 onClicked: root.picked(modelData.id)

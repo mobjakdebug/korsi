@@ -8,6 +8,7 @@ CheckMark 1.0 CheckMark.qml
 Choice 1.0 Choice.qml
 MenuRow 1.0 MenuRow.qml
 ScrollPane 1.0 ScrollPane.qml
+SearchField 1.0 SearchField.qml
 Shadow 1.0 Shadow.qml
 Slider 1.0 Slider.qml
 Thumbnail 1.0 Thumbnail.qml

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess as sp
@@ -15,13 +16,14 @@ NM = 'org.freedesktop.NetworkManager'
 MANAGER = '/org/freedesktop/NetworkManager'
 BLUEZ = 'org.bluez'
 UPOWER = 'org.freedesktop.UPower'
+LOGIN = 'org.freedesktop.login1'
 MOCK = 'org.freedesktop.DBus.Mock.'
 WIFI = MANAGER + '/Devices/wifi'
 HEADPHONES = '01:23:45:67:89:AB'
 
 
-def run(*args, check=True):
-    result = sp.run(args, text=True, capture_output=True, timeout=8)
+def run(*args, check=True, env=None):
+    result = sp.run(args, text=True, capture_output=True, timeout=8, env=env)
     if check and result.returncode:
         raise RuntimeError(f'{args}: {result.stderr or result.stdout}')
     return result.stdout.strip()
@@ -181,10 +183,18 @@ PS1='\[\e[38;2;180;172;255m\]korsi  ❯  \[\e[0m\]'
         f'<xbel><bookmark href="{document.as_uri()}"/></xbel>', encoding='utf-8')
 
 
+def start_sink(stack):
+    proc = stack.enter_context(process(['pipewire', '-c', str(HOME / 'test.conf')], 'audio'))
+    wait((HOME / 'pipewire-0').is_socket, 'PipeWire socket')
+    run('pw-metadata', '-n', 'default', '0', 'default.audio.sink', '{"name":"korsi-test"}', 'Spa:String:JSON')
+    run('wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '0.64')
+    return proc
+
+
 def virtual_audio(stack):
     # A private server with only a null sink. No session manager, device
     # discovery, microphone or connection to the user's audio server.
-    os.environ.update(PIPEWIRE_RUNTIME_DIR=str(HOME), PIPEWIRE_REMOTE='pipewire-0')
+    os.environ.update(PIPEWIRE_RUNTIME_DIR=str(HOME))
     conf = HOME / 'test.conf'
     conf.write_text('''context.properties = { core.daemon = true core.name = pipewire-0 }
 context.spa-libs = { support.* = support/libspa-support audio.convert.* = audioconvert/libspa-audioconvert }
@@ -202,10 +212,6 @@ context.objects = [
         node.description = "Korsi Speakers" media.class = Audio/Sink audio.position = [ FL FR ] } }
 ]
 ''', encoding='utf-8')
-    stack.enter_context(process(['pipewire', '-c', str(conf)], 'audio'))
-    wait((HOME / 'pipewire-0').is_socket, 'PipeWire socket')
-    run('pw-metadata', '-n', 'default', '0', 'default.audio.sink', '{"name":"korsi-test"}', 'Spa:String:JSON')
-    run('wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '0.64')
     # Do not use a host backlight or power profile even if installed.
     bin_dir = HOME / 'bin'
     bin_dir.mkdir()
@@ -213,12 +219,15 @@ context.objects = [
         'brightnessctl': '''case "$*" in
   '-c backlight -m info') light=80%; if test -f "$HOME/light"; then light=$(cat "$HOME/light"); fi
                           echo "test,backlight,${light%?},$light,100";;
-  '-c backlight set '*) echo "$4" > "$HOME/light";;
+  '-c backlight set '*) if test -e "$HOME/deny"; then touch "$HOME/light-denied"; exit 1; fi
+                        echo "$4" > "$HOME/light";;
   *) exit 1;;
 esac''',
         'powerprofilesctl': '''case "$1" in
-  get) if test -f "$HOME/power"; then cat "$HOME/power"; else echo balanced; fi;;
-  set) echo "$2" > "$HOME/power";;
+  get) if test -f "$HOME/stall"; then exec sleep 20; fi
+       if test -f "$HOME/power"; then cat "$HOME/power"; else echo balanced; fi;;
+  set) if test -e "$HOME/deny"; then touch "$HOME/power-denied"; exit 1; fi
+       echo "$2" > "$HOME/power";;
   *) exit 1;;
 esac'''
     }.items():
@@ -226,6 +235,7 @@ esac'''
         path.write_text('#!/bin/sh\n' + script + '\n', encoding='utf-8')
         path.chmod(0o700)
     os.environ['PATH'] = str(bin_dir) + ':' + os.environ['PATH']
+    return start_sink(stack)
 
 
 def bus(service, path, method, *args):
@@ -237,8 +247,21 @@ def virtual_devices(stack):
     # The outer bus is disposable. The nested shell gets a second, private
     # notification bus, and sees this one in place of a physical system bus.
     python = os.environ.get('KORSI_DBUS_PYTHON', sys.executable)
+    services = Path(os.environ['XDG_DATA_HOME']) / 'dbus-1/services'
+    services.mkdir(parents=True)
+    command = shlex.join([python, str(Path('tests/desktop_bus.py').resolve()), 'activation'])
+    (services / 'org.korsi.Test.Activation.service').write_text(
+        f'[D-BUS Service]\nName=org.korsi.Test.Activation\nExec={command}\n')
+    stack.enter_context(process([python, 'tests/desktop_bus.py', 'login'], 'login'))
+    run('gdbus', 'wait', '--session', '--timeout', '5', LOGIN)
+    return start_devices(stack)
+
+
+def start_devices(stack):
+    python = os.environ.get('KORSI_DBUS_PYTHON', sys.executable)
+    devices = []
     for service, template in [(NM, 'networkmanager'), (BLUEZ, 'bluez5'), (UPOWER, 'upower')]:
-        stack.enter_context(process([python, '-m', 'dbusmock', '--session', '-t', template], template))
+        devices.append(stack.enter_context(process([python, '-m', 'dbusmock', '--session', '-t', template], template)))
         run('gdbus', 'wait', '--session', '--timeout', '5', service)
     bus(NM, '/org/freedesktop', MOCK + 'AddWiFiDevice', 'wifi', 'wlan0', '30')
     bus(NM, '/org/freedesktop', MOCK + 'AddAccessPoint', WIFI, 'studio', 'Studio',
@@ -256,32 +279,249 @@ def virtual_devices(stack):
     bus(BLUEZ, '/', 'org.bluez.Mock.ConnectDevice', 'hci0', HEADPHONES)
     bus(UPOWER, '/org/freedesktop/UPower', MOCK + 'SetupDisplayDevice',
         '2', '2', '83.0', '41.5', '50.0', '5.0', '29880', '0', 'true', 'battery-good', '1')
+    return devices
 
 
 def check_radios():
     def read(service, path, interface, prop):
         return 'true' in bus(service, path, 'org.freedesktop.DBus.Properties.Get', interface, prop)
-    for x, props in [(960, (NM, MANAGER, NM, 'WirelessEnabled')),
-                     (1160, (BLUEZ, '/org/bluez/hci0', 'org.bluez.Adapter1', 'Powered'))]:
+    radios = [(960, (NM, MANAGER, NM, 'WirelessEnabled')),
+              (1160, (BLUEZ, '/org/bluez/hci0', 'org.bluez.Adapter1', 'Powered'))]
+    for x, props in radios:
         assert read(*props)
         click(x, 160)
         wait(lambda: not read(*props), 'toggle off ' + props[-1])
+        expect(changingRadio=False)
         click(x, 160)
         wait(lambda: read(*props), 'toggle on ' + props[-1])
+        expect(changingRadio=False)
+    # Reject one request, then acknowledge another without changing state.
+    # Neither switch should display a successful change on the client's word.
+    denied = "raise dbus.exceptions.DBusException('Denied', name='org.freedesktop.DBus.Error.AccessDenied')"
+    for (x, props), code in zip(radios, [denied, '']):
+        bus(*props[:2], MOCK + 'AddMethod', 'org.freedesktop.DBus.Properties', 'Set', 'ssv', '', code)
+        expect(status=False)
+        click(x, 160)
+        if not code:
+            expect(changingRadio=True, connections=1, status=False)
+        expect(changingRadio=False, wifiConnected=True, connections=1, status=True)
+        assert read(*props)
     # Simulate a hardware switch and a removable battery. Capability changes
     # must reach the live controls even while Quick settings stays open.
     for enabled in (False, True):
         for service, path, iface, prop in [
                 (NM, MANAGER, NM, 'WirelessHardwareEnabled'),
                 (UPOWER, '/org/freedesktop/UPower/devices/DisplayDevice', UPOWER + '.Device', 'IsPresent')]:
-            bus(service, path, 'org.freedesktop.DBus.Properties.Set', iface, prop, '<' + str(enabled).lower() + '>')
+            bus(service, path, MOCK + 'UpdateProperties', iface, f"{{'{prop}': <{str(enabled).lower()}>}}")
         expect(wifi=enabled, battery=enabled)
     bus(BLUEZ, '/', 'org.bluez.Mock.DisconnectDevice', 'hci0', HEADPHONES)
     bus(NM, '/org/freedesktop', MOCK + 'SetDeviceDisconnected', WIFI)
     bus(UPOWER, '/org/freedesktop/UPower/devices/DisplayDevice', 'org.freedesktop.DBus.Properties.Set',
         UPOWER + '.Device', 'State', '<uint32 1>')
     expect(wifiConnected=False, connections=0, charging=True)
-    print('Virtual NetworkManager, BlueZ and UPower state changes passed.', flush=True)
+    print('Virtual radio writes, rejection, unconfirmed changes, network loss and UPower state changes passed.', flush=True)
+
+
+def check_tools():
+    files = [HOME / 'light', HOME / 'power']
+    saved = [f.read_bytes() for f in files]
+    (HOME / 'deny').touch()
+    click(1050, 346)
+    wait((HOME / 'light-denied').exists, 'backlight permission failure')
+    click(1148, 247)
+    wait((HOME / 'power-denied').exists, 'power permission failure')
+    expect(brightness=True, power=True, refreshing=False, status=True, audio=True)
+    assert [f.read_bytes() for f in files] == saved
+    (HOME / 'deny').unlink()
+    files[0].write_text('999%')
+    (HOME / 'stall').touch()
+    click(1200, 95)  # Refresh brightness and power profile
+    expect(brightness=False, power=False, refreshing=False, audio=True, panel='quick')
+    (HOME / 'stall').unlink()
+    files[0].write_bytes(saved[0])
+    click(1200, 95)
+    expect(brightness=True, power=True, audio=True, panel='quick')
+    print('Device permission failures, malformed brightness, power timeout and manual refresh passed.', flush=True)
+
+
+def check_lifecycle():
+    def mode(value):
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', value)
+
+    action('spawn', '--', 'gdbus', 'call', '--session', '--dest', 'org.korsi.Test.Activation',
+           '--object-path', '/', '--method', 'org.freedesktop.DBus.Peer.Ping')
+    activation = HOME / 'activated.json'
+    wait(lambda: activation.exists() and activation.stat().st_size, 'private D-Bus activation')
+    data = json.loads(activation.read_text())
+    assert data['WAYLAND_DISPLAY'] == os.environ['WAYLAND_DISPLAY'] and data['NIRI_SOCKET'] == os.environ['NIRI_SOCKET']
+    assert data['DISPLAY'] != os.environ['DISPLAY'] and data['XDG_CURRENT_DESKTOP'] == 'Korsi:niri'
+    assert data['XDG_SESSION_TYPE'] == data['QT_QPA_PLATFORM'] == 'wayland'
+    mode('inactive')
+    expect(hostAvailable=False)
+    mode('ignore')
+    expect(hostAvailable=True)
+    panel('alt+shift+s', 'session')
+    key('Tab')  # From Displays to Ask host to lock
+    key('space')
+    expect(requestingLock=True, asleep=False)
+    expect(requestingLock=False, asleep=False, panel='session', lockFailed=True)
+    mode('active')
+    key('space')
+    expect(requestingLock=False, asleep=True, panel='', lockFailed=False)
+    assert (HOME / 'locks').read_text().splitlines() == ['ignore', 'active']
+    notify('Calendar', 'While locked', 'No popup', 500)
+    expect(popup=False, notifications=1)
+    mode('sleep')
+    mode('active')
+    expect(asleep=True, hostAvailable=True)
+    mode('resume')
+    expect(asleep=False, activeNotifications=0, popup=False)
+    panel('alt+comma', 'studio')
+    click(904, 337)  # Tide
+    expect(dirty=True)
+    mode('sleep')
+    expect(asleep=True, panel='studio', dirty=True)
+    wait(lambda: not any(layer['namespace'] == 'korsi-panel' for layer in niri('layers')), 'sleep released keyboard')
+    mode('resume')
+    panel_ready('studio')
+    key('ctrl+z')
+    expect(dirty=False)
+    close_panel()
+    panel('alt+n', 'notifications')
+    click(1205, 94)
+    expect(notifications=0)
+    close_panel()
+    print('Host lock timeout, lock hint, sleep, resume and draft preservation passed on private login1.', flush=True)
+
+
+def check_portal():
+    path = HOME / 'Portal draft.json'
+    mode = HOME / 'portal-mode'
+    mode.write_text('wait')
+    action('spawn', '--', os.environ.get('KORSI_DBUS_PYTHON', sys.executable),
+           str(Path('tests/desktop_bus.py').resolve()), 'portal')
+    wait((HOME / 'portal-ready').exists, 'nested portal fixture')
+    panel('alt+comma', 'studio')
+    studio_page('profiles')
+    click(1059, 270)  # Export
+    expect(dialog=True, canBrowse=True)
+    key('Tab')
+    key('space')
+    expect(browsing=True)
+    wait((HOME / 'portal-open').exists, 'file chooser opened')
+    wait(lambda: not any(layer['namespace'] == 'korsi-panel' for layer in niri('layers')), 'chooser released keyboard')
+    key('alt+comma')  # Cancel the external dialog without losing the draft.
+    wait((HOME / 'portal-closed').exists, 'portal Request.Close')
+    panel_ready('studio')
+    expect(browsing=False, dialog=True)
+    mode.write_text(path.as_uri())
+    (HOME / 'portal-open').unlink()
+    key('Tab')
+    key('space')
+    wait((HOME / 'portal-open').exists, 'second file chooser')
+    expect(browsing=False, dialog=True)
+    panel_ready('studio')
+    assert not path.exists()
+    key('Return')
+    expect(dialog=False)
+    assert json.loads(path.read_bytes()) == json.loads(run('./korsi', 'profile', 'export'))
+    studio_page('appearance')
+    close_panel()
+    print('Nested portal cancellation, keyboard handoff and explicit JSON export passed.', flush=True)
+
+
+def try_scale():
+    panel('alt+d', 'displays')
+    expect(displays=1, scaling=False)
+    click(640, 530)  # Middle of 100%, 125%, 150% on a 1280 × 800 window.
+    expect(scaling=True, confirmingScale=True, panel='displays', interactive=True)
+    assert niri('outputs')['winit']['logical']['scale'] == 1.25
+
+
+def check_displays(timeout):
+    panel('alt+shift+s', 'session')
+    capture('session')
+    key('space')  # Displays is the initial focus in Session.
+    panel_ready('displays')
+    expect(displays=1)
+    capture('displays')
+    close_panel()
+    try_scale()
+    capture('try-scale')
+    key('Escape')
+    expect(scaling=False, panel='displays', dirty=False, uiScale=100)
+    assert niri('outputs')['winit']['logical']['scale'] == 1
+    close_panel()
+    if timeout:
+        try_scale()
+        wait(lambda: niri('outputs')['winit']['logical']['scale'] == 1, 'unconfirmed scale restored', 20)
+        expect(scaling=False)
+        close_panel()
+        try_scale()
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'sleep')
+        expect(asleep=True, scaling=False, panel='')
+        assert niri('outputs')['winit']['logical']['scale'] == 1
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'resume')
+        expect(asleep=False, scaling=False, panel='')
+    try_scale()
+    key('Tab')  # The default focused answer is always Revert.
+    key('space')
+    expect(scaling=False, panel='displays', dirty=False, uiScale=100)
+    assert niri('outputs')['winit']['logical']['scale'] == 1.25
+    close_panel()
+    set_scale(1)
+    print('Session menu, logical geometry, scale confirmation and rollback passed.', flush=True)
+
+
+def shell_pid():
+    instances = run(QS, '-p', 'session.qml', 'list', '-j', check=False)
+    rows = json.loads(instances) if instances.startswith('[') else []
+    assert len(rows) <= 1, rows
+    return rows[0]['pid'] if rows else None
+
+
+def check_restart(window, *, from_settings=False):
+    old = shell_pid()
+    assert old
+    if from_settings:
+        click(1024, 489)  # Restart shell to reconnect devices
+        panel_ready('session')
+    else:
+        panel('alt+shift+s', 'session')
+    key('Tab')
+    if state()['hostAvailable']:
+        key('Tab')
+    key('space')  # Restart shell…
+    capture('restart')
+    key('Tab')  # From Cancel to Restart shell
+    key('space')
+    wait(lambda: shell_pid() not in (old, None), 'supervised shell restart')
+    expect(connected=True, panel='', windows=1, focused=str(window), pins=1, notifications=0)
+    print('Confirmed shell restart preserved the application and restored keyboard focus.', flush=True)
+
+
+def check_reconnect(stack, sink, devices, window):
+    pid = shell_pid()
+    sink.terminate()
+    sink.wait(timeout=5)
+    expect(panel='quick', audio=False, wifi=True, bluetooth=True, battery=True)
+    start_sink(stack)
+    expect(panel='quick', audio=True)
+    for key, proc in zip(('wifi', 'bluetooth', 'battery'), devices):
+        proc.terminate()
+        proc.wait(timeout=5)
+        expect(panel='quick', audio=True, **{key: False})
+    expect(wifi=False, bluetooth=False, battery=False, needsRestart=False)
+    start_devices(stack)
+    # The new services use the same object paths but different state. Never
+    # allow a stale binding to be used as a toggle for a replacement daemon.
+    expect(wifi=False, bluetooth=False, battery=False, audio=True, needsRestart=True)
+    assert pid == shell_pid()
+    check_log()
+    check_restart(window, from_settings=True)
+    expect(audio=True, wifi=True, wifiConnected=True, bluetooth=True, connections=1,
+           battery=True, charging=False, needsRestart=False, power=True, brightness=True)
+    print('Private PipeWire reconnection and device daemon replacement with explicit recovery passed.', flush=True)
 
 
 def panel_ready(name):
@@ -300,7 +540,7 @@ def panel(sequence, name):
 
 def close_panel():
     key('Escape')
-    expect(panel='')
+    expect(panel='', interactive=False)
     wait(lambda: not any(layer['namespace'] == 'korsi-panel' for layer in niri('layers')), 'release grab')
 
 
@@ -390,30 +630,58 @@ def test_dock_edges():
     print('Tiled-window dock reveal at both sides and above the bottom bar passed.', flush=True)
 
 
-def test_tray():
+def test_tray(access=None):
     # Spawn the client via Niri to use the shell's private session bus.
     expect(tray=0)
+    if access:
+        role = access.Atspi.Role
+        panel('alt+t', 'tray')
+        access.expect('Close', role.PUSH_BUTTON, 'No apps in the system tray')
+        close_panel()
     action('spawn', '--', os.environ.get('KORSI_DBUS_PYTHON', sys.executable), str(Path('tests/tray.py').resolve()))
     expect(tray=1)
     panel('alt+t', 'tray')
-    click(1024, 151)
+    if access:
+        access.invoke(access.expect('Studio helper', role.MENU_ITEM, 'Right opens the app menu.'), 'Press')
+    else:
+        click(1024, 151)
     wait((HOME / 'tray-open').exists, 'tray item activation')
     expect(panel='')
     panel('alt+t', 'tray')
     click(1024, 151, 3)
     wait((HOME / 'tray-menu-0').exists, 'tray menu')
     time.sleep(0.22)
+    if access:
+        def designs():
+            access.expect('Designs', role.MENU_ITEM, 'Right opens the submenu.')
+
+        designs()
+        for direction in ('Down', 'Up', 'End'):
+            key(direction)
+            option = access.expect('Show previews', role.MENU_ITEM)
+            assert option.get_state_set().contains(access.Atspi.StateType.CHECKED)
+            key('Home')
+            designs()
+        key('Left')
+        access.expect('Studio helper', role.MENU_ITEM, 'Right opens the app menu.')
+        key('Right')
+        designs()
     click(1024, 151)
     wait((HOME / 'tray-menu-1').exists, 'tray submenu')
     time.sleep(0.22)
     capture('tray')
     key('BackSpace')
-    click(1024, 151)
-    time.sleep(0.25)
-    click(1024, 151)
+    if access:
+        designs()
+    key('Right')
+    if access:
+        access.expect('Open saved design', role.MENU_ITEM)
+    else:
+        time.sleep(0.25)
+    key('Return')
     wait((HOME / 'tray-action').exists, 'tray submenu action')
     expect(panel='', tray=0)
-    print('System tray registration, activation, nested menu and removal passed.', flush=True)
+    print('System tray registration, activation, submenu keyboard navigation and removal passed.', flush=True)
 
 
 def notify(app, title, detail, timeout=0):
@@ -421,6 +689,9 @@ def notify(app, title, detail, timeout=0):
 
 
 def notification_actions():
+    # A device warning has priority over application banners. Let it finish
+    # before testing replacement and clicking the notification's action.
+    expect(status=False)
     # Niri spawns on the nested bus, and sends normal command output to /dev/null.
     def send(name, *args):
         path = HOME / name
@@ -573,7 +844,7 @@ def test_studio():
     print('Studio, layouts, generated KDL, library, measurement, undo/redo, save, discard and rollback passed.', flush=True)
 
 
-def verify(args):
+def verify(args, stack, sink, devices):
     audio = args.audio or args.services
     initial = expect(connected=True, windows=0, apps=1, pins=1, dock=1, devices=audio, audio=audio,
                      wifi=args.services, bluetooth=args.services, battery=args.services, persistent=True,
@@ -601,6 +872,10 @@ def verify(args):
     key('alt+o')
     wait(lambda: not niri('overview-state')['is_open'], 'close overview')
     print('Bar, workspace IPC and English/Persian switching passed.', flush=True)
+    check_displays(args.services)
+    if args.services:
+        check_lifecycle()
+        check_portal()
     test_live_controls(initial['workspace'], str(second['id']))
 
     panel('alt+space', 'launcher')
@@ -669,6 +944,7 @@ def verify(args):
     key('alt+q')
     expect(windows=1, focused=str(win['id']))
     print('GIO app and document launch, pinning, reveal, grouping and cross-workspace focus passed.', flush=True)
+    check_restart(win['id'])
 
     notify('Files', 'Transfer complete', 'The wallpaper collection is ready.')
     expect(notifications=1, popup=True, unread=1)
@@ -711,12 +987,16 @@ def verify(args):
         click(1148, 247)
         wait((HOME / 'power').is_file, 'power profile request')
         assert (HOME / 'power').read_text().strip() == 'power-saver'
-    close_panel()
+        check_tools()
+    if args.services:
+        check_reconnect(stack, sink, devices, win['id'])
+    else:
+        close_panel()
     print('Quick settings passed' + (' with a private PipeWire sink.' if audio else ' with devices off.'), flush=True)
 
     notification_actions()
     print('Replacement, banner and center actions, and transient expiry passed.', flush=True)
-    if args.services:
+    if args.services and not args.atspi:
         test_tray()
     if args.xwayland:
         action('spawn', '--', 'xmessage', '-title', 'Korsi X11', 'Xwayland Satellite')
@@ -730,12 +1010,13 @@ def verify(args):
     test_studio()
     check_log()
     # Kill only the Quickshell child selected in this private XDG runtime.
-    instances = json.loads(run(QS, '-p', 'session.qml', 'list', '-j'))
-    assert len(instances) == 1, instances
-    pid = instances[0]['pid']
+    try_scale()
+    pid = shell_pid()
+    assert pid
     os.kill(pid, signal.SIGKILL)
+    wait(lambda: niri('outputs')['winit']['logical']['scale'] == 1, 'rollback after shell loss')
     expect(connected=True, windows=1, pins=1, layout='canvas', notifications=0, designs=1, measuring=False)
-    assert json.loads(run(QS, '-p', 'session.qml', 'list', '-j'))[0]['pid'] != pid
+    assert shell_pid() != pid
     wait(lambda: any(layer['namespace'] == 'korsi-wallpaper' and layer['keyboard_interactivity'] == 'OnDemand'
                      for layer in niri('layers')), 'Canvas notes ready after restart')
     expect(focused=str(win['id']))
@@ -789,18 +1070,68 @@ def wayland_host(stack):
     return match.group(1)
 
 
+def focus_session(env):
+    global WINDOW
+    sock = wait(lambda: next(HOME.glob('niri.*.sock'), None), 'Niri IPC socket')
+    os.environ.update(NIRI_SOCKET=str(sock), WAYLAND_DISPLAY=sock.name.split('.')[1], QT_QPA_PLATFORM='wayland')
+    if 'DISPLAY' in env:
+        WINDOW = wait(lambda: run('xdotool', 'search', '--onlyvisible', '--name', '^niri$', check=False), 'nested display').splitlines()[0]
+    assert '1280x800' in xdo('getwindowgeometry', WINDOW)
+    xdo('windowfocus', WINDOW)
+    xdo('mousemove', '--window', WINDOW, 6, 6)
+    return sock
+
+
+def test_startup(env):
+    # Exercise startup before a working shell is available. Only the test
+    # processes see these stand-ins. Niri and the private bus are real.
+    for flags in [('--unknown',), ('--devices', '--safe-mode'), ('--devices', '--devices'),
+                  ('--safe-mode', '--accessibility', '--devices'), ('--accessibility', '--accessibility')]:
+        bad = sp.run(['./korsi', 'session', *flags], env=env, capture_output=True, timeout=5)
+        assert bad.returncode == 2 and b'Usage:' in bad.stderr, flags
+    stale = dict(env, AT_SPI_BUS_ADDRESS=f'unix:path={HOME}/missing-registry')
+    bad = sp.run(['./korsi', 'session', '--safe-mode', '--accessibility'], env=stale, capture_output=True, timeout=6)
+    assert bad.returncode == 1 and b'Host accessibility bus unavailable' in bad.stderr
+    assert not list(HOME.glob('korsi.*')) and not list(HOME.glob('niri.*.sock'))
+    for failure, message in [('activation', 'Could not configure the private D-Bus session'),
+                             ('shell', 'Korsi shell failed to start repeatedly')]:
+        tools = HOME / failure
+        tools.mkdir()
+        if failure == 'activation':
+            update = tools / 'dbus-update-activation-environment'
+            update.write_text('#!/bin/sh\nexit 1\n')
+            update.chmod(0o700)
+        shell = tools / 'quickshell'
+        shell.write_text('''#!/bin/sh
+if [ "$1" = --version ]; then echo 'Quickshell 0.3.2 (test)'; exit 0; fi
+echo "${AT_SPI_BUS_ADDRESS-unset}" >> "$HOME/attempts"
+exit 1
+''')
+        shell.chmod(0o700)
+        startup = dict(env, PATH=str(tools) + ':' + env['PATH'], AT_SPI_BUS_ADDRESS='unix:path=/unused')
+        log = 'failed-' + failure
+        with process(['./korsi', 'session', '--safe-mode'], log, startup) as child:
+            sock = focus_session(env)
+            wait(lambda: next(HOME.glob('korsi.*/' + failure + '-failed'), None), failure + ' marker')
+            time.sleep(0.4)  # Niri presents its exit confirmation after writing the marker.
+            assert child.poll() is None
+            key('Return')
+            assert child.wait(timeout=6) == 1
+            assert message in (HOME / (log + '.log')).read_text()
+            assert not sock.exists() and not list(HOME.glob('korsi.*'))
+            attempts = HOME / 'attempts'
+            if failure == 'activation':
+                assert not attempts.exists()
+            else:
+                assert attempts.read_text().splitlines() == ['unset'] * 4
+    print('Startup options, private activation failure, restart limit, Niri exit prompt and cleanup passed.', flush=True)
+
+
 @contextmanager
 def nested(env, *options):
-    global WINDOW
     with process(['./korsi', 'session', *options], 'session', env) as session:
-        sock = wait(lambda: next(HOME.glob('niri.*.sock'), None), 'Niri IPC socket')
-        os.environ.update(NIRI_SOCKET=str(sock), WAYLAND_DISPLAY=sock.name.split('.')[1], QT_QPA_PLATFORM='wayland')
+        focus_session(env)
         try:
-            if 'DISPLAY' in env:
-                WINDOW = wait(lambda: run('xdotool', 'search', '--onlyvisible', '--name', '^niri$', check=False), 'nested display').splitlines()[0]
-            assert '1280x800' in xdo('getwindowgeometry', WINDOW)
-            xdo('windowfocus', WINDOW)
-            xdo('mousemove', '--window', WINDOW, 6, 6)
             yield
             check_log()
         except BaseException:
@@ -811,6 +1142,383 @@ def nested(env, *options):
             run('niri', 'msg', 'action', 'quit', '-s', check=False)
             session.wait(timeout=8)
         assert session.returncode == 0 and not list(HOME.glob('korsi.*'))
+
+
+def test_accessible_devices(env, access, announced):
+    # Only called with the private device services and backlight stand-in.
+    role = access.Atspi.Role
+    with nested(env, '--devices', '--accessibility'):
+        expect(connected=True, audio=True, wifiConnected=True, connections=1, brightness=True, power=True)
+        panel('alt+s', 'quick')
+        expect(refreshing=False)
+        access.expect('Do not disturb', role.CHECK_BOX, 'Off')
+        key('shift+Tab')
+        radio = access.expect('Bluetooth', role.CHECK_BOX, '1 connected')
+        assert radio.get_state_set().contains(access.Atspi.StateType.CHECKED)
+        access.invoke(radio, 'Toggle')
+        expect(changingRadio=False, connections=0)
+        radio = access.expect('Bluetooth', role.CHECK_BOX, 'Off')
+        assert not radio.get_state_set().contains(access.Atspi.StateType.CHECKED)
+        key('space')
+        expect(changingRadio=False, connections=1)
+        access.expect('Bluetooth', role.CHECK_BOX, '1 connected')
+        key('shift+Tab')
+        access.expect('Wi-Fi', role.CHECK_BOX, 'Studio')
+        for enabled in ('false', 'true'):
+            bus(NM, MANAGER, MOCK + 'UpdateProperties', NM, "{'WirelessHardwareEnabled': <" + enabled + ">}")
+            expect(wifi=enabled == 'true')
+            access.expect('Do not disturb', role.CHECK_BOX, 'Off')
+
+        # A failed command must restore the accessible slider value as well
+        # as the percentage label, even when the reading itself hasn't changed.
+        for _ in range(4):
+            key('Tab')  # Power saver, Mute, Volume, Brightness
+        slider = access.expect('Brightness', role.SLIDER)
+        value = slider.get_value_iface()
+        assert value.get_current_value() == 80
+        (HOME / 'deny').touch()
+        access.invoke(slider, 'Decrease')
+        wait((HOME / 'light-denied').exists, 'backlight action on the private fixture')
+        announced("Couldn't change the backlight. Check device permissions.")
+        wait(lambda: value.get_current_value() == 80, 'rejected backlight change reverted')
+        access.expect('Brightness', role.SLIDER)
+        assert not (HOME / 'light').exists()
+        (HOME / 'deny').unlink()
+        (HOME / 'light-denied').unlink()
+        light = HOME / 'light'
+        assert value.set_current_value(63)
+        wait(lambda: light.exists() and light.read_text().strip() == '63%', 'AT-SPI backlight value applied')
+        assert value.get_current_value() == 63
+        close_panel()
+        # A user can return to an app before the lock deadline. The warning
+        # must still reach the reader, without opening a panel over the app.
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'ignore')
+        expect(hostAvailable=True)
+        panel('alt+shift+s', 'session')
+        key('Tab')
+        access.expect('Ask host to lock', role.PUSH_BUTTON, 'This login')
+        key('space')
+        expect(requestingLock=True)
+        close_panel()
+        expect(lockFailed=True, panel='', asleep=False)
+        announced('Host lock unconfirmed. Use your desktop’s own lock shortcut.')
+        assert (HOME / 'locks').read_text().splitlines() == ['ignore']
+        (HOME / 'locks').unlink()
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'active')
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'sleep')
+        expect(asleep=True, panel='', status=False)
+        notify('Files', 'During sleep', 'Review this after waking.')
+        expect(notifications=1, popup=False)
+        announced('Files: During sleep', absent=True)
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'resume')
+        expect(asleep=False, unread=1, popup=False)
+        announced('Files: During sleep', absent=True)
+
+        # Keep the actual editor alive. Its old accessible references must be
+        # harmless until the overlay returns to the same focused control.
+        panel('alt+comma', 'studio')
+        key('Right')
+        access.expect('Eclipse', role.RADIO_BUTTON)
+        tide = access.expect('Tide', role.RADIO_BUTTON, focused=False)
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'sleep')
+        expect(asleep=True, panel='studio', interactive=False, status=False)
+        assert not tide.get_state_set().contains(access.Atspi.StateType.ENABLED)
+        access.invoke(tide, 'Toggle')
+        expect(dirty=False)
+        overview = access.expect('Overview · Alt+O', role.PUSH_BUTTON, focused=False)
+        assert not overview.get_state_set().contains(access.Atspi.StateType.ENABLED)
+        bus(LOGIN, '/org/freedesktop/login1', 'org.korsi.Test.Set', 'resume')
+        expect(asleep=False, dirty=False, interactive=True)
+        access.expect('Eclipse', role.RADIO_BUTTON)
+        close_panel()
+    light.unlink()
+    print('AT-SPI radio changes, focus after removal, brightness writes, delayed lock warning and silent sleep passed.', flush=True)
+
+
+def test_accessibility(env, services=False):
+    # Python -I omits the script directory. Load the sibling client only for
+    # this option so other checks don't depend on the AT-SPI introspection data.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import accessibility as a
+    role = a.Atspi.Role
+    name = 'Search the desktop'
+    python = os.environ.get('KORSI_DBUS_PYTHON', sys.executable)
+    with a.registry() as announced, process([python, 'tests/desktop_bus.py', 'accessibility'], 'accessibility'):
+        run('gdbus', 'wait', '--session', '--timeout', '5', 'org.a11y.Bus')
+        (HOME / 'accessibility-address').write_text(os.environ['AT_SPI_BUS_ADDRESS'])
+        assert 'AT_SPI_BUS_ADDRESS' not in env
+        env = dict(env, XDG_CONFIG_HOME=str(HOME / 'atspi-config'))
+        with nested(env, '--accessibility'):
+            data = expect(connected=True, apps=1, persistent=True)
+            assert (HOME / 'accessibility-requested').exists()
+            count = 10 if data['tray'] >= 0 else 9
+            panel('alt+space', 'launcher')
+            field = a.expect(name, role.TEXT, f'Foot, 1 of {count}')
+            assert field.get_state_set().contains(a.Atspi.StateType.EDITABLE)
+            key('Down')
+            a.expect(name, role.TEXT, f'Lahaf Studio, 2 of {count}')
+            announced(f'Lahaf Studio, 2 of {count}')
+            row = a.expect('Lahaf Studio', role.LIST_ITEM, focused=False)
+            assert row.get_state_set().contains(a.Atspi.StateType.SELECTED)
+            xdo('type', 'not')
+            a.expect(name, role.TEXT, 'Notifications, 1 of 2')
+            announced('Notifications, 1 of 2')
+            key('Tab')
+            a.expect('Clear search', role.PUSH_BUTTON)
+            close_panel()
+
+            panel('alt+s', 'quick')
+            a.expect('Quick settings', role.DIALOG, focused=False)
+            a.invoke(a.expect('Do not disturb', role.CHECK_BOX, 'Off'), 'Toggle')
+            quiet = a.expect('Do not disturb', role.CHECK_BOX, 'Quiet')
+            assert quiet.get_state_set().contains(a.Atspi.StateType.CHECKED)
+            key('Tab')
+            a.expect('English (US)', role.PUSH_BUTTON, 'Switch layout')
+            close_panel()
+            notify('Files', 'Transfer complete', 'Ready to view.')
+            expect(notifications=1, quiet=True, popup=False)
+            announced('Files: Transfer complete', absent=True)
+            panel('alt+n', 'notifications')
+            a.expect('Notifications', role.DIALOG, focused=False)
+            quiet = a.expect('Do not disturb', role.CHECK_BOX)
+            assert quiet.get_state_set().contains(a.Atspi.StateType.CHECKED)
+            key('Tab')
+            a.expect('Dismiss Transfer complete', role.PUSH_BUTTON, 'Files: Ready to view.')
+            notify('Calendar', 'Reminder', 'In five minutes.')
+            expect(notifications=2, groups=2)
+            a.expect('Dismiss Transfer complete', role.PUSH_BUTTON, 'Files: Ready to view.')
+            key('space')
+            expect(notifications=1)
+            a.expect('Do not disturb', role.CHECK_BOX)
+            key('space')
+            expect(quiet=False)
+            key('Tab')
+            a.expect('Dismiss Reminder', role.PUSH_BUTTON, 'Calendar: In five minutes.')
+            key('space')
+            expect(notifications=0)
+            close_panel()
+            notify('Files', 'Saved locally', 'Open the folder to view your file.')
+            expect(notifications=1, popup=True)
+            announced('Files: Saved locally')
+            panel('alt+n', 'notifications')
+            notify('Mail', 'While reading', 'No banner over an open panel.')
+            expect(notifications=2, unread=0, popup=False)
+            announced('Mail: While reading', absent=True)
+            key('Tab')
+            a.expect('Dismiss While reading', role.PUSH_BUTTON, 'Mail: No banner over an open panel.')
+            key('space')
+            expect(notifications=1)
+            a.expect('Do not disturb', role.CHECK_BOX)
+            key('Tab')
+            a.expect('Dismiss Saved locally', role.PUSH_BUTTON, 'Files: Open the folder to view your file.')
+            key('space')
+            expect(notifications=0)
+            close_panel()
+            if services or data['tray'] >= 0:
+                test_tray(a)
+
+            panel('alt+shift+s', 'session')
+            a.expect('Displays', role.PUSH_BUTTON, 'Alt+D')
+            key('Tab')
+            a.expect('Restart shell…', role.PUSH_BUTTON, 'Keep apps open')
+            key('space')
+            warning = 'Restart the shell? Your apps stay open. Notes, notifications and temporary designs will be lost.'
+            a.expect('Restart the shell?', role.DIALOG, warning, focused=False)
+            a.expect('Cancel', role.PUSH_BUTTON, warning)
+            # The bar and dock have their own Wayland surfaces. A client can
+            # still address their controls behind an exclusive overlay.
+            overview = a.expect('Overview · Alt+O', role.PUSH_BUTTON, focused=False)
+            assert not overview.get_state_set().contains(a.Atspi.StateType.ENABLED)
+            a.invoke(overview, 'Press')
+            a.expect('Cancel', role.PUSH_BUTTON, warning)
+            key('Tab')
+            a.expect('Restart shell', role.PUSH_BUTTON, warning)
+            key('shift+Tab')
+            key('space')
+            a.expect('Restart shell…', role.PUSH_BUTTON, 'Keep apps open')
+            close_panel()
+            assert a.expect('Overview · Alt+O', role.PUSH_BUTTON, focused=False).get_state_set().contains(a.Atspi.StateType.ENABLED)
+
+            panel('alt+d', 'displays')
+            monitor = 'winit, 1280 by 800, 100%'
+            a.expect(monitor, role.RADIO_BUTTON)
+            key('Tab')
+            current = a.expect('Try display scale 100%', role.RADIO_BUTTON)
+            assert current.get_state_set().contains(a.Atspi.StateType.CHECKED)
+            key('Tab')
+            a.expect('Try display scale 125%', role.RADIO_BUTTON)
+            key('space')
+            expect(scaling=True, confirmingScale=True)
+            a.expect('Revert', role.PUSH_BUTTON, 'Restore 100% on winit.')
+            announced('Keep 125% on winit? Reverting in 15 seconds.')
+            key('Tab')
+            a.expect('Keep scale', role.PUSH_BUTTON, 'Keep 125% on winit until this session ends.')
+            key('Escape')
+            expect(scaling=False, panel='displays')
+            assert niri('outputs')['winit']['logical']['scale'] == 1
+            a.expect(monitor, role.RADIO_BUTTON)
+            close_panel()
+
+            panel('alt+comma', 'studio')
+            a.studio(key, announced, persistent=True)
+            expect(page='appearance', dirty=False, dialog=False)
+            close_panel()
+        if services:
+            test_accessible_devices(env, a, announced)
+    print('Wayland AT-SPI launcher, Quick settings, notifications, restart warning, scale rollback and Studio focus passed.', flush=True)
+
+
+def test_gtk_portal(env):
+    # Exercise D-Bus activation on Niri's own bus. Give the portal a separate
+    # data home so GTK's recent list stays out of the document fixtures.
+    config = HOME / 'gtk-config'
+    data = HOME / 'gtk-data'
+    env = dict(env, XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(data))
+    portals = config / 'xdg-desktop-portal'
+    portals.mkdir(parents=True)
+    (portals / 'portals.conf').write_text('[preferred]\ndefault=gtk\n')
+    services = data / 'dbus-1/services'
+    services.mkdir(parents=True)
+    prefix = Path(os.getenv('KORSI_TEST_PORTAL_DIR', '/usr/libexec'))
+    for name, binary in [('org.freedesktop.impl.portal.PermissionStore', 'xdg-permission-store'),
+                         ('org.freedesktop.impl.portal.desktop.gtk', 'xdg-desktop-portal-gtk'),
+                         ('org.freedesktop.portal.Desktop', 'xdg-desktop-portal')]:
+        assert (prefix / binary).is_file(), prefix / binary
+        command = shlex.join(['/usr/bin/env', 'XDG_DATA_DIRS=/usr/local/share:/usr/share', 'GSETTINGS_BACKEND=memory',
+                              'GIO_USE_VFS=local', 'NO_AT_BRIDGE=1', 'GDK_BACKEND=wayland', str(prefix / binary)])
+        (services / (name + '.service')).write_text(f'[D-BUS Service]\nName={name}\nExec={command}\n')
+
+    def browse(title):
+        expect(dialog=True, canBrowse=True)
+        key('Tab')
+        key('space')
+        expect(browsing=True, interactive=False, windows=1)
+        wait(lambda: any(w['is_focused'] and w['title'] == title + ' Korsi design' for w in niri('windows')),
+             'focused GTK ' + title + ' dialog')
+        assert not any(layer['namespace'] == 'korsi-panel' for layer in niri('layers'))
+        time.sleep(0.4)  # Wait for GTK's location entry and the opening transition.
+
+    def returned():
+        panel_ready('studio')
+        expect(browsing=False, windows=0, dialog=True, dirty=False, uiScale=100)
+
+    path = HOME / 'Saved copy.json'
+    with nested(env):
+        expect(connected=True, persistent=True, canBrowse=True)
+        panel('alt+comma', 'studio')
+        studio_page('profiles')
+        click(1059, 270)  # Export
+        browse('Export')
+        key('ctrl+a')
+        xdo('type', str(path))
+        key('Return')
+        returned()
+        assert not path.exists()
+        key('Return')
+        expect(dialog=False)
+        exported = json.loads(path.read_bytes())
+        assert exported == json.loads(run('./korsi', 'profile', 'export', env=env))
+        path.write_text(json.dumps(dict(exported, uiScale=110)))
+        original = path.read_bytes()
+        for cancel in (True, False):
+            click(996, 270)  # Import
+            expect(dialog=True)
+            if cancel:
+                xdo('type', str(path))
+            browse('Import')
+            if cancel:
+                key('Escape')  # Returning must preserve the path typed in Studio.
+            else:
+                key('ctrl+l')
+                xdo('type', str(path))
+                time.sleep(0.5)  # Allow the chooser to complete its location lookup.
+                key('Return')
+            returned()
+            key('Return')
+            expect(dialog=False, dirty=True, uiScale=110)
+            key('ctrl+z')
+            expect(dirty=False, uiScale=100)
+        close_panel()
+        assert path.read_bytes() == original and not (config / 'korsi/preview/current.json').exists()
+    print('Wayland GTK portal activation, cancellation, keyboard handoff, export and import preview passed.', flush=True)
+
+
+def test_input_method(env):
+    # Use a separate design library, input method profile and Wayland display.
+    # The outer private bus controls Fcitx; Qt receives native Wayland events.
+    config = HOME / 'ime-config'
+    env = dict(env, XDG_CONFIG_HOME=str(config))
+    (config / 'fcitx5').mkdir(parents=True)
+    (config / 'fcitx5/profile').write_text('''[Groups/0]
+Name=Korsi
+Default Layout=us
+DefaultIM=m17n_fa_isiri
+
+[Groups/0/Items/0]
+Name=keyboard-us
+
+[Groups/0/Items/1]
+Name=m17n_fa_isiri
+
+[GroupOrder]
+0=Korsi
+''', encoding='utf-8')
+
+    def compose(code, finish):
+        key('ctrl+shift+u')
+        for symbol in code:
+            key(symbol)
+        key(finish)
+
+    def wait_for_keyboard():
+        # The QML field can have focus before Niri activates Fcitx's
+        # Wayland input context and forwards the keyboard to it.
+        wait(lambda: run('fcitx5-remote', '-n') == 'keyboard-us', 'Fcitx keyboard context')
+
+    with nested(env):
+        expect(connected=True, persistent=True, designs=0)
+        engine = dict(os.environ, XDG_CONFIG_HOME=str(config), XDG_SESSION_TYPE='wayland')
+        engine.pop('DISPLAY', None)
+        engine.pop('XDG_DATA_DIRS', None)  # Fcitx needs its installed add-on metadata.
+        with process(['fcitx5', '--disable', 'all', '--enable', 'keyboard,dbus,wayland,waylandim,m17n,unicode'],
+                     'fcitx', engine) as fcitx:
+            run('gdbus', 'wait', '--session', '--timeout', '5', 'org.fcitx.Fcitx5')
+            assert run('fcitx5-remote', '-q') == 'Korsi'
+            panel('alt+comma', 'studio')
+            studio_page('profiles')
+            click(879, 270)
+            expect(dialog=True)
+            wait_for_keyboard()
+            key('BackSpace')
+            # Keep input method changes in the same event stream as typing.
+            # A D-Bus switch can overtake the last key through nested Weston.
+            key('ctrl+space')
+            wait(lambda: run('fcitx5-remote', '-n') == 'm17n_fa_isiri', 'Persian m17n input method')
+            for symbol in ['semicolon', 'v', 's', 'd']:
+                key(symbol)
+            key('ctrl+space')
+            wait_for_keyboard()
+            compose('06f1', 'Return')  # Persian digit one. Enter commits only the digit.
+            expect(dialog=True, designs=0)
+            capture('persian')
+            key('Return')
+            expect(dialog=False, designs=1)
+            saved = run('./korsi', 'profile', 'list', env=env).splitlines()
+            assert 'کرسی۱' in saved, saved
+            close_panel()
+            panel('alt+space', 'launcher')
+            wait_for_keyboard()
+            xdo('type', 'not')
+            compose('61', 'Escape')  # Cancel a pending 'a' without dismissing the launcher.
+            expect(panel='launcher', interactive=True)
+            compose('65', 'Return')  # 'e' changes the first match from Notifications to Notes.
+            expect(panel='launcher', interactive=True)
+            key('Return')
+            expect(panel='notes', interactive=True)
+            close_panel()
+            run('fcitx5-remote', '-e')
+            assert fcitx.wait(timeout=6) == 0
+    print('Wayland Fcitx 5, Persian design round trip, launcher preedit, cancel and commit passed.', flush=True)
 
 
 def test_recovery(env):
@@ -824,7 +1532,7 @@ def test_recovery(env):
     before = contents()
     with nested(env, '--safe-mode'):
         expect(connected=True, apps=1, layout='flow', designs=0, persistent=False, safe=True,
-               devices=False, pins=0, damaged=False)
+               devices=False, pins=0, damaged=False, canBrowse=False, hostAvailable=False)
         panel('alt+space', 'launcher')
         xdo('type', 'foot')
         key('ctrl+p')
@@ -855,7 +1563,14 @@ def test_recovery(env):
         capture('recovery')
         assert contents() == before, 'Startup silently changed a damaged profile'
         click(922, 325)  # Recover previous design
-        key('space')  # Confirm
+        expect(dialog=True)
+        key('space')  # Cancel must be the safe default.
+        expect(dialog=False, damaged=True)
+        assert contents() == before, 'Cancellation changed the damaged profile'
+        click(922, 325)
+        expect(dialog=True)
+        key('Tab')
+        key('space')  # Confirm only after moving focus to Recover.
         expect(damaged=False, layout='canvas', persistent=True, dirty=False)
         assert json.loads(active.read_bytes()) == saved
         wait(lambda: '#71DFCE' in next(HOME.glob('korsi.*/appearance.kdl')).read_text(), 'recovered focus ring')
@@ -872,18 +1587,31 @@ def main(args):
     manual.write_text('// Manually maintained host configuration.\n')
     unchanged = manual.stat().st_mtime_ns, manual.read_bytes()
     with ExitStack() as stack:
-        if args.services:
-            virtual_devices(stack)
-        if args.audio or args.services:
-            virtual_audio(stack)
+        devices = virtual_devices(stack) if args.services else None
+        sink = virtual_audio(stack) if args.audio or args.services else None
         env = os.environ.copy()
         if args.wayland:
             WINDOW = wayland_host(stack)
             env.pop('DISPLAY')
             env['WAYLAND_DISPLAY'] = 'test-host'
+        test_startup(env)
+        if args.ime:
+            test_input_method(env)
+        if args.gtk:
+            test_gtk_portal(env)
+        if args.atspi:
+            test_accessibility(env, args.services)
         with nested(env, *(['--devices'] if args.audio or args.services else [])):
-            verify(args)
+            verify(args, stack, sink, devices)
         test_recovery(env)
+        with process(['./korsi', 'session', '--safe-mode'], 'signal', env) as session:
+            sock = wait(lambda: next(HOME.glob('niri.*.sock'), None), 'signal test display')
+            os.environ.update(NIRI_SOCKET=str(sock), WAYLAND_DISPLAY=sock.name.split('.')[1])
+            expect(connected=True, safe=True)
+            session.terminate()  # Signal only the launcher, never the desktop running the test.
+            assert session.wait(timeout=8) == 143
+            wait(lambda: not sock.exists() and not list(HOME.glob('korsi.*')), 'compositor and runtime cleanup')
+        print('Launcher termination cleaned up the nested compositor and private config.', flush=True)
         assert (manual.stat().st_mtime_ns, manual.read_bytes()) == unchanged
 
 
@@ -892,6 +1620,9 @@ if __name__ == '__main__':
         sys.exit('Run tools/session-check.sh to isolate the test.')
     parser = argparse.ArgumentParser()
     parser.add_argument('--audio', action='store_true')
+    parser.add_argument('--atspi', action='store_true', help='Check the live shell on a private accessibility bus (Quickshell 0.3.2+)')
+    parser.add_argument('--gtk', action='store_true', help='Exercise a real GTK file portal on nested Wayland')
+    parser.add_argument('--ime', action='store_true', help='Exercise Wayland input methods using Fcitx 5 and m17n')
     parser.add_argument('--services', action='store_true', help='Also test audio, Wi-Fi, Bluetooth and battery using private services')
     parser.add_argument('--xwayland', action='store_true', help='Verify X11 client integration via Xwayland Satellite')
     parser.add_argument('--wayland', action='store_true', help='Run Niri inside a private Weston display')

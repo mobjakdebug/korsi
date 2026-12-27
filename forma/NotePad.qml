@@ -19,7 +19,7 @@ Controls.ScrollView {
         placeholderText: "Write a note…"
         placeholderTextColor: Style.muted
         Accessible.name: "Session notes"
-        font.family: /[\u0600-\u06ff]/.test(text) ? Style.persian : Style.font
+        font.family: /[\u0600-\u06ff]/.test(text + preeditText) ? Style.persian : Style.font
         font.pixelSize: 15
         wrapMode: TextEdit.Wrap
         selectByMouse: true

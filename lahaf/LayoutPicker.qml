@@ -28,7 +28,7 @@ Column {
                 height: screen.height + (root.width < 490 ? 70 : 54)
                 text: modelData.name
                 Accessible.role: Accessible.RadioButton
-                Accessible.checked: chosen
+                checked: chosen
                 highlight: "transparent"
                 onClicked: Profiles.preset(layoutId)
                 Item {

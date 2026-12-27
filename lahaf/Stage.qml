@@ -83,7 +83,7 @@ F.ScrollPane {
                 width: (presets.width - 3 * presets.spacing) / 4; height: 66
                 active: stage.design.layout === layoutId
                 text: modelData.name; corners: 10; idle: F.Style.surface
-                Accessible.role: Accessible.RadioButton; Accessible.checked: active
+                Accessible.role: Accessible.RadioButton; checked: active
                 onClicked: { stage.comparing = false; Profiles.preset(layoutId) }
                 Rectangle {
                     id: display

@@ -47,6 +47,10 @@ Item {
             onClicked: menu.nested ? Live.panel = "quick" : Session.settings()
         }
         RowButton {
+            visible: menu.nested; text: "Displays"; symbol: "monitor"; suffix: "Alt+D"
+            onClicked: Live.toggle("displays", Live.output)
+        }
+        RowButton {
             visible: !menu.nested; text: "About Korsi"; symbol: "info"
             onClicked: Session.open("welcome")
         }

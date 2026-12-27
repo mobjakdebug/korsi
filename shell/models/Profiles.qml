@@ -24,7 +24,7 @@ QtObject {
     readonly property int wallpaperIndex: wallpapers.findIndex(w => w.toLowerCase() === draft.wallpaper)
     property bool persistent: false
     property bool saving: false
-    readonly property bool busy: saving || !!Designs.pending
+    readonly property bool busy: saving || !!Designs.pending || Designs.browsing
     readonly property var changes: Object.keys(defaults).filter(k => draft[k] !== saved[k])
     readonly property var modules: defaults.barOrder.split(",")
     signal saveRequested(string json)

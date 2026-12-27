@@ -13,12 +13,13 @@ Item {
     readonly property var actions: [
         {name: "Lahaf Studio", action: "studio", keywords: "customize appearance themes layout wallpapers", symbol: "palette"},
         {name: "Quick settings", action: "quick", keywords: "wifi audio bluetooth brightness power", symbol: "sliders-horizontal"},
+        {name: "Displays", action: "displays", keywords: "monitor output scale resolution", symbol: "monitor"},
         {name: "Overview", action: "overview", keywords: "windows workspaces", symbol: "columns-2"},
         {name: "Calendar", action: "calendar", keywords: "date today", symbol: "calendar"},
         {name: "Notifications", action: "notifications", keywords: "history messages", symbol: "bell"},
         ...(Live.tray ? [{name: "System tray", action: "tray", keywords: "background apps status", symbol: "grid-2x2"}] : []),
         {name: "Notes", action: "notes", keywords: "scratchpad", symbol: "sticky-note"},
-        {name: "Leave session", action: "session", keywords: "exit quit logout", symbol: "log-out"}
+        {name: "Session", action: "session", keywords: "exit quit logout leave restart lock", symbol: "power"}
     ]
     readonly property var results: {
         const calc = Calculator.calculate(query)
@@ -47,7 +48,9 @@ Item {
     }
     function select(delta) {
         const n = results.length
-        if (n) { selected = (selected + delta + n) % n; list.positionViewAtIndex(selected, ListView.Contain) }
+        if (!n) return
+        selected = (selected + delta % n + n) % n
+        list.positionViewAtIndex(selected, ListView.Contain)
     }
     function activate(entry) {
         if (!entry) return
@@ -57,38 +60,33 @@ Item {
         else if (entry.action === "overview") Live.command(["niri", "overview"])
         else Live.toggle(entry.action, Live.output)
     }
-    Shortcut { sequence: "Ctrl+R"; onActivated: Live.recent = !Live.recent }
+    Shortcut { sequence: "Ctrl+R"; enabled: !search.composing; onActivated: Live.recent = !Live.recent }
     Shortcut {
         sequence: "Ctrl+P"
+        enabled: !search.composing
         onActivated: {
             const entry = root.results[root.selected]
             if (entry && entry.id) Live.pin(entry)
         }
     }
-    Controls.TextField {
+    F.SearchField {
         id: search
         objectName: "live-search"
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
-        height: 48; focus: true; maximumLength: 128
         placeholderText: root.recent ? "Search recent documents…" : "Search apps, actions or calculate…"
-        Accessible.name: "Search the desktop"
-        color: F.Style.text; placeholderTextColor: F.Style.muted
-        selectionColor: F.Style.accent; selectedTextColor: F.Style.accentInk
-        font.family: /[\u0600-\u06ff]/.test(text) ? F.Style.persian : F.Style.font
-        font.pixelSize: 15; leftPadding: 44; rightPadding: 44
-        background: Rectangle {
-            radius: 10; color: F.Style.surface
-            border.color: search.activeFocus ? F.Style.accent : F.Style.border
+        announceResults: !Live.asleep
+        selectionDescription: root.results[root.selected]
+            ? root.results[root.selected].name + ", " + (root.selected + 1) + " of " + root.results.length
+            : Live.readingDocuments && root.recent ? "Reading recent documents" : "No results"
+        Keys.onDownPressed: event => { event.accepted = !composing; if (event.accepted) root.select(1) }
+        Keys.onUpPressed: event => { event.accepted = !composing; if (event.accepted) root.select(-1) }
+        Keys.onPressed: event => {
+            if (composing || (event.key !== Qt.Key_PageDown && event.key !== Qt.Key_PageUp)) return
+            const size = Math.max(1, Math.floor(list.height / 58))
+            const next = root.selected + (event.key === Qt.Key_PageDown ? size : -size)
+            root.select(Math.max(0, Math.min(root.results.length - 1, next)) - root.selected)
+            event.accepted = true
         }
-        F.Icon { anchors.left: parent.left; anchors.leftMargin: 15; anchors.verticalCenter: parent.verticalCenter; symbol: "search"; color: F.Style.muted }
-        F.Action {
-            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-            visible: !!search.text; symbol: "x"; flat: true; hint: "Clear search"
-            onClicked: { search.clear(); search.forceActiveFocus() }
-        }
-        Keys.onDownPressed: root.select(1)
-        Keys.onUpPressed: root.select(-1)
-        onAccepted: root.activate(root.results[root.selected])
+        onAccepted: if (!composing) root.activate(root.results[root.selected])
     }
     F.Choice {
         x: 18; y: 78; label: "Search"; cellWidth: 106
@@ -108,7 +106,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: root.results
         spacing: 2
-        F.ListHover { view: list; onMoved: index => root.selected = index }
+        F.ListHover { view: list; enabled: !search.composing; onMoved: index => root.selected = index }
         delegate: F.Tile {
             id: row
             required property int index
@@ -118,6 +116,9 @@ Item {
             objectName: "live-result-" + index
             width: list.width - 6; height: 56; corners: 9
             active: root.selected === index
+            Accessible.role: Accessible.ListItem
+            Accessible.selected: active
+            Accessible.onPressAction: if (visible && enabled) click()
             text: modelData.name
             onClicked: root.activate(modelData)
             onVisualFocusChanged: if (visualFocus) { root.selected = index; list.positionViewAtIndex(index, ListView.Contain) }

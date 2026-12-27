@@ -11,12 +11,12 @@ case ${1:-release} in
     *) echo 'Usage: ./tools/build.sh [--source]' >&2; exit 2 ;;
 esac
 
-version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' core/Cargo.toml)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' core/Cargo.toml)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ ]] || exit 1
 name=korsi-"$version"
 files=(
     .gitignore README.md THIRD_PARTY.md Cargo.{toml,lock} Preview.qml korsi shell.qml session.qml
-    session/*.qml session/host/*.qml session/*.sh session/bin/korsi-panel session/niri.kdl
+    session/*.qml session/host/*.qml session/*.{sh,py} session/bin/korsi-panel session/niri.kdl
     core/Cargo.toml core/{src,tests}/*.rs
     {apps,forma,lahaf,settings,shell,shell/components,shell/host,shell/models,shell/panels}/*.qml
     {forma,lahaf,shell/models}/qmldir shell/models/*.js themes/{aurora.json,Catalog.js}
@@ -24,7 +24,7 @@ files=(
     assets/icons/{apps,lucide,papirus}/*.svg assets/icons/{lucide,papirus}/*LICENSE
     assets/wallpapers/*.webp assets/wallpapers/previews/*.webp
     {iso,storage,packaging}/README.md docs/*.md docs/images/*.webp
-    tests/*.qml tests/*.py tools/*.{sh,py} tools/requirements-art.txt
+    tests/*.{qml,py,rs} tools/*.{sh,py} tools/requirements-art.txt
 )
 for file in "${files[@]}"; do
     [[ -f $file && ! -L $file ]] || { echo "Expected a source file: $file" >&2; exit 1; }

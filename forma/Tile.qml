@@ -16,6 +16,12 @@ T.AbstractButton {
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     Accessible.name: text || hint
+    // Qt reads AbstractButton.checked when accessibility starts. Keep the
+    // model in charge of this value even when a service rejects a change.
+    Accessible.checked: checked
+    // Qt Quick's default accessible Toggle writes the button property without
+    // invoking the action. Route it through the same handler as Space instead.
+    function accessibleToggleAction() { if (enabled && visible) click() }
     opacity: enabled ? 1 : 0.46
     HoverHandler { cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
     background: Rectangle {

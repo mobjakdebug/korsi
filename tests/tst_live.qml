@@ -9,7 +9,7 @@ Item {
     width: 1280; height: 800
     LiveBar { id: bar; output: "One" }
     LiveDock { id: dock; output: "One"; width: host.width; height: 128; anchors.bottom: parent.bottom }
-    Loader { id: panel; anchors.fill: parent; active: !!Live.panel; sourceComponent: PanelScene {} }
+    Loader { id: panel; anchors.fill: parent; active: !!Live.panel; focus: active; sourceComponent: PanelScene {} }
 
     TestCase {
         id: test
@@ -27,6 +27,17 @@ Item {
         SignalSpy { id: request; target: Live; signalName: "command" }
         SignalSpy { id: pin; target: Live; signalName: "changePin" }
         SignalSpy { id: read; target: Live; signalName: "readDocuments" }
+        SignalSpy { id: lock; target: Live; signalName: "requestLock" }
+        SignalSpy { id: restart; target: Live; signalName: "restartRequested" }
+        SignalSpy { id: preview; target: Displays; signalName: "preview" }
+        SignalSpy { id: answer; target: Displays; signalName: "answer" }
+        SignalSpy { id: browse; target: Designs; signalName: "browseRequested" }
+        SignalSpy { id: cancel; target: Designs; signalName: "cancelBrowse" }
+        SignalSpy { id: transfer; target: Designs; signalName: "requested" }
+        readonly property var monitors: [
+            {name: "One", x: -1280, y: 80, width: 1280, height: 800, scale: 1, refresh: 60000},
+            {name: "Two", x: 0, y: -200, width: 1920, height: 1080, scale: 1.5, refresh: 144000}
+        ]
 
         function init() {
             failOnWarning(/.*/)
@@ -38,6 +49,9 @@ Item {
             Live.panel = ""
             Live.devices = null
             Live.devicesRequested = false
+            Live.hostAvailable = false
+            Live.lockError = ""
+            Live.screenNames = []
             Live.pinning = false
             Live.applications = applications
             Live.pins = ["foot", "uninstalled"]
@@ -47,15 +61,32 @@ Item {
             request.clear()
             pin.clear()
             read.clear()
+            lock.clear()
+            restart.clear()
+            preview.clear()
+            answer.clear()
+            browse.clear()
+            cancel.clear()
+            transfer.clear()
         }
 
         function cleanup() {
             Live.panel = ""
             Live.tray = null
             Live.devices = null
+            Live.sleeping = false
+            Live.hostLocked = false
+            Live.lockFailed()
+            Displays.finish("")
+            Designs.browsing = false
+            Designs.canBrowse = false
+            Designs.connected = false
+            Designs.pending = ""
+            Session.studioPage = "appearance"
             Live.disconnect()
             Alerts.clear()
             host.width = 1280
+            host.height = 800
         }
 
         function window(id, app, focused = false) {
@@ -109,6 +140,251 @@ Item {
             compare(Live.focused.id, "2")
             Live.activate(Live.dock[3])
             compare(request.signalArguments[2][0], ["niri", "focus", "6"])
+        }
+
+        function test_session_actions_and_drafts() {
+            Live.toggle("session")
+            verify(waitForPolish(host.Window.window))
+            verify(control("session-displays").activeFocus)
+            verify(!control("session-lock").enabled)
+            Live.lock()
+            compare(lock.count, 0)
+            keyClick(Qt.Key_Tab)
+            verify(control("session-restart").activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(control("session-cancel").activeFocus)
+            verify(control("session-cancel").Accessible.description.includes("temporary designs will be lost"))
+            compare(control("session-confirm").Accessible.description, control("session-cancel").Accessible.description)
+            compare(restart.count, 0)
+            control("session-cancel").click()
+            control("session-restart").click()
+            control("session-confirm").click()
+            compare(restart.count, 1)
+            control("session-cancel").click()
+            control("session-confirm").click()
+            compare(request.signalArguments[0][0], ["niri", "quit"])
+            verify(Profiles.preset("canvas"))
+            verify(!control("session-confirm").enabled)
+            control("session-restart").click()
+            compare(Live.panel, "studio")
+            verify(Profiles.dirty)
+        }
+
+        function test_background_controls_during_confirmation() {
+            const overview = control("live-overview"), launcher = control("live-dock-launcher")
+            function blocked() {
+                verify(!overview.enabled && !launcher.enabled)
+                const panelBefore = Live.panel
+                overview.click()
+                launcher.accessibleToggleAction()
+                compare(request.count, 0)
+                compare(Live.panel, panelBefore)
+            }
+            verify(overview.enabled && launcher.enabled)
+            Live.toggle("session", "Two")
+            control("session-restart").click()
+            blocked()
+            Live.dismiss()
+            Live.toggle("displays")
+            Displays.update(monitors)
+            Displays.start(125)
+            blocked()
+            Displays.started()
+            blocked()
+            Displays.decide(false)
+            Displays.finish("restored")
+            Live.dismiss()
+            Live.toggle("studio")
+            Profiles.preset("canvas")
+            Live.dismiss()
+            compare(Live.panel, "confirm")
+            blocked()
+            control("discard").click()
+            Live.sleeping = true
+            blocked()
+            Live.sleeping = false
+            verify(overview.enabled && launcher.enabled)
+            overview.click()
+            compare(request.count, 1)
+        }
+
+        function test_host_lock_and_resume() {
+            Live.devicesRequested = true
+            Live.toggle("session")
+            verify(!control("session-lock").enabled)
+            Live.hostAvailable = true
+            control("session-lock").click()
+            Live.lock()
+            compare(lock.count, 1)
+            verify(Live.requestingLock && !Live.asleep)
+            verify(!control("session-confirm").enabled)
+            Live.lockFailed()
+            verify(!!Live.lockError && !Live.requestingLock)
+            control("session-lock").click()
+            Live.hostLocked = true
+            compare(lock.count, 2)
+            verify(!Live.requestingLock && Live.asleep && !Live.lockError)
+            compare(Live.panel, "")
+            Live.toggle("launcher")
+            compare(Live.panel, "")
+            Alerts.post(notice(1))
+            verify(!Alerts.popup)
+            compare(Alerts.unread, 1)
+            Live.sleeping = true
+            Live.hostLocked = false
+            verify(Live.asleep)
+            Session.now = new Date(0)
+            Live.sleeping = false
+            verify(!Live.asleep && Date.now() - Session.now.getTime() < 5000)
+            verify(!Alerts.popup)
+            Live.toggle("studio")
+            verify(Profiles.preset("edge"))
+            const tile = control("theme-tide")
+            tile.forceActiveFocus(Qt.TabFocusReason)
+            Live.sleeping = true
+            verify(!tile.enabled)
+            tile.accessibleToggleAction()
+            keySequence("Ctrl+Z")
+            keySequence("Ctrl+W")
+            compare(Live.panel, "studio")
+            compare(Profiles.draft.theme, "eclipse")
+            Live.sleeping = false
+            compare(Live.panel, "studio")
+            verify(Profiles.dirty && tile.enabled && tile.activeFocus)
+            Live.dismiss()
+            const discard = control("discard")
+            Live.hostLocked = true
+            discard.click()
+            compare(Live.panel, "confirm")
+            verify(Profiles.dirty && !discard.enabled)
+            Live.hostLocked = false
+            verify(control("keep-editing").activeFocus && discard.enabled)
+        }
+
+        function test_session_focus_while_waiting_for_lock() {
+            Live.devicesRequested = true
+            Live.hostAvailable = true
+            Live.toggle("session")
+            const target = control("session-lock"), cancel = control("session-cancel")
+            keyClick(Qt.Key_Tab)
+            verify(target.activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(Live.requestingLock && !target.enabled)
+            cancel.forceActiveFocus(Qt.TabFocusReason)
+            Live.lockFailed()
+            verify(cancel.activeFocus, "A late lock failure must not move the keyboard back to Lock")
+            target.forceActiveFocus(Qt.TabFocusReason)
+            Live.hostAvailable = false
+            tryVerify(() => control("session-displays").activeFocus)
+            Live.hostAvailable = true
+            verify(control("session-displays").activeFocus)
+            control("session-confirm").forceActiveFocus(Qt.TabFocusReason)
+            Live.disconnect()
+            tryVerify(() => cancel.activeFocus)
+        }
+
+        function test_hotplug_without_focus_theft() {
+            Live.screenNames = ["One", "Two"]
+            Live.toggle("launcher", "Two")
+            const field = control("live-search")
+            field.text = "ویرایش"
+            Live.screenNames = ["One"]
+            compare(Live.output, "One")
+            Live.screenNames = ["One", "Two"]
+            compare(Live.output, "One")
+            compare(field.text, "ویرایش")
+            Live.dismiss()
+            Live.toggle("launcher")
+            compare(control("live-search").text, "")
+            Live.dismiss()
+            Live.toggle("displays", "gone")
+            Displays.update(monitors)
+            compare(Displays.selected.name, "One")
+            verify(waitForPolish(host.Window.window))
+            const left = control("display-0"), right = control("display-1")
+            verify(left.x + left.width < right.x && left.y > right.y)
+            verify(left.activeFocus)
+            keyClick(Qt.Key_Right)
+            compare(Displays.selected.name, "Two")
+            compare(right.Accessible.checked, true)
+            verify(right.activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(Displays.selected.name, "Two")
+            keyClick(Qt.Key_Left)
+            verify(left.activeFocus && left.Accessible.checked)
+            keyClick(Qt.Key_Left)
+            verify(right.activeFocus && right.Accessible.checked)
+            verify(!control("move-to-display").enabled)
+            const id = "9007199254740993"
+            Live.update({workspaces: [Object.assign({}, spaces[0], {activeWindow: id})], windows: [window(id, "edit")]})
+            control("focus-display").click()
+            control("move-to-display").click()
+            compare(request.signalArguments[0][0], ["niri", "monitor", "Two"])
+            compare(request.signalArguments[1][0], ["niri", "move-to-monitor", id, "Two"])
+            Displays.update([monitors[0]])
+            compare(Displays.selected.name, "One")
+            tryVerify(() => control("display-0").activeFocus)
+            Displays.update(null)
+            verify(!Displays.selected && !!Displays.error)
+            tryVerify(() => control("display-refresh").activeFocus)
+            compare(control("display-refresh").Accessible.description, Displays.error)
+            Displays.update(monitors)
+            wait(20)
+            verify(control("display-refresh").activeFocus)
+            verify(Live.interactive)
+            keyClick(Qt.Key_Escape, Qt.ShiftModifier)
+            compare(Live.panel, "displays")
+            keyClick(Qt.Key_Escape)
+            compare(Live.panel, "")
+        }
+
+        function test_display_confirmation_and_interruption() {
+            host.width = 720; host.height = 500
+            Live.screenNames = ["One", "Two"]
+            Live.toggle("displays")
+            Displays.update(monitors)
+            verify(!Displays.fits(Displays.selected, 175))
+            Displays.start(175)
+            Displays.start(100)
+            compare(preview.count, 0)
+            control("display-scale-125").click()
+            compare(Array.from(preview.signalArguments[0]), ["One", "1", "125"])
+            Displays.start(150)
+            Displays.decide(true)
+            compare(preview.count, 1)
+            compare(answer.count, 0)
+            Displays.started()
+            compare(Displays.seconds, 15)
+            tryVerify(() => control("display-revert").activeFocus)
+            compare(control("display-revert").Accessible.description, "Restore 100% on One.")
+            keyClick(Qt.Key_Tab)
+            verify(control("display-keep").activeFocus)
+            compare(control("display-keep").Accessible.description, "Keep 125% on One until this session ends.")
+            keyClick(Qt.Key_Space)
+            compare(answer.signalArguments[0][0], true)
+            Live.dismiss()
+            compare(answer.count, 1)
+            Displays.finish("kept")
+            verify(!Profiles.dirty)
+            tryVerify(() => control("display-0").activeFocus)
+            for (const reason of ["escape", "removed", "unreadable", "sleep", "disconnect"]) {
+                Live.screenNames = ["One", "Two"]
+                Live.panel = "displays"
+                Displays.update(monitors)
+                Displays.selection = "One"
+                Displays.start(125)
+                Displays.started()
+                if (reason === "escape") keyClick(Qt.Key_Escape)
+                else if (reason === "removed") Live.screenNames = ["Two"]
+                else if (reason === "unreadable") Displays.update(null)
+                else if (reason === "sleep") { Live.sleeping = true; Live.sleeping = false }
+                else Live.disconnect()
+                verify(Displays.deciding, reason)
+                compare(answer.signalArguments[answer.count - 1][0], false)
+                Displays.finish("restored")
+            }
+            compare(answer.count, 6)
+            verify(!Displays.trial && !Profiles.dirty)
         }
 
         function test_pin_limit_and_overflow() {
@@ -277,6 +553,105 @@ Item {
             compare(Alerts.unread, 0)
         }
 
+        function test_notification_focus_during_updates() {
+            host.height = 500
+            const files = notice(1)
+            let invoked = false
+            files.actions = [{identifier: "show", text: "Show folder", invoke: () => { invoked = true }}]
+            Alerts.post(files)
+            Live.toggle("notifications")
+            verify(control("alerts-quiet").activeFocus)
+            keyClick(Qt.Key_Tab)
+            const action = "notification-action-1-show"
+            verify(control(action).activeFocus)
+            verify(control(action).Accessible.description.includes("Files: Title 1"))
+            // Incoming and expired messages rebuild the groups. Never move a
+            // pending keyboard action to a different app's notification.
+            Alerts.post(notice(2, "Mail"))
+            tryVerify(() => control(action).activeFocus)
+            Alerts.closed(2, true)
+            tryVerify(() => control(action).activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(invoked && !Live.panel)
+            Live.toggle("notifications")
+            keyClick(Qt.Key_Tab)
+            verify(control("dismiss-2").activeFocus)
+            keyClick(Qt.Key_Tab)
+            verify(control(action).activeFocus)
+            Alerts.closed(1, true)
+            tryVerify(() => control("alerts-quiet").activeFocus)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Tab)
+            const dismiss = control("dismiss-1")
+            verify(dismiss.activeFocus)
+            compare(dismiss.Accessible.name, "Dismiss Title 1")
+            compare(dismiss.Accessible.description, "Files: <b>plain text</b>")
+            keyClick(Qt.Key_Space)
+            tryVerify(() => control("alerts-quiet").activeFocus)
+            compare(Alerts.history.map(n => n.id), [2])
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            verify(control("live-clear").activeFocus)
+            keyClick(Qt.Key_Space)
+            tryVerify(() => control("alerts-quiet").activeFocus)
+            compare(Alerts.history.length, 0)
+        }
+
+        function test_browse_requires_confirmation() {
+            Designs.connected = true
+            Session.studioPage = "profiles"
+            Live.toggle("studio")
+            control("import-design").click()
+            const field = control("design-field"), choose = control("browse-design")
+            verify(!choose.visible)
+            Designs.canBrowse = true
+            verify(choose.visible && field.activeFocus)
+            field.text = "/keep/my file.json"
+            choose.click()
+            verify(Designs.browsing && Profiles.busy)
+            verify(!bar.enabled && !dock.enabled)
+            verify(!control("page-layout").enabled)
+            control("page-layout").click()
+            compare(Session.studioPage, "profiles")
+            compare(browse.signalArguments[0][0], false)
+            verify(!control("confirm-design").enabled)
+            Live.toggle("studio")
+            compare(cancel.count, 1)
+            Designs.picked({cancelled: true})
+            verify(bar.enabled && dock.enabled)
+            compare(field.text, "/keep/my file.json")
+            verify(field.activeFocus && !Designs.error)
+            choose.click()
+            Designs.picked({path: "https://example.org/design.json"})
+            verify(!!Designs.error && !Profiles.busy)
+            compare(field.text, "/keep/my file.json")
+            choose.click()
+            Designs.picked({path: "/home/owner/کرسی ۲.json"})
+            compare(field.text, "/home/owner/کرسی ۲.json")
+            verify(!Designs.error && !Profiles.dirty && !Profiles.busy)
+            compare(transfer.count, 0)
+            keyClick(Qt.Key_Return)
+            compare(transfer.signalArguments[0][0], ["read-file", field.text])
+            Designs.finish(false, null)
+            control("cancel-design").click()
+            verify(control("import-design").activeFocus)
+            control("export-design").click()
+            choose.click()
+            compare(browse.signalArguments[3][0], true)
+            Designs.picked({path: "/tmp/export.json"})
+            compare(transfer.count, 1)
+            control("confirm-design").click()
+            compare(transfer.signalArguments[1][0].slice(0, 2), ["write-file", "/tmp/export.json"])
+            Designs.finish(true, null)
+            verify(!Designs.dialogOpen && !Profiles.busy)
+            verify(control("export-design").activeFocus)
+            control("import-design").click()
+            keyClick(Qt.Key_Return)
+            Designs.finish(true, Object.assign({}, Profiles.defaults, {uiScale: 110}))
+            verify(control("import-design").activeFocus && Profiles.dirty)
+            keySequence("Ctrl+Z")
+            verify(!Profiles.dirty)
+        }
+
         function test_transient_and_expiration() {
             Alerts.post(notice(1, "Files", 100))
             Alerts.post(notice(2, "Files", 80, true))
@@ -296,30 +671,118 @@ Item {
 
         function test_unavailable_and_shared_quiet() {
             Live.toggle("quick")
+            verify(control("live-quiet").activeFocus)
             for (const name of ["wifi", "bluetooth", "power", "mute", "volume", "brightness"])
                 verify(!control("live-" + name).enabled, name)
             compare(control("live-wifi").detail, "Disabled")
             Live.devicesRequested = true
             compare(control("live-wifi").detail, "Unavailable")
-            control("live-quiet").click()
+            keyClick(Qt.Key_Space)
             verify(Alerts.quiet)
+            keyClick(Qt.Key_Tab)
+            verify(control("quick-keyboard").activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(request.signalArguments[0][0], ["niri", "keyboard"])
+            keyClick(Qt.Key_Tab)
+            verify(control("quick-studio").activeFocus)
             Live.toggle("notifications")
-            verify(control("alerts-quiet").value)
-            control("alerts-quiet").click()
+            verify(control("alerts-quiet").value && control("alerts-quiet").activeFocus)
+            keyClick(Qt.Key_Space)
             verify(!Alerts.quiet)
+        }
+
+        function test_device_focus_during_updates() {
+            const devices = {hasWifi: true, wifi: true, wifiDetail: "Studio", hasBluetooth: true,
+                bluetooth: true, connections: 1, changingWifi: false, changingBluetooth: false,
+                dbus: "gdbus", power: "balanced", changingPower: false, refreshing: false,
+                battery: -1, charging: false, brightness: 60, requestedBrightness: 0,
+                audio: {volume: .64, muted: false}, outputName: "Speakers", needsRestart: false,
+                refresh: () => {}}
+            Live.devicesRequested = true
+            Live.devices = devices
+            Live.toggle("quick")
+            const quiet = control("live-quiet")
+            verify(quiet.activeFocus)
+            for (const [name, pending, missing] of [
+                ["wifi", "changingWifi", {hasWifi: false}],
+                ["bluetooth", "changingBluetooth", {hasBluetooth: false}],
+                ["power", "changingPower", {power: ""}],
+                ["volume", "", {audio: null}], ["mute", "", {audio: null}],
+                ["brightness", "", {brightness: -1}]]) {
+                const target = control("live-" + name)
+                target.forceActiveFocus(Qt.TabFocusReason)
+                verify(target.activeFocus, name)
+                if (pending) {
+                    Live.devices = Object.assign({}, devices, {[pending]: true})
+                    verify(!target.enabled)
+                    Live.devices = devices
+                    verify(target.activeFocus, name + " after completion")
+                    Live.devices = Object.assign({}, devices, {[pending]: true})
+                    quiet.forceActiveFocus(Qt.TabFocusReason)
+                    Live.devices = devices
+                    verify(quiet.activeFocus, name + " after moving elsewhere")
+                    target.forceActiveFocus(Qt.TabFocusReason)
+                }
+                Live.devices = Object.assign({}, devices, missing)
+                verify(!target.enabled)
+                tryVerify(() => quiet.activeFocus, 500, name + " after disconnection")
+                Live.devices = devices
+                verify(quiet.activeFocus, name + " after reconnection")
+            }
+            const keyboard = control("quick-keyboard")
+            keyboard.forceActiveFocus(Qt.TabFocusReason)
+            Live.disconnect()
+            tryVerify(() => quiet.activeFocus)
+        }
+
+        function test_rejected_brightness_change() {
+            const devices = {battery: -1, charging: false, brightness: 60, requestedBrightness: 0,
+                refresh: () => {}, refreshing: false, hasWifi: false, hasBluetooth: false, power: "",
+                wifi: false, bluetooth: false, changingWifi: false, changingBluetooth: false, changingPower: false,
+                setBrightness: percent => { Live.devices = Object.assign({}, devices, {requestedBrightness: percent}) }}
+            Live.devicesRequested = true
+            Live.devices = devices
+            Live.toggle("quick")
+            const slider = control("live-brightness")
+            slider.forceActiveFocus(Qt.TabFocusReason)
+            compare(slider.value, 60)
+            keyClick(Qt.Key_Right)
+            compare(slider.value, 61)
+            compare(Live.devices.requestedBrightness, 61)
+            // A denied write is followed by a fresh reading of the same value.
+            // The thumb and the next key press must start at the device level.
+            Live.devices = devices
+            compare(slider.value, 60)
+            keyClick(Qt.Key_Left)
+            compare(Live.devices.requestedBrightness, 59)
+            Live.devices = Object.assign({}, devices, {brightness: 59})
+            compare(slider.value, 59)
+            verify(slider.activeFocus)
         }
 
         function test_studio_confirmation() {
             Live.toggle("unsupported")
             compare(Live.panel, "")
             Live.toggle("studio", "Two")
+            verify(control("page-appearance").activeFocus)
+            keyClick(Qt.Key_Down)
+            verify(control("page-layout").activeFocus)
             verify(Profiles.preset("canvas"))
             Live.toggle("launcher")
             compare(Live.panel, "confirm")
             compare(Live.output, "Two")
-            Live.dismiss()
+            verify(control("keep-editing").activeFocus)
+            verify(control("keep-editing").Accessible.description.includes("until the shell restarts"))
+            keyClick(Qt.Key_Space)
             compare(Live.panel, "studio")
+            verify(control("page-layout").activeFocus)
             Profiles.persistent = true
+            keyClick(Qt.Key_Escape)
+            verify(control("keep-editing").Accessible.description.includes("last saved design"))
+            keyClick(Qt.Key_Tab)
+            verify(control("discard").activeFocus)
+            keyClick(Qt.Key_Escape)
+            verify(Profiles.dirty)
             Profiles.apply()
             Live.dismiss()
             compare(Live.panel, "studio")

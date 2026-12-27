@@ -24,10 +24,10 @@ RowLayout {
         Accessible.name: root.audio ? "Volume" : "Brightness"
         from: root.audio ? 0 : 20
         to: 100
-        value: root.level
-        onMoved: {
-            if (root.audio) Session.volume = Math.round(value)
-            else Session.brightness = Math.round(value)
+        modelValue: root.level
+        onEdited: newValue => {
+            if (root.audio) Session.volume = newValue
+            else Session.brightness = newValue
         }
     }
     F.Label {

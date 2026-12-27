@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic as Controls
 import "../../forma" as F
 import "../models"
 import "../models/Calculator.js" as Calculator
@@ -42,39 +41,17 @@ Item {
         else if (entry.symbol) Session.togglePanel(entry.id)
         else Session.open(entry.id)
     }
-    Controls.TextField {
+    F.SearchField {
         id: search
         objectName: "launcher-search"
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
-        height: 48
-        focus: true
-        maximumLength: 128
         placeholderText: "Search apps, wallpapers, actions or calculate…"
-        Accessible.name: "Search the desktop"
-        color: F.Style.text
-        placeholderTextColor: F.Style.muted
-        selectionColor: F.Style.accent
-        selectedTextColor: F.Style.accentInk
-        font.family: F.Style.font; font.pixelSize: 15
-        leftPadding: 44; rightPadding: 42
-        background: Rectangle {
-            radius: 9; color: F.Style.surface
-            border.color: search.activeFocus ? F.Style.accent : F.Style.border
-        }
-        F.Icon {
-            anchors { left: parent.left; leftMargin: 15; verticalCenter: parent.verticalCenter }
-            symbol: "search"; size: 19; color: F.Style.muted
-        }
-        F.Action {
-            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-            visible: !!search.text; symbol: "x"; flat: true; iconSize: 15; hint: "Clear search"
-            onClicked: { search.clear(); search.forceActiveFocus() }
-        }
-        Keys.onDownPressed: root.select(root.query ? 1 : 4)
-        Keys.onUpPressed: root.select(root.query ? -1 : -4)
-        Keys.onLeftPressed: event => { if (!root.query) root.select(-1); else event.accepted = false }
-        Keys.onRightPressed: event => { if (!root.query) root.select(1); else event.accepted = false }
-        onAccepted: root.activate(root.results[root.selected])
+        selectionDescription: root.results[root.selected]
+            ? root.results[root.selected].title + ", " + (root.selected + 1) + " of " + root.results.length : "No results"
+        Keys.onDownPressed: event => { event.accepted = !composing; if (event.accepted) root.select(root.query ? 1 : 4) }
+        Keys.onUpPressed: event => { event.accepted = !composing; if (event.accepted) root.select(root.query ? -1 : -4) }
+        Keys.onLeftPressed: event => { if (!root.query && !composing) root.select(-1); else event.accepted = false }
+        Keys.onRightPressed: event => { if (!root.query && !composing) root.select(1); else event.accepted = false }
+        onAccepted: if (!composing) root.activate(root.results[root.selected])
     }
     F.Label {
         x: 24; y: 86
@@ -102,7 +79,9 @@ Item {
                 active: root.selected === index && search.activeFocus
                 text: modelData.title
                 onClicked: root.activate(modelData)
-                onHoveredChanged: if (hovered) root.selected = index
+                // Opening from the keyboard can put an arbitrary tile under
+                // a stationary pointer. Hover feedback belongs to the tile.
+                onVisualFocusChanged: if (visualFocus) root.selected = index
                 Column {
                     anchors.centerIn: parent
                     spacing: 8
@@ -125,7 +104,7 @@ Item {
         model: root.query ? root.results : []
         boundsBehavior: Flickable.StopAtBounds
         spacing: 2
-        F.ListHover { view: list; onMoved: index => root.selected = index }
+        F.ListHover { view: list; enabled: !search.composing; onMoved: index => root.selected = index }
         delegate: F.MenuRow {
             required property var modelData
             required property int index
@@ -137,6 +116,10 @@ Item {
             iconSize: modelData.symbol ? 21 : 32
             suffix: modelData.id === "calculator" ? "Enter to select result" : modelData.symbol ? "Action" : modelData.icon ? "Application" : "Wallpaper"
             active: root.selected === index
+            Accessible.role: Accessible.ListItem
+            Accessible.selected: active
+            Accessible.onPressAction: if (visible && enabled) click()
+            onVisualFocusChanged: if (visualFocus) { root.selected = index; list.positionViewAtIndex(index, ListView.Contain) }
             onClicked: root.activate(modelData)
         }
         F.Label {

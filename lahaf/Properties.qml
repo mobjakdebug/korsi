@@ -96,12 +96,12 @@ Column {
                         opacity: row.enabled ? 1 : .5
                         F.Slider {
                             objectName: "slider-" + row.key
-                            Accessible.name: (row.modelData.widget || "") + " " + row.modelData.label
+                            Accessible.name: (row.modelData.widget ? row.modelData.widget + " " : "") + row.modelData.label
                             Layout.fillWidth: true
                             from: Profiles.ranges[row.key][0]
                             to: Profiles.ranges[row.key][1]
-                            value: Profiles.draft[row.key]
-                            onMoved: Profiles.edit(row.key, Math.round(value), pressed)
+                            modelValue: Profiles.draft[row.key]
+                            onEdited: newValue => Profiles.edit(row.key, newValue, pressed)
                             onPressedChanged: if (!pressed) Profiles.endGesture()
                         }
                         F.Label {

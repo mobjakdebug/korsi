@@ -12,9 +12,7 @@ use std::time::Duration;
 
 const FRAME_LIMIT: u64 = 8 * 1024 * 1024;
 
-// The only interpolated strings come from the shipped palette or fixed KDL
-// keywords. No user-supplied paths or commands are part of this include.
-pub fn style(p: &Value) -> Result<()> {
+pub(crate) fn session_dir() -> Result<PathBuf> {
     let dir = PathBuf::from(env::var_os("KORSI_SESSION_DIR").ok_or("no session directory")?);
     let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("no runtime directory")?);
     if !runtime.is_absolute()
@@ -26,6 +24,13 @@ pub fn style(p: &Value) -> Result<()> {
     {
         return Err("unexpected session directory".into());
     }
+    Ok(dir)
+}
+
+// The only interpolated strings come from the shipped palette or fixed KDL
+// keywords. No user-supplied paths or commands are part of this include.
+pub fn style(p: &Value) -> Result<()> {
+    let dir = session_dir()?;
     let theme = profile::catalog()["themes"]
         .as_array()
         .unwrap()
@@ -118,7 +123,7 @@ fn frame(reader: &mut impl BufRead) -> Result<Value> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn request(data: Value) -> Result<BufReader<UnixStream>> {
+fn exchange(data: Value) -> Result<(BufReader<UnixStream>, Value)> {
     let path = env::var_os("NIRI_SOCKET").ok_or("NIRI_SOCKET is missing")?;
     let mut socket = UnixStream::connect(path)?;
     socket.set_read_timeout(Some(Duration::from_secs(3)))?;
@@ -126,7 +131,17 @@ fn request(data: Value) -> Result<BufReader<UnixStream>> {
     writeln!(socket, "{data}")?;
     let mut reader = BufReader::new(socket);
     let reply = frame(&mut reader)?;
-    if reply["Ok"] != "Handled" {
+    let result = reply.get("Ok").ok_or("Niri rejected the request")?;
+    Ok((reader, result.clone()))
+}
+
+pub(crate) fn query(data: Value) -> Result<Value> {
+    Ok(exchange(data)?.1)
+}
+
+fn request(data: Value) -> Result<BufReader<UnixStream>> {
+    let (reader, result) = exchange(data)?;
+    if result != "Handled" {
         return Err("Niri rejected the request".into());
     }
     reader.get_ref().set_read_timeout(None)?;
@@ -137,6 +152,12 @@ pub fn action(args: &[&str]) -> Result<()> {
     let action = match args {
         ["workspace", id] => json!({"FocusWorkspace":{"reference":{"Id": id.parse::<u64>()?}}}),
         ["focus", id] => json!({"FocusWindow":{"id": id.parse::<u64>()?}}),
+        ["monitor", output] if crate::displays::connector(output) => {
+            json!({"FocusMonitor":{"output":output}})
+        }
+        ["move-to-monitor", id, output] if crate::displays::connector(output) => {
+            json!({"MoveWindowToMonitor":{"id":id.parse::<u64>()?,"output":output}})
+        }
         ["keyboard"] => json!({"SwitchLayout":{"layout":"Next"}}),
         ["overview"] => json!({"ToggleOverview":{}}),
         ["quit"] => json!({"Quit":{"skip_confirmation":false}}),
@@ -154,7 +175,7 @@ fn workspace(w: &Value) -> Option<Value> {
     Some(json!({
         "id":id(&w["id"])?, "index":w["idx"].as_u64()?, "name":w["name"],
         "output":w["output"], "focused":w["is_focused"], "active":w["is_active"],
-        "urgent":w["is_urgent"]
+        "urgent":w["is_urgent"], "activeWindow":id(&w["active_window_id"])
     }))
 }
 
@@ -200,6 +221,11 @@ impl State {
                         w["focused"] = selected;
                     }
                 }
+            }
+            "WorkspaceActiveWindowChanged" => {
+                let target = id(&change["workspace_id"])?;
+                let space = self.workspaces.iter_mut().find(|w| w["id"] == target)?;
+                space["activeWindow"] = json!(id(&change["active_window_id"]));
             }
             "WorkspaceUrgencyChanged" | "WindowUrgencyChanged" => {
                 let items = if kind.starts_with("Workspace") {

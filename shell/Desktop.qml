@@ -37,11 +37,21 @@ Item {
         if (initialView === "welcome" || initialView === "settings") Session.open(initialView)
         else if (initialView !== "desktop") Session.customize()
     }
+    // The Qt and Quickshell hosts both expose the actual preview window here.
+    Connections {
+        target: desktop.Window.window
+        function onClosing(event) {
+            if (!Session.acceptClose()) event.accepted = false
+        }
+    }
 
     // Consume reserved chords even in a modal: otherwise Ctrl+Space can
     // reach a focused button as Space and apply or discard a draft.
+    readonly property var editor: Window.window ? Window.window.activeFocusItem : null
+    readonly property bool composing: !!editor && !!editor.preeditText
     component DesktopShortcut: Shortcut {
         signal invoked()
+        enabled: !desktop.composing
         onActivated: if (desktop.enabled && !panels.modal) invoked()
     }
     DesktopShortcut { sequence: "Ctrl+" + Session.launcherKey; onInvoked: Session.togglePanel("launcher") }
@@ -50,8 +60,8 @@ Item {
     DesktopShortcut { sequence: "Ctrl+Shift+Q"; onInvoked: Session.togglePanel("quick") }
     DesktopShortcut { sequence: "Ctrl+D"; onInvoked: Session.showDesktop() }
     DesktopShortcut { sequence: "Ctrl+Tab"; onInvoked: Session.togglePanel("overview") }
-    Shortcut { sequence: "Escape"; enabled: desktop.enabled && !Designs.dialogOpen; onActivated: desktop.dismissOverlay() }
-    Shortcut { sequence: "Ctrl+W"; enabled: desktop.enabled; onActivated: desktop.dismissOverlay() }
+    Shortcut { sequence: "Escape"; enabled: desktop.enabled && !Designs.dialogOpen && !desktop.composing; onActivated: desktop.dismissOverlay() }
+    Shortcut { sequence: "Ctrl+W"; enabled: desktop.enabled && !desktop.composing; onActivated: desktop.dismissOverlay() }
     Shortcut { sequence: "F11"; enabled: desktop.enabled; onActivated: Session.fullscreenRequested() }
     DesktopShortcut { sequence: "Ctrl+1"; onInvoked: Session.switchTo(0) }
     DesktopShortcut { sequence: "Ctrl+2"; onInvoked: Session.switchTo(1) }
@@ -62,11 +72,11 @@ Item {
         delegate: Shortcut {
             required property int index
             sequence: "Ctrl+Shift+" + (index + 1)
-            enabled: desktop.enabled && !!Session.activeId && (!Session.panel || Session.panel === "overview")
+            enabled: desktop.enabled && !desktop.composing && !!Session.activeId && (!Session.panel || Session.panel === "overview")
             onActivated: Session.moveActiveTo(index)
         }
     }
-    readonly property bool editing: enabled && !Session.panel && !widgets.activeFocus && Session.activeId === "studio" && !Designs.dialogOpen
+    readonly property bool editing: enabled && !composing && !Session.panel && !widgets.activeFocus && Session.activeId === "studio" && !Designs.dialogOpen
     Shortcut { sequence: "Ctrl+Z"; enabled: desktop.editing; onActivated: Profiles.undo() }
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: desktop.editing; onActivated: Profiles.redo() }
     Shortcut { sequence: "Ctrl+S"; enabled: desktop.editing; onActivated: Profiles.apply() }
@@ -104,6 +114,7 @@ Item {
     }
     Widgets {
         id: widgets
+        enabled: !panels.modal
         onCalendarRequested: Session.togglePanel("calendar")
         onNotesRequested: Session.open("editor")
         x: desktop.normalArea.x
@@ -113,6 +124,9 @@ Item {
     }
     Item {
         id: workspace
+        // The overlay intercepts pointer events, but a screen reader can
+        // still invoke actions on the controls beneath it unless disabled.
+        enabled: !panels.modal
         anchors.fill: parent
         Repeater {
             model: Session.apps
@@ -132,6 +146,7 @@ Item {
     }
     F.Action {
         objectName: "return-to-studio"
+        enabled: !panels.modal
         visible: Session.previewing
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: desktop.bottomInset + desktop.south + 12 }
         primary: true
@@ -151,8 +166,12 @@ Item {
         }
         onWheel: event => event.accepted = true
     }
-    Bar { id: bar; objectName: "bar" }
-    Dock { id: dock; objectName: "dock" }
+    Item {
+        anchors.fill: parent
+        enabled: !panels.modal
+        Bar { id: bar; objectName: "bar" }
+        Dock { id: dock; objectName: "dock" }
+    }
     Panels {
         id: panels
         anchors.fill: parent
@@ -171,17 +190,25 @@ Item {
         border.color: F.Style.border
         Behavior on opacity { NumberAnimation { duration: F.Style.fast } }
         F.Shadow { depth: 4 }
-        F.Label { id: toastText; anchors.centerIn: parent; width: parent.width - 36; size: 13; weight: Font.Medium }
+        F.Label {
+            id: toastText
+            anchors.centerIn: parent; width: parent.width - 36; size: 13; weight: Font.Medium
+            Accessible.role: Accessible.AlertMessage
+        }
         Timer { id: toastTimer; interval: 2600 }
     }
     Connections {
         target: Session
-        function onToast(message) { toastText.text = message; toastTimer.restart() }
+        function onToast(message) {
+            toastText.text = message
+            toastTimer.restart()
+            if (!Session.panel) toastText.Accessible.announce(message)
+        }
     }
     Connections {
         target: Profiles
         function onFinished(success, message) {
-            Session.panel = ""
+            if (Session.panel === "confirm") Session.panel = ""
             if (success && Session.closeAfterSave) Session.close("studio")
             Session.closeAfterSave = false
             if (success) Session.notify("Lahaf Studio", message, "studio")

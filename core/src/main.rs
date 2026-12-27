@@ -1,4 +1,5 @@
 mod applications;
+mod displays;
 mod library;
 mod niri;
 mod performance;
@@ -18,6 +19,9 @@ fn run() -> Result<()> {
         ["info"] => profile::show(&Store::user()?.export()?),
         ["performance", "watch"] => performance::watch()?,
         ["niri", "watch"] => niri::watch()?,
+        ["niri", "displays"] => println!("{}", displays::list()?),
+        ["niri", "try-scale", name, before, percent] => displays::preview(name, before, percent)?,
+        ["niri", "guard-scale", name, before, percent] => displays::guard(name, before, percent)?,
         ["niri", "style", data] => niri::style(&profile::decode(data.as_bytes())?)?,
         ["niri", action @ ..] => niri::action(action)?,
         ["apps", "list"] => println!("{}", applications::list()),

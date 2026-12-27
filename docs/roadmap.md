@@ -1,8 +1,25 @@
 # Korsi Linux roadmap
 
-**Aurora** is the codename for Korsi Linux 1.0. The current milestone, **0.3 · Lahaf**, brings the same visual editor to the windowed preview and the nested Wayland desktop. You can try either while keeping your existing desktop and login choices. Fedora 45 on x86-64 UEFI remains the distribution target.
+**Aurora** is the codename for Korsi Linux 1.0. Fedora 45 on x86-64 UEFI remains the distribution target. You can try Korsi in a window or a nested Wayland session while keeping your existing desktop and login choices.
 
-## 0.3 · Lahaf
+## 0.4 · Daily use
+
+**Development build: `0.4.0-dev.1`.** The work below runs on the existing desktop. The [automated checks](testing.md) cover virtual displays and services. Physical workstation validation is still open.
+
+| Area | In this build | What still needs a workstation |
+| --- | --- | --- |
+| [Session](images/live-session.webp) | Private startup and cleanup, confirmed shell restart, return to the running app and a way out if startup fails | Repeated starts, exits and interruptions under different host desktops |
+| Lock and sleep | Opt-in host lock request, separate lock hint, timeout warning, panel and draft handling over sleep and wake | Verify the host’s authentication screen, failed lock requests, lid switches and real suspend cycles |
+| [Displays](images/live-displays.webp) | Output map, monitor focus, moving the active window, [guarded scale changes](images/live-try-scale.webp) and panel migration | Mixed-DPI monitors, docking and unplug during a trial on Niri’s hardware backend |
+| Design exchange | XDG FileChooser, editable path, explicit confirmation and manual entry when unavailable | Portal activation and focus return under Fedora desktop backends |
+| Input and access | [Opt-in host AT-SPI](architecture.md#keyboard-and-assistive-technology), launcher announcements, accessible control actions, keyboard navigation in Studio and shell panels, Persian composition with Fcitx 5 | Host input method configuration, screen reader announcements, magnification and keyboard-only day-to-day use |
+| Device recovery | Bounded requests, manual refresh, private PipeWire reconnection and a restart prompt for replaced device services | Physical radios, batteries, audio routes, backlights, permissions and power profiles |
+
+Before declaring 0.4 ready, record [workstation results](testing.md#workstation-validation) with the host, versions, devices, expected behavior and any recovery needed. Keep access to the host’s own lock and login controls throughout. Korsi does not install a login entry or provide its own authentication screen in this build.
+
+## Earlier milestones
+
+### 0.3 · Lahaf
 
 | Step | What you can do | How to verify it |
 | --- | --- | --- |
@@ -12,20 +29,6 @@
 | 4. Undo and recovery | Jump through [edit history](images/history.webp), recover a failed draft in Redo and start with temporary defaults. | Run the [host checks](testing.md#quickshell-preview) for stale saves, interrupted writes, safe mode and confirmed repair. |
 | 5. Measurement | Compare local CPU and memory readings or time a transition. | Set a baseline, change one option and wait for fresh samples. See the [measurement limits](architecture.md#performance-readings). |
 | 6. Integration | Use both preview hosts and nested Niri, with a portable source archive. | Run the [test matrix](testing.md) with software and OpenGL rendering, virtual services and Xwayland. Build twice and compare the archives. |
-
-## Next: 0.4 · Daily use
-
-The next milestone needs workstation testing. Priorities are session startup and shutdown, secure locking, portals, mixed-scale displays, hotplug, suspend and resume. Exercise input methods, keyboard navigation, assistive technology and real device controls, including permission failures and service loss. Keep existing login sessions available throughout.
-
-## Earlier milestones
-
-### 0.1 · Design foundation
-
-- [x] Original Korsi identity, bundled typography, application artwork and six wallpaper pairs.
-- [x] Forma controls and the Eclipse, Porcelain, Tide and Contrast palettes.
-- [x] Flow, Edge, Focus and Canvas in a windowed QML desktop, with live editing in Lahaf Studio.
-- [x] Keyboard navigation, simulated workspaces and applications, in-memory drafts and optional local Rust profile storage.
-- [x] Automated asset, control, interaction and recovery checks; screenshots from the running preview.
 
 ### 0.2 · Working shell
 
@@ -38,7 +41,13 @@ The next milestone needs workstation testing. Priorities are session startup and
 | 5. Quick settings | Keep device access opt-in. Reflect actual service state and disable missing capabilities. | `--services` checks a private audio sink, simulated radios and battery, and backlight and power command fixtures. |
 | 6. Integration | Share a validated design with the preview. Document reproducible checks and a portable source archive. | Exercise Studio, recovery, scaling and the [test matrix](testing.md). Compare two source builds with the same timestamp. |
 
-The nested shell is a development environment. Device tests use virtual services. The [architecture](architecture.md) describes the host boundaries and which changes persist.
+### 0.1 · Design foundation
+
+- [x] Original Korsi identity, bundled typography, application artwork and six wallpaper pairs.
+- [x] Forma controls and the Eclipse, Porcelain, Tide and Contrast palettes.
+- [x] Flow, Edge, Focus and Canvas in a windowed QML desktop, with live editing in Lahaf Studio.
+- [x] Keyboard navigation, simulated workspaces and applications, in-memory drafts and optional local Rust profile storage.
+- [x] Automated asset, control, interaction and recovery checks; screenshots from the running preview.
 
 ## Remaining gates toward 1.0
 

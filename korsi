@@ -10,12 +10,18 @@ done
 
 command_name=${1:-customize}
 devices=0
+accessibility=0
 safe=0
-if [[ -n $backend && $("$backend" --version) != 'korsi-core 0.3.0' ]]; then
-    echo 'Ignoring an older backend. Rebuild with ./tools/build.sh for Korsi 0.3.' >&2
+version=0.4.0-dev.1
+if [[ -n $backend && $("$backend" --version) != "korsi-core $version" ]]; then
+    echo "Ignoring an incompatible backend. Rebuild with ./tools/build.sh for Korsi $version." >&2
     backend=''
 fi
-session_tools=(niri dbus-run-session dbus-update-activation-environment gio)
+session_tools=(niri dbus-run-session dbus-update-activation-environment gio setsid)
+session_usage() {
+    echo 'Usage: ./korsi session [--devices|--safe-mode] [--accessibility]' >&2
+    exit 2
+}
 # A local development prefix may supply missing programs. Prefer installed
 # tools and desktop entries, and keep this path out of the windowed preview.
 if [[ $command_name =~ ^(doctor|session|apps)$ && -d $root/build/wayland/bin ]]; then
@@ -27,11 +33,12 @@ fi
 case "$command_name" in
     --help|-h)
         cat <<'EOF'
-Korsi Desktop 0.3 · Aurora
+Korsi Desktop 0.4 · Aurora development preview
 
   ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
   ./korsi safe-mode                               Start with shipped defaults, no writes
-  ./korsi session [--devices|--safe-mode]         Start a nested Niri Wayland session
+  ./korsi session [--devices|--safe-mode] [--accessibility]
+                                                  Start a nested Niri Wayland session
   ./korsi info                                    Show the saved desktop design
   ./korsi profile list|apply NAME|restore          Manage the shared design
   ./korsi profile copy NAME|rename OLD NEW         Save a named copy or rename it
@@ -44,10 +51,13 @@ Korsi Desktop 0.3 · Aurora
 KORSI_HOST=qt selects the in-memory Qt host. KORSI_HOST=qs requires Quickshell.
 By default, Korsi prefers Quickshell and falls back to Qt Quick.
 The session requires Quickshell, Niri and korsi-core. --devices enables real
-system controls. Launched applications always run as your user.
+system controls and host lock requests. Launched applications run as your user.
+Alt+D opens Displays. Alt+Shift+S opens Session. Host locking requires logind.
+--accessibility connects nested apps to the host AT-SPI bus. Use Quickshell
+0.3.2+ for shell accessibility. This works independently of --devices.
 EOF
         exit 0 ;;
-    --version) echo 'Korsi Desktop 0.3.0 (Aurora)'; exit 0 ;;
+    --version) echo "Korsi Desktop $version (Aurora)"; exit 0 ;;
     info|profile|apps)
         if [[ $command_name == apps && ! ${2:-} =~ ^(list|pins|restore-pins)$ ]]; then
             echo 'Usage: ./korsi apps list|pins|restore-pins' >&2; exit 2
@@ -59,13 +69,24 @@ EOF
         if [[ $command_name == apps ]]; then export XDG_CURRENT_DESKTOP=Korsi:niri; fi
         exec "$backend" "$@" ;;
     session)
-        if [[ ${2:-} == --devices ]]; then devices=1; shift; fi
-        if [[ ${2:-} == --safe-mode && $devices == 0 ]]; then safe=1; shift; fi
+        shift
+        while (( $# )); do
+            case $1 in
+                --devices) (( !devices && !safe )) || session_usage; devices=1 ;;
+                --safe-mode) (( !devices && !safe )) || session_usage; safe=1 ;;
+                --accessibility) (( !accessibility )) || session_usage; accessibility=1 ;;
+                *) session_usage ;;
+            esac
+            shift
+        done
+        if (( EUID == 0 )); then
+            echo 'Run the nested desktop as your regular user.' >&2; exit 1
+        fi
         if [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} || ${XDG_RUNTIME_DIR:-} != /* || ! -d $XDG_RUNTIME_DIR || ! -O $XDG_RUNTIME_DIR ]]; then
             echo 'Start ./korsi session inside a graphical session with your own XDG_RUNTIME_DIR.' >&2; exit 1
         fi
         if [[ -z $backend ]]; then
-            echo 'Build the 0.3 session backend first: ./tools/build.sh' >&2; exit 1
+            echo "Build the $version session backend first: ./tools/build.sh" >&2; exit 1
         fi
         for tool in "${session_tools[@]}"; do
             command -v "$tool" >/dev/null || { echo "Missing session tool: $tool" >&2; exit 1; }
@@ -81,10 +102,11 @@ host=${KORSI_HOST:-auto}
 if [[ $command_name == session ]]; then host=qs; fi
 case "$host" in auto|qt|qs) ;; *) echo 'KORSI_HOST must be auto, qt or qs' >&2; exit 2 ;; esac
 runtime=''
+qs_version=''
 dev_bin=$root/build/qt/bin
 if [[ $host != qt ]]; then
     for tool in quickshell qs "$dev_bin/quickshell"; do
-        if command -v "$tool" &>/dev/null && [[ $("$tool" --version 2>&1) == *Quickshell* ]]; then
+        if command -v "$tool" &>/dev/null && qs_version=$("$tool" --version 2>&1) && [[ $qs_version == *Quickshell* ]]; then
             runtime=$(command -v "$tool"); host=qs; break
         fi
     done
@@ -92,7 +114,7 @@ fi
 if [[ $host != qs ]]; then
     host=qt
     for tool in qml6 /usr/lib64/qt6/bin/qml /usr/lib/qt6/bin/qml qml "$dev_bin/qml"; do
-        if command -v "$tool" &>/dev/null && [[ $("$tool" --version 2>&1) =~ 6\.([89]|[1-9][0-9]+)\. ]]; then
+        if command -v "$tool" &>/dev/null && [[ $(QT_QPA_PLATFORM=offscreen "$tool" --version 2>&1) =~ 6\.([89]|[1-9][0-9]+)\. ]]; then
             runtime=$(command -v "$tool"); break
         fi
     done
@@ -102,6 +124,20 @@ if [[ $host != qs ]]; then
                 runtime=$(command -v "$tool"); host=pyside; break
             fi
         done
+    fi
+fi
+unset KORSI_GIO_PYTHON
+if [[ $host == qs || $command_name == doctor ]] && [[ $safe == 0 && -n $backend ]]; then
+    if python3 -I -c 'from gi.repository import Gio, GLib' &>/dev/null; then
+        KORSI_GIO_PYTHON=$(command -v python3)
+        export KORSI_GIO_PYTHON
+    fi
+fi
+if [[ $command_name == doctor ]]; then
+    if [[ -n ${KORSI_GIO_PYTHON:-} ]]; then
+        echo 'Optional GIO bridge: available. File dialogs need a working desktop portal; host lock requests need --devices and a local graphical logind session.'
+    else
+        echo 'Optional GIO bridge unavailable. Install Python 3 with PyGObject and build korsi-core for portal dialogs and host lock requests.'
     fi
 fi
 if [[ -z $runtime ]]; then
@@ -116,26 +152,41 @@ if [[ -z $runtime ]]; then
     fi
     exit 1
 fi
+if [[ $host == qs && $qs_version =~ Quickshell\ 0\.3\.[01]([^0-9]|$) && ( $command_name == doctor || $accessibility == 1 ) ]]; then
+    echo 'This Quickshell version may expose an empty accessibility tree. Use 0.3.2+ or the standalone Qt preview.' >&2
+fi
 if [[ $command_name == session ]]; then
+    # Look up the local accessibility bus before dbus-run-session replaces the
+    # host session bus. Never share it implicitly with nested apps.
+    if (( accessibility )); then
+        if ! AT_SPI_BUS_ADDRESS=$(python3 -I "$root/session/services.py" accessibility 2>/dev/null) || [[ -z $AT_SPI_BUS_ADDRESS ]]; then
+            echo 'Host accessibility bus unavailable. Check AT-SPI, Python 3 and PyGObject before using --accessibility.' >&2
+            exit 1
+        fi
+        export AT_SPI_BUS_ADDRESS
+    else
+        unset AT_SPI_BUS_ADDRESS
+    fi
     # Keep the host compositor, its configuration and its session bus untouched.
-    unset NIRI_SOCKET NIRI_CONFIG WAYLAND_SOCKET QS_CONFIG_PATH KORSI_BRIGHTNESSCTL KORSI_POWERPROFILESCTL
+    unset NIRI_SOCKET NIRI_CONFIG WAYLAND_SOCKET QS_CONFIG_PATH KORSI_BRIGHTNESSCTL KORSI_POWERPROFILESCTL KORSI_GDBUS
     export KORSI_BACKEND="$backend" KORSI_QS="$runtime" KORSI_ROOT="$root" KORSI_DEVICES="$devices" KORSI_SAFE="$safe"
     export PATH="$root/session/bin:$PATH" NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY=1
-    exec dbus-run-session -- bash "$root/session/run.sh"
+    exec bash "$root/session/run.sh"
 fi
 if [[ $command_name == doctor ]]; then
     printf 'Preview host: %s (%s)\n' "$runtime" "$host"
+    if [[ $host == qs ]]; then printf '%s\n' "$qs_version"; fi
     if [[ $host != qs ]]; then echo 'The standalone Qt preview keeps changes in memory.'; fi
     if [[ $host != qs ]]; then echo 'Nested session: select a Quickshell runtime with Wayland and notifications.'; fi
     if command -v niri >/dev/null; then
-        if version=$(niri --version); then printf 'Nested compositor: %s\n' "$version"
+        if niri_version=$(niri --version); then printf 'Nested compositor: %s\n' "$niri_version"
         else echo 'Nested session: cannot run niri. Check its runtime libraries.'; fi
     fi
     for tool in "${session_tools[@]}"; do
         if ! command -v "$tool" >/dev/null; then printf 'Nested session: missing %s\n' "$tool"; fi
     done
     if [[ -z $backend ]]; then
-        echo 'Nested session: build korsi-core 0.3.0 with ./tools/build.sh.'
+        echo "Nested session: build korsi-core $version with ./tools/build.sh."
     fi
     if ! command -v xwayland-satellite >/dev/null || ! command -v Xwayland >/dev/null; then
         echo 'Optional X11 applications in Niri need Xwayland and xwayland-satellite.'
@@ -160,7 +211,7 @@ if [[ -z ${WAYLAND_DISPLAY:-}${WAYLAND_SOCKET:-}${DISPLAY:-}${QT_QPA_PLATFORM:-}
     exit 1
 fi
 if [[ $host == qs ]]; then
-    export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_SAFE="$safe"
+    export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_SAFE="$safe" KORSI_ROOT="$root"
     exec "$runtime" -p "$root/shell.qml"
 elif [[ $host == pyside ]]; then
     exec "$runtime" "$root/tools/qt_preview.py" "$command_name"

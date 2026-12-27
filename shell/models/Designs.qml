@@ -5,6 +5,9 @@ import QtQuick
 QtObject {
     id: root
     property bool connected: false
+    // A form can stay open on a hidden workspace. Only a foreground form
+    // handles keyboard shortcuts, but both can contain unsaved text.
+    property bool formOpen: false
     property bool dialogOpen: false
     property bool damaged: false
     property bool canRestore: false
@@ -12,6 +15,11 @@ QtObject {
     property var previous: []
     property string revision: ""
     property string pending: ""
+    property bool canBrowse: false
+    property bool browsing: false
+    signal browseRequested(bool saving)
+    signal cancelBrowse()
+    signal chosen(string path)
     property string error: ""
     signal requested(var args)
     signal completed(string action)
@@ -95,6 +103,28 @@ QtObject {
             return fail("Use an absolute .json path or start with ~/.")
         return writing ? request("export", ["write-file", path, JSON.stringify(Profiles.draft)])
                        : request("import", ["read-file", path])
+    }
+
+    function browse(saving) {
+        if (!canBrowse || !connected || Profiles.busy || !dialogOpen) return
+        error = ""
+        browsing = true
+        browseRequested(saving)
+    }
+
+    // The chooser supplies a suggestion. Import or export still requires
+    // confirming the path in Studio, including after a portal cancellation.
+    function picked(result) {
+        if (!browsing) return
+        browsing = false
+        if (result && result.cancelled) { chosen(""); return }
+        if (!result || typeof result.path !== "string" || !result.path.startsWith("/")
+                || result.path.startsWith("//") || !result.path.endsWith(".json") || result.path.length > 4096) {
+            fail("Couldn’t select a local .json file. Enter its path here instead.")
+            chosen("")
+            return
+        }
+        chosen(result.path)
     }
 
     function repair() {

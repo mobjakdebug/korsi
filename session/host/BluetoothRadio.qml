@@ -7,5 +7,5 @@ Item {
     readonly property bool available: !!adapter
     readonly property bool powered: available && adapter.enabled
     readonly property int connected: powered ? adapter.devices.values.filter(d => d.connected).length : 0
-    function toggle() { if (adapter) adapter.enabled = !powered }
+    readonly property string path: adapter ? adapter.dbusPath : ""
 }

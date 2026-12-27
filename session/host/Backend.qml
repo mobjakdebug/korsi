@@ -166,7 +166,11 @@ Scope {
             Alerts.post(notification)
         }
     }
-    Component.onCompleted: Live.devicesRequested = !profile.safe && Quickshell.env("KORSI_DEVICES") === "1"
+    Component.onCompleted: {
+        Live.safe = profile.safe
+        Live.devicesRequested = !profile.safe && Quickshell.env("KORSI_DEVICES") === "1"
+    }
+    SessionBridge { python: profile.python; services: profile.services; core: root.core }
     Loader {
         active: Live.devicesRequested
         source: "Devices.qml"
@@ -184,20 +188,29 @@ Scope {
         function toggle(name: string): void { if (root.ready) Live.toggle(name) }
         // Keep window titles, document paths, messages and device names private.
         function state(): string {
-            return JSON.stringify({connected: Live.connected, panel: Live.panel, interactive: Live.interactive,
+            return JSON.stringify({connected: Live.connected, panel: Live.panel, interactive: !!Live.panel && Live.interactive,
                 workspace: (Live.workspaces.find(w => w.focused) || {}).id || "",
                 focused: Live.focused ? Live.focused.id : "", windows: Live.windows.length,
                 outputs: Quickshell.screens.length, keyboard: Live.keyboard.current_idx,
+                displays: Displays.outputs.length, scaling: !!Displays.trial, confirmingScale: Displays.ready,
+                browsing: Designs.browsing, canBrowse: Designs.canBrowse, dialog: Designs.dialogOpen,
+                designError: !!Designs.error,
+                asleep: Live.asleep, hostAvailable: Live.hostAvailable, requestingLock: Live.requestingLock,
+                lockFailed: !!Live.lockError,
                 apps: Live.applications.length, pins: Live.pins.length, dock: Live.dock.length,
                 tray: Live.tray ? Live.tray.items.length : -1,
                 documents: Live.documents.length, recent: Live.recent,
                 notifications: Alerts.history.length, groups: Alerts.groups.length, unread: Alerts.unread,
                 activeNotifications: Alerts.history.filter(n => !!n.source).length,
-                popup: !!Alerts.popup, quiet: Alerts.quiet, status: !!Live.status, devices: !!Live.devices,
+                popup: !!Alerts.popup && !Live.status, quiet: Alerts.quiet, status: !!Live.status, devices: !!Live.devices,
                 audio: !!Live.devices && !!Live.devices.audio, battery: !!Live.devices && Live.devices.battery >= 0,
                 wifi: !!Live.devices && Live.devices.hasWifi, bluetooth: !!Live.devices && Live.devices.hasBluetooth,
+                changingRadio: !!Live.devices && (Live.devices.changingWifi || Live.devices.changingBluetooth),
                 wifiConnected: !!Live.devices && Live.devices.wifiConnected, connections: Live.devices ? Live.devices.connections : 0,
                 charging: !!Live.devices && Live.devices.charging, persistent: Profiles.persistent,
+                brightness: !!Live.devices && Live.devices.brightness >= 0, power: !!Live.devices && !!Live.devices.power,
+                refreshing: !!Live.devices && Live.devices.refreshing,
+                needsRestart: !!Live.devices && Live.devices.needsRestart,
                 layout: Profiles.draft.layout, uiScale: Profiles.draft.uiScale, dirty: Profiles.dirty, saving: Profiles.saving,
                 safe: profile.safe, designs: Designs.copies.length, damaged: Profiles.damaged,
                 page: Live.panel === "studio" ? Session.studioPage : "", measuring: Performance.active,

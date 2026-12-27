@@ -15,6 +15,7 @@ if command -v shellcheck &>/dev/null; then shellcheck "${scripts[@]}"; fi
 
 if [[ $mode != qml ]]; then
     cargo fmt --all --check
+    rustfmt --edition 2021 --check tests/niri-headless.rs
     cargo clippy --locked --all-targets -- -D warnings
     cargo test --locked
 fi
@@ -29,7 +30,7 @@ if command -v qmllint &>/dev/null; then
     if [[ -f $qs_import/Quickshell/qmldir ]]; then
         qmllint -W 0 -I "$qs_import" shell.qml shell/host/*.qml
         if [[ -f $qs_import/Quickshell/Services/Notifications/qmldir ]]; then
-            qmllint -W 0 -I "$qs_import" session.qml session/host/{Backend,Output,Devices}.qml
+            qmllint -W 0 -I "$qs_import" session.qml session/host/{Backend,Output,Devices,SessionBridge}.qml
             for pair in Services/Pipewire:Audio Services/UPower:Battery Services/SystemTray:Tray Networking:Network Bluetooth:BluetoothRadio; do
                 if [[ -f $qs_import/Quickshell/${pair%:*}/qmldir ]]; then
                     qmllint -W 0 -I "$qs_import" "session/host/${pair#*:}.qml"

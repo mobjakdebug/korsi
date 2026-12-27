@@ -40,12 +40,19 @@ class Menu(dbus.service.Object):
     @dbus.service.method(MENU, in_signature='iias', out_signature='u(ia{sv}av)')
     def GetLayout(self, parent, depth, properties):
         def node(index, levels):
-            attrs = {'label': ['Root', '_Designs', '_Open saved design'][index]}
+            attrs = {'label': ['Root', '_Designs', '_Open saved design', '', 'Saving…', '_Show previews'][index]}
             children = dbus.Array([], signature='v')
             if index < 2:
                 attrs['children-display'] = 'submenu'
                 if levels:
-                    children.append(node(index + 1, levels - 1))
+                    for child in ([1, 3, 4, 5] if index == 0 else [2]):
+                        children.append(node(child, levels - 1))
+            elif index == 3:
+                attrs = {'type': 'separator'}
+            elif index == 4:
+                attrs['enabled'] = False
+            elif index == 5:
+                attrs.update({'toggle-type': 'checkmark', 'toggle-state': dbus.Int32(1)})
             return dbus.Struct((index, dbus.Dictionary(attrs, signature='sv'), children), signature='ia{sv}av')
         return 1, node(parent, depth)
 

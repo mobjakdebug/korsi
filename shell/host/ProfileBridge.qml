@@ -10,7 +10,12 @@ Scope {
     property bool nested: false
     property bool ready: !backend || safe
     signal recovery(string message)
-    Component.onCompleted: Performance.available = !!backend && !safe
+    readonly property string python: Quickshell.env("KORSI_GIO_PYTHON") || ""
+    readonly property string services: Quickshell.env("KORSI_ROOT") + "/session/services.py"
+    Component.onCompleted: {
+        Performance.available = !!backend && !safe
+        Designs.canBrowse = !!backend && !safe && !!python
+    }
 
     function parse(text) {
         try { return JSON.parse(text) } catch (error) { return null }
@@ -56,6 +61,21 @@ Scope {
     Connections {
         target: Designs
         function onRequested(args) { transfer.exec([root.backend, "profile"].concat(args)) }
+        function onBrowseRequested(saving) {
+            chooser.exec([root.python, "-I", root.services, saving ? "save" : "open"])
+        }
+        function onCancelBrowse() {
+            if (chooser.running) chooser.write("cancel\n")
+        }
+    }
+    Process {
+        id: chooser
+        stdinEnabled: true
+        stdout: StdioCollector { id: selection }
+        onExited: (code, status) => { // qmllint disable signal-handler-parameters
+            Designs.picked(!code && !status ? root.parse(selection.text) : null)
+        }
+        onRunningChanged: if (!running && Designs.browsing) Designs.picked(null)
     }
     Process {
         id: transfer

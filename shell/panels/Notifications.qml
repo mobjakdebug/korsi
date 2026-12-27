@@ -7,18 +7,22 @@ Item {
     id: root
     implicitWidth: 392
     implicitHeight: Math.min(452, 144 + Math.max(160, Session.notifications.length * 86))
+    Accessible.role: Accessible.Dialog
+    Accessible.name: "Notifications"
     F.Label { x: 20; y: 23; text: "Notifications"; size: 20; weight: Font.DemiBold }
     F.Action {
         objectName: "clear-alerts"
         anchors.right: parent.right; anchors.rightMargin: 16; y: 16
         flat: true; text: "Clear all"; symbol: "trash-2"
         enabled: Session.notifications.length > 0
-        onClicked: { Session.notifications = []; Session.unread = 0 }
+        onClicked: { Session.notifications = []; Session.unread = 0; quiet.forceActiveFocus(Qt.TabFocusReason) }
     }
     F.Toggle {
+        id: quiet
         objectName: "notifications-dnd"
         x: 12; y: 62; width: parent.width - 24
         text: "Do not disturb"; symbol: "bell-off"; value: Session.dnd
+        Component.onCompleted: forceActiveFocus(Qt.TabFocusReason)
         onEdited: value => Session.dnd = value
     }
     Rectangle { x: 20; y: 118; width: parent.width - 40; height: 1; color: F.Style.divider }
@@ -58,7 +62,12 @@ Item {
             F.Action {
                 anchors.right: parent.right; y: 4
                 flat: true; symbol: "x"; hint: "Dismiss"; iconSize: 15
-                onClicked: Session.notifications = Session.notifications.filter((_, i) => i !== entry.index)
+                Accessible.name: "Dismiss " + entry.modelData.title
+                Accessible.description: entry.modelData.message
+                onClicked: {
+                    quiet.forceActiveFocus(Qt.TabFocusReason)
+                    Session.notifications = Session.notifications.filter((_, i) => i !== entry.index)
+                }
             }
         }
     }

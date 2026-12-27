@@ -29,6 +29,8 @@ Item {
             Designs.copies = []
             Designs.previous = []
             Designs.connected = false
+            Designs.browsing = false
+            Designs.canBrowse = false
             Designs.damaged = false
             Designs.pending = ""
             Designs.canRestore = false
@@ -207,6 +209,7 @@ Item {
             verify(name.activeFocus && Designs.dialogOpen)
             keyClick(Qt.Key_Escape)
             verify(!name.visible && !Designs.dialogOpen && !Session.panel)
+            verify(control("copy-profile").activeFocus)
             click("copy-profile")
             name.text = "✦"
             click("confirm-design")
@@ -223,8 +226,11 @@ Item {
             compare(Designs.copies[0].name, "desk")
             verify(!Designs.dialogOpen)
             click("remove-copy-0")
-            keyClick(Qt.Key_Escape)
+            verify(control("cancel-confirmation").activeFocus)
+            verify(control("cancel-confirmation").Accessible.description.includes("desk"))
+            keyClick(Qt.Key_Space)
             verify(!Designs.dialogOpen && !Session.panel && Designs.copies.length === 1)
+            verify(control("remove-copy-0").activeFocus)
             click("rename-copy-0")
             input("work")
             click("confirm-design")
@@ -235,9 +241,13 @@ Item {
             click("cancel-design")
             click("discard-profile")
             click("replace-copy-0")
-            click("confirm-design")
+            verify(control("cancel-confirmation").activeFocus)
+            keyClick(Qt.Key_Tab)
+            verify(control("confirm-design").activeFocus)
+            keyClick(Qt.Key_Space)
             compare(Designs.copies[0].data.theme, "eclipse")
             click("restore-library")
+            verify(control("cancel-confirmation").activeFocus)
             click("confirm-design")
             compare(Designs.copies[0].data.theme, "tide")
             click("import-design")
@@ -444,8 +454,55 @@ Item {
             compare(Session.activeId, "")
             click("bar-notifications")
             compare(Session.unread, 0)
-            click("clear-alerts")
+            verify(control("notifications-dnd").activeFocus)
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            verify(control("clear-alerts").activeFocus)
+            keyClick(Qt.Key_Space)
             compare(Session.notifications.length, 0)
+            verify(control("notifications-dnd").activeFocus)
+        }
+
+        function test_studio_by_keyboard_data() {
+            return [{tag: "wide", width: 1440, height: 900}, {tag: "compact", width: 720, height: 500}]
+        }
+
+        function test_studio_by_keyboard(data) {
+            desktop.width = data.width
+            desktop.height = data.height
+            keySequence("Ctrl+,")
+            settle()
+            verify(control("page-appearance").activeFocus)
+            keyClick(Qt.Key_Up)
+            verify(control("page-performance").activeFocus)
+            keyClick(Qt.Key_Down)
+            verify(control("page-appearance").activeFocus)
+            keyClick(Qt.Key_Right)
+            verify(control("theme-eclipse").activeFocus)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Space)
+            compare(Profiles.draft.theme, "porcelain")
+            keyClick(Qt.Key_F6)
+            keyClick(Qt.Key_End)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            settle()
+            const tab = control("page-profiles"), nav = control("studio-nav")
+            verify(tab.activeFocus && tab.Accessible.selected)
+            compare(tab.Accessible.role, Accessible.PageTab)
+            verify(tab.mapToItem(nav, 0, tab.height).y <= nav.height)
+            keyClick(Qt.Key_F6)
+            verify(control("copy-profile").activeFocus)
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_F6)
+            verify(control("design-field").activeFocus && Designs.dialogOpen)
+            keyClick(Qt.Key_Escape)
+            verify(control("copy-profile").activeFocus)
+            keyClick(Qt.Key_F6)
+            keyClick(Qt.Key_Home)
+            verify(control("page-appearance").activeFocus)
+            verify(control("page-appearance").mapToItem(nav, 0, 0).y >= 0)
+            keySequence("Ctrl+Z")
+            verify(!Profiles.dirty)
         }
 
         function test_confirmation_and_tab_order() {
@@ -453,7 +510,13 @@ Item {
             click("theme-tide")
             click("close-studio")
             compare(Session.panel, "confirm")
-            for (const name of ["keep-editing", "discard", "confirm-apply", "keep-editing"]) {
+            for (const name of ["theme-eclipse", "apply", "dock-launcher", "bar-session"])
+                verify(!control(name).enabled, "Control behind confirmation: " + name)
+            control("theme-eclipse").accessibleToggleAction()
+            compare(Profiles.draft.theme, "tide")
+            verify(control("keep-editing").activeFocus)
+            verify(control("keep-editing").Accessible.description.includes("preview session"))
+            for (const name of ["discard", "confirm-apply", "keep-editing"]) {
                 keyClick(Qt.Key_Tab)
                 verify(control(name).activeFocus, name)
             }
@@ -467,6 +530,7 @@ Item {
             }
             keyClick(Qt.Key_Escape)
             verify(Profiles.dirty)
+            verify(control("theme-eclipse").enabled && control("bar-session").enabled)
             keySequence("Ctrl+W")
             click("discard")
             verify(!Profiles.dirty && !Session.tasks.studio)
@@ -476,6 +540,179 @@ Item {
             click("close-studio")
             click("confirm-apply")
             verify(!Profiles.dirty && !Session.tasks.studio)
+            compare(Profiles.saved.theme, "tide")
+        }
+
+        SignalSpy { id: exits; target: Session; signalName: "exitRequested" }
+
+        function test_exit_preview() {
+            exits.clear()
+            verify(Session.acceptClose())
+            Session.customize("windows")
+            const gap = control("slider-gap")
+            const original = gap.value
+            gap.value += 2
+            verify(Profiles.dirty)
+            verify(!Session.acceptClose())
+            compare(Session.panel, "session")
+            verify(control("cancel-exit").activeFocus)
+            verify(!Session.acceptClose())
+            gap.value += 4
+            compare(gap.value, original + 2)
+            compare(Profiles.draft.gap, original + 2)
+            click("review-design")
+            compare(Session.panel, "")
+            compare(Session.studioPage, "windows")
+            verify(gap.enabled)
+            Profiles.persistent = true
+            Profiles.apply()
+            verify(!Session.acceptClose())
+            verify(!control("quit").enabled)
+            Session.exitPreview()
+            compare(exits.count, 0)
+            Profiles.complete(false)
+            verify(control("quit").enabled)
+            keyClick(Qt.Key_Escape)
+            verify(!Session.acceptClose(), "Keep a failed save available in Redo")
+            click("review-design")
+            Profiles.redo()
+            Profiles.apply()
+            Profiles.complete(true)
+            verify(Session.acceptClose(), "A saved design alone needs no warning")
+            Session.note = "remember"
+            verify(!Session.acceptClose())
+            keyClick(Qt.Key_Space)
+            compare(Session.panel, "")
+            compare(Session.note, "remember")
+            Session.note = ""
+            verify(Designs.edit("copy", "Temporary"))
+            verify(!Session.acceptClose())
+            keyClick(Qt.Key_Tab)
+            verify(control("quit").activeFocus)
+            keyClick(Qt.Key_Space)
+            compare(exits.count, 1)
+        }
+
+        function test_resume_profile_editor() {
+            Session.customize("profiles")
+            click("copy-profile")
+            const name = control("design-field")
+            input("desk")
+            name.cursorPosition = 2
+            keySequence("Ctrl+Space")
+            verify(control("launcher-search").activeFocus)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => name.activeFocus)
+            compare(name.cursorPosition, 2)
+            keySequence("Ctrl+2")
+            keySequence("Ctrl+1")
+            tryVerify(() => name.activeFocus)
+            keySequence("Ctrl+Shift+S")
+            compare(Session.activeId, "settings")
+            keySequence("Ctrl+,")
+            compare(Session.studioPage, "profiles")
+            tryVerify(() => name.activeFocus)
+            input("x")
+            compare(name.text, "dexsk")
+            keyClick(Qt.Key_Escape)
+            verify(control("copy-profile").activeFocus)
+            click("import-design")
+            const json = control("design-json")
+            input("json")
+            keySequence("Ctrl+D")
+            keySequence("Ctrl+D")
+            tryVerify(() => json.activeFocus)
+            compare(json.text, "json")
+            keyClick(Qt.Key_Escape)
+            verify(control("import-design").activeFocus)
+        }
+
+        function test_exit_with_background_form() {
+            Session.customize("profiles")
+            click("import-design")
+            const json = control("design-json")
+            input("partly edited")
+            json.cursorPosition = 6
+            keySequence("Ctrl+2")
+            verify(!json.visible && !Designs.dialogOpen)
+            verify(!Session.acceptClose(), "Closing would lose text on the other workspace")
+            verify(control("cancel-exit").activeFocus)
+            keyClick(Qt.Key_Escape)
+            compare(Session.workspace, 1)
+            verify(!Session.acceptClose())
+            click("review-design")
+            compare(Session.workspace, 0)
+            tryVerify(() => json.activeFocus)
+            compare(json.text, "partly edited")
+            compare(json.cursorPosition, 6)
+            keyClick(Qt.Key_Escape)
+            verify(Session.acceptClose())
+            click("copy-profile")
+            const name = control("design-field")
+            input("my desk")
+            name.cursorPosition = 2
+            for (const hide of ["Ctrl+Space", "Ctrl+Shift+S", "Ctrl+D", "minimize"]) {
+                if (hide === "minimize") click("minimize-studio")
+                else keySequence(hide)
+                verify(!Designs.dialogOpen && Designs.formOpen, hide)
+                verify(!Session.acceptClose(), hide)
+                verify(control("cancel-exit").activeFocus)
+                click("review-design")
+                tryVerify(() => name.activeFocus)
+                compare(name.text, "my desk")
+                compare(name.cursorPosition, 2)
+            }
+            click("page-layout")
+            verify(!Designs.dialogOpen)
+            verify(Session.acceptClose(), "Leaving the form must clear the close warning")
+            click("page-profiles")
+            click("import-design")
+            input("unfinished")
+            keySequence("Ctrl+2")
+            verify(!Session.acceptClose())
+            exits.clear()
+            click("quit")
+            compare(exits.count, 1)
+        }
+
+        function test_background_profile_response() {
+            Designs.connected = true
+            Designs.canBrowse = true
+            Session.customize("profiles")
+            click("import-design")
+            const field = control("design-field")
+            field.text = "/tmp/typed.json"
+            click("browse-design")
+            verify(Designs.browsing)
+            verify(control("cancel-design").enabled)
+            verify(!control("page-appearance").enabled)
+            Session.customize("layout")
+            compare(Session.studioPage, "profiles")
+            keySequence("Ctrl+Space")
+            const search = control("launcher-search")
+            input("te")
+            Designs.picked({path: "/tmp/chosen.json"})
+            verify(search.activeFocus, "A chooser reply must not take over a search")
+            input("rm")
+            compare(search.text, "term")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => field.activeFocus)
+            compare(field.text, "/tmp/chosen.json")
+            keyClick(Qt.Key_Return)
+            compare(Designs.pending, "import")
+            verify(!control("page-layout").enabled)
+            keySequence("Ctrl+Space")
+            Designs.finish(true, Object.assign({}, Profiles.draft, {theme: "tide"}))
+            verify(control("launcher-search").activeFocus, "An import must not take over a search")
+            keyClick(Qt.Key_Escape)
+            verify(Profiles.dirty)
+            verify(control("page-layout").enabled)
+            Profiles.persistent = true
+            keySequence("Ctrl+S")
+            verify(Profiles.saving)
+            keySequence("Ctrl+Space")
+            Profiles.complete(true)
+            verify(control("launcher-search").activeFocus, "A save must not dismiss the launcher")
             compare(Profiles.saved.theme, "tide")
         }
 
@@ -651,13 +888,15 @@ Item {
 
         function test_quick_settings() {
             keySequence("Ctrl+Shift+Q")
+            verify(control("quick-dnd").activeFocus)
+            keyClick(Qt.Key_Space)
+            verify(Session.dnd)
             click("quick-volume-button")
             compare(Session.volume, 0)
             click("quick-volume-button")
             compare(Session.volume, 64)
             click("quick-brightness-slider")
             verify(Session.brightness < 100)
-            click("quick-dnd")
             click("quick-wifi")
             click("quick-bluetooth")
             verify(Session.dnd && !Session.wifi && Session.bluetooth)

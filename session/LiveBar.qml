@@ -7,6 +7,7 @@ import "../shell/components"
 
 Item {
     id: bar
+    enabled: Live.desktopEnabled
     required property string output
     readonly property var devices: Live.devices
     readonly property int target: Math.min(height - 6, 36)
@@ -94,7 +95,7 @@ Item {
                     objectName: "live-workspace-" + modelData.index
                     width: modelData.active ? 32 : 20; height: bar.target
                     hint: "Workspace " + (modelData.name || modelData.index) + (modelData.index <= 4 ? " · Alt+" + modelData.index : "")
-                    hintBelow: Session.barTop; Accessible.checked: modelData.active
+                    hintBelow: Session.barTop; checked: modelData.active
                     onClicked: Live.switchTo(modelData)
                     Rectangle {
                         anchors.centerIn: parent
@@ -166,12 +167,14 @@ Item {
             width: 38; height: bar.target; flat: true; fontSize: 12
             text: Live.language.startsWith("Persian") ? "FA" : Live.language.slice(0, 2).toUpperCase()
             hint: Live.language + " · Alt+Shift+Space"; hintBelow: Session.barTop
+            Accessible.description: hint
             onClicked: Live.command(["niri", "keyboard"])
         }
         F.Action {
             objectName: "live-notifications"
             height: bar.target; width: height; flat: true; symbol: Alerts.quiet ? "bell-off" : "bell"
             hint: "Notifications · Alt+N"; hintBelow: Session.barTop
+            Accessible.description: Alerts.unread + " unread" + (Alerts.quiet ? ", Do not disturb" : "")
             onClicked: Live.toggle("notifications", bar.output)
             Rectangle {
                 visible: Alerts.unread > 0 && !Alerts.quiet
@@ -217,7 +220,7 @@ Item {
         F.Action {
             objectName: "live-session"
             height: bar.target; width: height; flat: true; symbol: "power"
-            hint: "Session"; hintBelow: Session.barTop
+            hint: "Session · Alt+Shift+S"; hintBelow: Session.barTop
             onClicked: Live.toggle("session", bar.output)
         }
     }

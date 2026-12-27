@@ -11,7 +11,7 @@ Row {
     readonly property color ink: level <= 15 && !charging ? F.Style.danger : F.Style.text
     spacing: 5
     Accessible.role: Accessible.StaticText
-    Accessible.name: (charging ? "Charging, " : "Battery, ") + level + "%"
+    Accessible.name: level < 0 ? "" : (charging ? "Charging, " : "Battery, ") + level + "%"
     F.Icon { symbol: root.symbol; size: 20; color: root.ink }
     F.Label {
         anchors.verticalCenter: parent.verticalCenter

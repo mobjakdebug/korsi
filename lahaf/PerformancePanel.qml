@@ -10,6 +10,7 @@ Column {
     readonly property int differences: reference ? Object.keys(Profiles.defaults).filter(k => reference.profile[k] !== Profiles.draft[k]).length : 0
     property var times: []
     property double last: 0
+    property int passes: 0
     property bool tooFew: false
 
     function format(value, unit) {
@@ -102,7 +103,14 @@ Column {
             anchors.right: parent.right
             objectName: "measure-frames"; symbol: "circle-play"; text: run.running ? "Measuring…" : "Test transition"
             enabled: !F.Style.reduceMotion && !run.running
-            onClicked: { root.last = 0; root.times = []; root.tooFew = false; Performance.frameInterval = 0; run.start() }
+            onClicked: {
+                root.passes = 0
+                root.last = 0
+                root.times = []
+                root.tooFew = false
+                Performance.frameInterval = 0
+                run.start()
+            }
         }
     }
     Item {
@@ -116,6 +124,13 @@ Column {
             NumberAnimation { target: marker; property: "x"; from: 0; to: track.width - marker.width; duration: F.Style.normal; easing.type: F.Style.curve }
             NumberAnimation { target: marker; property: "x"; from: track.width - marker.width; to: 0; duration: F.Style.normal; easing.type: F.Style.curve }
             onFinished: {
+                // A slow renderer may have presented very few frames. Keep
+                // the chosen duration and collect at most two more passes.
+                if (++root.passes < 3 && root.times.length < 5 && !F.Style.reduceMotion && Performance.studioVisible) {
+                    root.last = 0
+                    run.start()
+                    return
+                }
                 root.tooFew = root.times.length < 5
                 Performance.frameInterval = root.tooFew ? 0 : Performance.median(root.times)
             }
