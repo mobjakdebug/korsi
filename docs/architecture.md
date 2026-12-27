@@ -1,10 +1,10 @@
 # Korsi Desktop 0.4 architecture
 
-This describes the `0.4.0-dev.2` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
+This describes the `0.4.0-dev.3` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
 
 ## Entry points
 
-[`korsi`](../korsi) opens the preview by default. Starting the working shell requires an explicit `session` command. Both paths share Forma, Lahaf Studio, the appearance catalog and profile validation. Window ownership, device access and notification handling depend on the selected host.
+[`korsi`](../korsi) opens Lahaf Studio in the preview by default. Starting the working shell requires an explicit `session` command. Both paths share Forma, Lahaf Studio, the appearance catalog and profile validation. Window ownership, device access and notification handling depend on the selected host.
 
 | Command | UI and window management | Data and services |
 | --- | --- | --- |
@@ -16,6 +16,12 @@ This describes the `0.4.0-dev.2` development build. The [roadmap](roadmap.md) li
 | `./korsi safe-mode` / `./korsi session --safe-mode` | Windowed preview / nested shell | Temporary defaults, in-memory copies, JSON text exchange and temporary pins in Niri |
 
 Safe mode skips the Korsi stores and process sampler. The nested shell still uses the Rust helper for compositor IPC, temporary KDL, application discovery and launching. Safe mode and `--devices` are mutually exclusive. Applications you start still have their usual permissions and can save their own data.
+
+### Fedora package layout
+
+The local [Korsi RPM](../packaging/README.md) installs `/usr/bin/korsi` as a symlink to its launcher in `/usr/libexec/korsi/`. The launcher resolves that path before looking for the packaged Rust helper, the QML and the private Quickshell under `/usr/libexec/korsi/quickshell/`. A source checkout looks under `CARGO_TARGET_DIR`, resolved relative to the checkout, or the local `target/`. The helper must report the launcher’s version. The launcher prefers Quickshell 0.3.2 or newer and uses 0.3.1 only as a fallback outside `--accessibility`.
+
+The RPM adds the **Lahaf Studio** application entry, which opens Studio in the preview window. It installs no login entry, service, display-manager configuration or package scriptlets. Fedora’s separate, optional Niri package can add its own session entry. The private runtime leaves `/usr/bin/qs` and system Quickshell configuration in place. Qt private APIs tie it to the pinned Qt build; see the [update procedure](../packaging/README.md#qt-and-quickshell-updates).
 
 ### Windowed preview
 

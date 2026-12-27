@@ -9,7 +9,8 @@ case $mode in
 esac
 
 ./tools/catalog.sh --check
-scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel)
+python3 -I tests/launcher.py
+scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel packaging/fedora/*.sh)
 for script in "${scripts[@]}"; do bash -n "$script"; done
 if command -v shellcheck &>/dev/null; then shellcheck "${scripts[@]}"; fi
 
@@ -27,13 +28,25 @@ export PATH="$PATH:$PWD/build/qt/bin:/usr/lib64/qt6/bin:/usr/lib/qt6/bin"
 if command -v qmllint &>/dev/null; then
     qmllint -W 0 Preview.qml {apps,forma,lahaf,session,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
     qs_import=${QS_QML_IMPORT_PATH:-$PWD/build/qt/qml}
+    if [[ -z ${QS_QML_IMPORT_PATH:-} && -f quickshell/share/qt6/qml/Quickshell/qmldir ]]; then
+        qs_import=$PWD/quickshell/share/qt6/qml
+    fi
     if [[ -f $qs_import/Quickshell/qmldir ]]; then
-        qmllint -W 0 -I "$qs_import" shell.qml shell/host/*.qml
+        # A distro Quickshell in Qt's implicit import path can shadow an
+        # explicit -I, even if the runtime loads its own embedded modules.
+        imports=(-I "$qs_import")
+        for query in qtpaths6 qtpaths; do
+            if qt_import=$("$query" --query QT_INSTALL_QML 2>/dev/null) && [[ -f $qt_import/QtQuick/qmldir ]]; then
+                imports=(--bare -I "$qs_import" -I "$qt_import")
+                break
+            fi
+        done
+        qmllint -W 0 "${imports[@]}" shell.qml shell/host/*.qml
         if [[ -f $qs_import/Quickshell/Services/Notifications/qmldir ]]; then
-            qmllint -W 0 -I "$qs_import" session.qml session/host/{Backend,Output,Devices,SessionBridge}.qml
+            qmllint -W 0 "${imports[@]}" session.qml session/host/{Backend,Output,Devices,SessionBridge}.qml
             for pair in Services/Pipewire:Audio Services/UPower:Battery Services/SystemTray:Tray Networking:Network Bluetooth:BluetoothRadio; do
                 if [[ -f $qs_import/Quickshell/${pair%:*}/qmldir ]]; then
-                    qmllint -W 0 -I "$qs_import" "session/host/${pair#*:}.qml"
+                    qmllint -W 0 "${imports[@]}" "session/host/${pair#*:}.qml"
                 fi
             done
         fi

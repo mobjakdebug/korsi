@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
 # The default opens a preview. Starting a nested compositor is explicit.
 set -euo pipefail
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+launcher=$(realpath -- "${BASH_SOURCE[0]}")
+root=${launcher%/*}
 target=${CARGO_TARGET_DIR:-$root/target}
+if [[ $target != /* ]]; then target=$root/$target; fi
 backend=''
-for candidate in "$target/release/korsi-core" "$target/debug/korsi-core"; do
-    if [[ -x $candidate && ( -z $backend || $candidate -nt $backend ) ]]; then backend=$(realpath "$candidate"); fi
+version=0.4.0-dev.3
+if [[ -x $root/korsi-core ]]; then
+    backends=("$root/korsi-core")
+else
+    backends=("$target/release/korsi-core" "$target/debug/korsi-core")
+fi
+for candidate in "${backends[@]}"; do
+    [[ -f $candidate && -x $candidate && ( -z $backend || $candidate -nt $backend ) ]] || continue
+    if reported=$("$candidate" --version) && [[ $reported == "korsi-core $version" ]]; then
+        backend=$(realpath -- "$candidate")
+    else
+        echo "Ignoring an incompatible backend: $candidate. Expected korsi-core $version." >&2
+    fi
 done
 
 command_name=${1:-customize}
 devices=0
 accessibility=0
 safe=0
-version=0.4.0-dev.2
-if [[ -n $backend && $("$backend" --version) != "korsi-core $version" ]]; then
-    echo "Ignoring an incompatible backend. Rebuild with ./tools/build.sh for Korsi $version." >&2
-    backend=''
-fi
 session_tools=(niri dbus-run-session dbus-update-activation-environment gio setsid)
 session_usage() {
     echo 'Usage: ./korsi session [--devices|--safe-mode] [--accessibility]' >&2
@@ -49,13 +57,13 @@ Korsi Desktop 0.4 · Aurora development preview
   ./korsi doctor                                  Check local tools and profile
 
 KORSI_HOST=qt selects the in-memory Qt host. KORSI_HOST=qs requires Quickshell.
-By default, Korsi prefers Quickshell and falls back to Qt Quick.
-The session requires Quickshell, Niri and korsi-core. --devices enables real
+By default, Korsi prefers a compatible Quickshell and falls back to Qt Quick.
+The session requires Quickshell 0.3.1+, Niri and korsi-core. --devices enables real
 system controls and host lock requests. Launched applications run as your user.
 Alt+P opens Settings. Alt+D opens Displays. Alt+Shift+S opens Session.
 Host locking requires logind.
---accessibility connects nested apps to the host AT-SPI bus. Use Quickshell
-0.3.2+ for shell accessibility. This works independently of --devices.
+--accessibility connects nested apps to the host AT-SPI bus and requires
+Quickshell 0.3.2+. This works independently of --devices.
 EOF
         exit 0 ;;
     --version) echo "Korsi Desktop $version (Aurora)"; exit 0 ;;
@@ -106,16 +114,41 @@ runtime=''
 qs_version=''
 dev_bin=$root/build/qt/bin
 if [[ $host != qt ]]; then
-    for tool in quickshell qs "$dev_bin/quickshell"; do
-        if command -v "$tool" &>/dev/null && qs_version=$("$tool" --version 2>&1) && [[ $qs_version == *Quickshell* ]]; then
-            runtime=$(command -v "$tool"); host=qs; break
+    # A private build sits beside the launcher. Use 0.3.1 only if no newer
+    # candidate works, and never select it when sharing the host AT-SPI bus.
+    mapfile -t qs_path < <(type -ap quickshell qs)
+    qs_legacy='' qs_legacy_version='' qs_rejected=''
+    for tool in "$root/quickshell/bin/quickshell" "${qs_path[@]}" "$dev_bin/quickshell"; do
+        [[ -f $tool && -x $tool ]] || continue
+        if ! reported=$("$tool" --version 2>&1) ||
+            [[ ! ${reported,,} =~ ^quickshell[[:blank:]]+(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})($|[[:space:],]) ]]; then
+            qs_rejected=${qs_rejected:-$tool}
+            continue
+        fi
+        major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+        # Keep a wrapper's basename intact, even when its PATH entry is relative.
+        if [[ $tool != /* ]]; then tool=$PWD/$tool; fi
+        if (( major > 0 || minor > 3 || (minor == 3 && patch >= 2) )); then
+            runtime=$tool qs_version=$reported
+            break
+        elif (( minor == 3 && patch == 1 && !accessibility )) && [[ -z $qs_legacy ]]; then
+            qs_legacy=$tool qs_legacy_version=$reported
+        else
+            qs_rejected=${qs_rejected:-$tool}
         fi
     done
+    if [[ -z $runtime && -n $qs_legacy ]]; then runtime=$qs_legacy qs_version=$qs_legacy_version; fi
+    if [[ -n $runtime ]]; then
+        host=qs
+    elif [[ -n $qs_rejected ]]; then
+        echo "Skipping an incompatible Quickshell: $qs_rejected" >&2
+    fi
 fi
 if [[ $host != qs ]]; then
     host=qt
     for tool in qml6 /usr/lib64/qt6/bin/qml /usr/lib/qt6/bin/qml qml "$dev_bin/qml"; do
-        if command -v "$tool" &>/dev/null && [[ $(QT_QPA_PLATFORM=offscreen "$tool" --version 2>&1) =~ 6\.([89]|[1-9][0-9]+)\. ]]; then
+        if command -v "$tool" &>/dev/null && reported=$(QT_QPA_PLATFORM=offscreen "$tool" --version 2>&1) &&
+            [[ $reported =~ (^|[[:space:]])6\.([89]|[1-9][0-9]+)\. ]]; then
             runtime=$(command -v "$tool"); break
         fi
     done
@@ -145,15 +178,19 @@ if [[ -z $runtime ]]; then
     # Recovery diagnostics also work on a machine without a working UI.
     if [[ $command_name == doctor && -n $backend ]]; then "$backend" doctor || true; fi
     if [[ $command_name == session ]]; then
-        echo 'The nested session needs Quickshell with Wayland and notification support. See README.md.' >&2
+        if (( accessibility )); then
+            echo 'The nested session with --accessibility needs Quickshell 0.3.2+ with Wayland and notifications.' >&2
+        else
+            echo 'The nested session needs Quickshell 0.3.1+ with Wayland and notifications.' >&2
+        fi
     elif [[ $host == qs ]]; then
-        echo 'Quickshell is missing. See README.md or try KORSI_HOST=qt.' >&2
+        echo 'Quickshell 0.3.1+ is required. See README.md or try KORSI_HOST=qt.' >&2
     else
         echo 'Korsi needs Quickshell or a Qt 6.8+ QML runtime with SVG and WebP support. See README.md.' >&2
     fi
     exit 1
 fi
-if [[ $host == qs && $qs_version =~ Quickshell\ 0\.3\.[01]([^0-9]|$) && ( $command_name == doctor || $accessibility == 1 ) ]]; then
+if [[ $host == qs && $runtime == "${qs_legacy:-}" && $command_name == doctor ]]; then
     echo 'This Quickshell version may expose an empty accessibility tree. Use 0.3.2+ or the standalone Qt preview.' >&2
 fi
 if [[ $command_name == session ]]; then
@@ -196,6 +233,7 @@ if [[ $command_name == doctor ]]; then
         echo 'Nested session: an XDG_RUNTIME_DIR owned by the current user is required.'
     fi
     if [[ -n $backend ]]; then
+        printf 'Rust backend: %s\n' "$backend"
         "$backend" doctor
     else
         echo 'Optional Rust backend absent. Profile CLI and persistence are unavailable.'

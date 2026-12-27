@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import socketserver
 import subprocess as sp
 import sys
@@ -13,7 +12,6 @@ import time
 
 
 HOME = Path.home()
-QS = shutil.which('quickshell') or shutil.which('qs')
 FIRST = 'HEADLESS-1'
 SECOND = 'HEADLESS-2'
 
@@ -296,9 +294,12 @@ def test_niri(compositor):
 
 
 def main():
+    global QS
     if (os.getenv('KORSI_TEST_HEADLESS') != '1' or os.getenv('WLR_BACKENDS') != 'headless'
-            or os.getenv('WAYLAND_DISPLAY') or str(HOME) != os.getenv('XDG_RUNTIME_DIR') or not QS):
+            or os.getenv('WAYLAND_DISPLAY') or str(HOME) != os.getenv('XDG_RUNTIME_DIR')):
         sys.exit('Use tools/hotplug-check.sh with Quickshell installed')
+    doctor = run('env', 'KORSI_HOST=qs', './korsi', 'doctor')
+    QS = re.search(r'^Preview host: (.+) \(qs\)$', doctor, re.M)[1]
     os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = os.environ['DBUS_SESSION_BUS_ADDRESS']
     Path(os.environ['KORSI_SESSION_DIR']).mkdir(mode=0o700)
     if sys.argv[1:2] == ['--niri']:

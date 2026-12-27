@@ -16,11 +16,11 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: 0.4 · Daily use** (`0.4.0-dev.2`). [Korsi Settings](#korsi-settings) now works in the nested desktop. Choose a keyboard layout, review your audio output or try high contrast without leaving your session. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending. There’s no installer or bootable ISO yet.
+**In development: 0.4 · Daily use** (`0.4.0-dev.3`). This build adds [Fedora 45 packaging](packaging/README.md) with a private Quickshell runtime. [Korsi Settings](#korsi-settings) lets you choose a keyboard layout, review your audio output or try high contrast inside the nested desktop. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending. There’s no installer or bootable ISO yet.
 
 ## Four layouts
 
-Pair any layout with any theme. These screenshots come from the running Wayland shell with a test terminal and virtual devices. Select one to see it at full size.
+Pair any layout with any theme. These screenshots come from the Fedora 45 Wayland test session, with a test terminal and virtual devices. Select one to see it at full size.
 
 | Flow · Eclipse | Edge · Porcelain |
 | :---: | :---: |
@@ -52,7 +52,7 @@ cd korsi
 
 ### Run the preview
 
-**Already have [Quickshell](https://quickshell.org/) or the Qt 6.8+ `qml` tool?** The launcher prefers Quickshell. Run:
+**Already have [Quickshell](https://quickshell.org/) 0.3.2+ or the Qt 6.8+ `qml` tool?** The launcher prefers a compatible Quickshell. Run:
 
 ```sh
 ./korsi doctor
@@ -74,7 +74,7 @@ The standalone Qt preview keeps your design in memory. You can copy a design as 
 <details>
 <summary>Runtime requirements and X11 troubleshooting</summary>
 
-The Qt runtime needs Qt Quick, Controls Basic, Templates, Layouts, SVG, WebP and a Wayland or X11 platform plugin. Korsi loads its own fonts, icons and artwork. The optional development runtime in `build/qt/` is excluded from Git. We tested Quickshell 0.3.1 and 0.3.2 with Qt 6.9.3 and ran the Qt Quick tests on 6.8.3, 6.9.3 and 6.12.1. For screen readers, choose Quickshell **0.3.2+** or `KORSI_HOST=qt` for the preview. Quickshell 0.3.1 can expose an empty accessibility tree.
+The Qt runtime needs Qt Quick, Controls Basic, Templates, Layouts, SVG, WebP and a Wayland or X11 platform plugin. Korsi loads its own fonts, icons and artwork. The optional development runtime in `build/qt/` is excluded from Git. We tested Quickshell 0.3.2 with Qt 6.9.3 and Fedora 45’s Qt 6.11.2. Quickshell 0.3.1 can run the preview but may expose an empty accessibility tree. For screen readers, use Quickshell **0.3.2+** or `KORSI_HOST=qt`. The Quickshell 0.2.1 RPM in Fedora 45 does not support Korsi’s application IDs. You can use the Qt preview or build the [private Fedora runtime](packaging/README.md#offline-rpm-builds).
 
 On X11, PySide6 supplies Qt’s XCB plugin, which depends on native libraries. If `KORSI_HOST=qt ./korsi doctor` reports a missing library on Debian or Ubuntu, check for `libxcb-cursor0`, `libxcb-icccm4`, `libxcb-image0`, `libxcb-keysyms1`, `libxcb-render-util0`, `libxcb-shape0`, `libxcb-util1` and `libxkbcommon-x11-0`. Package names vary by distribution.
 
@@ -84,7 +84,7 @@ On a machine without a display, use `./tools/check.sh qml` for the [headless tes
 
 ## Run the Wayland shell
 
-Use a regular user account inside your existing graphical session. You’ll need **Rust 1.89+** with Cargo, **Niri**, **Quickshell** with Wayland and Notifications support, Qt’s Wayland plugin, `setsid`, `dbus-run-session`, `dbus-update-activation-environment` and `gio`. The [integration checks](docs/testing.md#nested-niri-session) use Niri 26.04 and Quickshell 0.3.2 with Qt 6.9.3. For X11 apps inside Niri, add Xwayland and [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite).
+Use a regular user account inside your existing graphical session. A source checkout needs **Rust 1.89+** with Cargo. The session needs **Niri**, **Quickshell 0.3.2+** with Wayland and Notifications support, Qt’s Wayland plugin, `setsid`, `dbus-run-session`, `dbus-update-activation-environment` and `gio`. The [integration checks](docs/testing.md#nested-niri-session) use Niri 26.04. For X11 apps inside Niri, add Xwayland and [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite).
 
 ```sh
 ./tools/build.sh          # Cargo downloads dependencies on first use
@@ -277,10 +277,10 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml) and [Lahaf Studio
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.4.0-dev.2.tar.gz
+./tools/build.sh --source  # build/korsi-0.4.0-dev.3.tar.gz
 ```
 
-[Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Roadmap](docs/roadmap.md)
+[Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)
 
 If something looks wrong, [open an issue](https://github.com/mobjakdebug/korsi/issues) with the steps, host, Qt version, screen size and scale. Please remove personal details from screenshots and logs.
 

@@ -4,7 +4,7 @@
 
 ## 0.4 · Daily use
 
-**Development build: `0.4.0-dev.2`.** The first development build added session controls, display trials, portal dialogs and assistive access. The second brings [Settings](../README.md#korsi-settings) to nested Niri. The [automated checks](testing.md) cover virtual displays and services. Physical workstation validation is still open.
+**Development build: `0.4.0-dev.3`.** The first development build added session controls, display trials, portal dialogs and assistive access. The second brought [Settings](../README.md#korsi-settings) to nested Niri. The third adds [Fedora 45 RPM build and lifecycle tools](../packaging/README.md), including a private Quickshell runtime. The [automated checks](testing.md) cover virtual displays and services. Physical workstation validation is still open.
 
 | Area | In this build | What still needs a workstation |
 | --- | --- | --- |
@@ -16,6 +16,7 @@
 | Design exchange | XDG FileChooser, editable path, explicit confirmation and manual entry when unavailable | Portal activation and focus return under Fedora desktop backends |
 | Input and access | [Opt-in host AT-SPI](architecture.md#keyboard-and-assistive-technology), launcher announcements, accessible control actions, keyboard navigation in Studio and shell panels, Persian composition with Fcitx 5 | Host input method configuration, screen reader announcements, magnification and keyboard-only day-to-day use |
 | Device recovery | Bounded requests, manual refresh, private PipeWire reconnection and a restart prompt for replaced device services | Physical radios, batteries, audio routes, backlights, permissions and power profiles |
+| [Fedora 45 packages](../packaging/README.md) | Pinned inputs, local preview and runtime RPMs, and a disposable UEFI lifecycle fixture for Sway and optional nested Niri | Launch and update under real Fedora desktops with existing user profiles, session choices and hardware |
 
 Before declaring 0.4 ready, record [workstation results](testing.md#workstation-validation) with the host, versions, devices, expected behavior and any recovery needed. Keep access to the host’s own lock and login controls throughout. Korsi does not install a login entry or provide its own authentication screen in this build.
 

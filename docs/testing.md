@@ -12,7 +12,7 @@ Run these commands from the repository root. The checks use disposable configura
 - `check.sh` compares the generated QML catalog with the JSON and terminal art, checks Bash syntax and runs ShellCheck when installed. The Rust checks require Cargo, rustfmt and Clippy. The Qt checks default to the `offscreen` platform and software renderer. For just one side, run `./tools/check.sh qml` or `./tools/check.sh rust`.
 - For Qt Quick tests use Qt 6.8+ with Qt Test, Quick Test, Quick Controls Basic, Templates, Layouts, SVG and WebP. The script looks for `qmltestrunner` on the path, in the optional local prefix and in common Linux Qt 6 directories. It can also run via PySide6 Essentials installed in `.venv` as described in the [quick start](../README.md#start-here).
 - `qmllint` runs with a zero-warning limit when available. For `shell.qml` and `session.qml` it also needs Quickshell type metadata. Set `QS_QML_IMPORT_PATH` to the directory **containing** `Quickshell/qmldir` if the metadata lives outside `build/qt/qml`. The script detects each optional service module separately. `Process.onExited` handlers and `PanelWindow` declarations have local suppressions for Quickshell 0.3.1’s incomplete type metadata. The integration checks exercise these types at runtime.
-- `build.sh` checks the catalog and builds the Rust helper with the locked dependencies. It is required for the Wayland shell and optional for the preview. Cargo can download the crates on first build. Set `CARGO_NET_OFFLINE=true` when they are cached. The launcher looks under `CARGO_TARGET_DIR` or `target/` and selects the more recently built debug or release helper.
+- `build.sh` checks the catalog and builds the Rust helper with the locked dependencies. It is required for the Wayland shell and optional for the preview. Cargo can download the crates on first build. Set `CARGO_NET_OFFLINE=true` when they are cached. The launcher uses the installed helper if present. In a source checkout it selects the most recently built matching helper under `CARGO_TARGET_DIR` or `target/`.
 
 | Suite | Coverage |
 | --- | --- |
@@ -24,6 +24,7 @@ Run these commands from the repository root. The checks use disposable configura
 | [`core/tests/profiles.rs`](../core/tests/profiles.rs) | CLI round trips, version 1 migration, invalid JSON, size limits, permissions, no-overwrite exports, concurrent writers, stale confirmations, staging failures and recovery diagnostics |
 | [`core/tests/session.rs`](../core/tests/session.rs) | XDG app discovery, GIO arguments, dock recovery, XBEL privacy filters, Niri event stream, actions, large IDs, output filtering, scale guard isolation and rollback, accent and shortcut KDL generation |
 | [`core/src/performance.rs`](../core/src/performance.rs) | Linux CPU tick and proportional memory parsing, including missing fields |
+| [`tests/launcher.py`](../tests/launcher.py) | Symlinked installs, private runtime precedence, fallback to Qt, incompatible helpers and Quickshell version checks |
 
 For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. These are functional checks, not hardware performance measurements.
 
@@ -70,7 +71,7 @@ KORSI_TEST_RENDERER=opengl ./tools/session-check.sh --services --xwayland --wayl
 
 Run the [wrapper](../tools/session-check.sh) as a regular user. It builds the backend and creates a disposable home, XDG directories, X server and session bus. [The test](../tests/session.py) starts the same `./korsi session` entry point as a user. Niri creates the inner Wayland display. The shell gets its own notification bus; the disposable outer bus stands in for the system bus. Input stays on the test display. The wrapper removes the working directories on exit. A capture directory is kept only when requested.
 
-The base test needs the X11 preview tools above, Niri with a nested backend, Quickshell with Wayland and Notifications support, Qt Wayland, `setsid`, `dbus-update-activation-environment`, GIO (`gio` and `gdbus`), shared MIME data, Foot, Grim and a recent `notify-send` with actions and replacement IDs. It assumes the default 1280 × 800 Niri `winit` output and US keyboard at startup. The tested versions include Niri 26.04, Quickshell 0.3.1 and 0.3.2, and Qt 6.9.3 on x86-64 Linux.
+The base test needs the X11 preview tools above, Niri with a nested backend, Quickshell with Wayland and Notifications support, Qt Wayland, `setsid`, `dbus-update-activation-environment`, GIO (`gio` and `gdbus`), shared MIME data, Foot, Grim and a recent `notify-send` with actions and replacement IDs. It assumes the default 1280 × 800 Niri `winit` output and US keyboard at startup. Dev.3 passed with Niri 26.04, Quickshell 0.3.2 and Qt 6.11.2 on Fedora 45 x86-64. The full nested test also passed using the private Quickshell extracted from its RPM. The 0.3.1 fallback is covered separately and does not support the nested `--atspi` check.
 
 Development machines can supply local tools under `build/qt/bin/` and `build/wayland/bin/`. For `session`, `doctor` and `apps`, the launcher appends an existing `build/wayland/bin/` to `PATH` and includes that prefix’s application directory in the XDG search when present. Installed programs and desktop IDs take precedence. These local runtimes are excluded from Git and the source archive.
 
@@ -177,11 +178,11 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.4.0-dev.2.tar.gz` using Bash, GNU tar and gzip. It packages both QML hosts, session scripts and Niri configuration, the Rust workspace, documentation, tests, tools, notices and artwork. The source list excludes development binaries, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp.
+`./tools/build.sh --source` creates `build/korsi-0.4.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages both QML hosts, session scripts and Niri configuration, the Rust workspace, Fedora packaging, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source
-sha256sum build/korsi-0.4.0-dev.2.tar.gz > build/source.sha256
+sha256sum build/korsi-0.4.0-dev.3.tar.gz > build/source.sha256
 ./tools/build.sh --source
 sha256sum --check build/source.sha256
 ```

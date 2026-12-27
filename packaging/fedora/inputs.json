@@ -1,0 +1,80 @@
+{
+  "release": "45",
+  "arch": "x86_64",
+  "mirrors": [
+    "https://dl.fedoraproject.org/pub/fedora/linux",
+    "https://mirror.23m.com/fedora/linux",
+    "https://mirrors.kernel.org/fedora/linux",
+    "https://mirror.math.princeton.edu/pub/fedora/linux"
+  ],
+  "key": {
+    "url": "https://src.fedoraproject.org/rpms/fedora-repos/raw/f45/f/RPM-GPG-KEY-fedora-45-primary",
+    "fingerprint": "4F50A6114CD5C6976A7F1179655A4B02F577861E",
+    "bytes": 1672,
+    "sha256": "846912c73a910dab32da8ef0c0d68cb89d11ff514f598d2d1dd96d04d58b2425"
+  },
+  "repo": {
+    "bytes": 5966,
+    "sha256": "b773d5b26da503ff3512dd90059216904a980ae046e77ec3cb6e65aec62a5802"
+  },
+  "cloud": {
+    "name": "Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2",
+    "bytes": 606732288,
+    "sha256": "50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0",
+    "inventory": "8b31ebe49661388ea5185f5c45939632be2660a5069138cf3fb7827c771fd259",
+    "checksum": {
+      "name": "Fedora-Cloud-45-1.4-x86_64-CHECKSUM",
+      "bytes": 2301,
+      "sha256": "8c897c38df16817db8834882bebb81597808779cdde5b691e8e3aa620327aed2"
+    }
+  },
+  "quickshell": {
+    "revision": "4f508be500dea6e5732cc3d50382a0048b17e7b1",
+    "bytes": 500872,
+    "sha256": "6806c64680b8058918f3c79d9af0603e99004601bc49bd1828029335673774c6"
+  },
+  "groups": {
+    "preview": [
+      "bash", "coreutils", "fontconfig", "glib2", "shared-mime-info", "libdrm", "jemalloc",
+      "libwayland-client", "libxcb", "pipewire-libs", "qt6-qtbase", "qt6-qtbase-gui",
+      "qt6-qtdeclarative", "qt6-qtimageformats", "qt6-qtsvg"
+    ],
+    "nested": [
+      "niri", "dbus-daemon", "dbus-tools", "glib2", "util-linux-core", "xwayland-satellite",
+      "xorg-x11-server-Xwayland", "foot", "mesa-dri-drivers", "mesa-libEGL", "mesa-libGL"
+    ],
+    "bridge": ["python3-gobject-base", "at-spi2-core", "xdg-desktop-portal", "xdg-desktop-portal-gtk"],
+    "existing": ["sway", "quickshell", "dbus-daemon", "dbus-tools", "desktop-file-utils", "grim"],
+    "candidates": ["Thunar", "ristretto", "tumbler"],
+    "build": [
+      "rpm-build", "rpm-sign", "redhat-rpm-config", "gcc", "gcc-c++", "binutils", "rust", "cargo",
+      "cmake", "ninja-build", "pkgconf-pkg-config", "clang", "qt6-qtbase-private-devel",
+      "qt6-qtdeclarative-devel", "qt6-qtshadertools-devel", "qt6-qtwayland-devel", "cli11-devel",
+      "wayland-devel", "wayland-protocols-devel", "libdrm-devel", "libxcb-devel", "libglvnd-devel",
+      "libxkbcommon-devel", "jemalloc-devel", "pipewire-devel", "desktop-file-utils", "diffutils",
+      "tar", "gzip", "findutils", "which", "file", "sed", "patch", "git-core", "gnupg2"
+    ],
+    "test": [
+      "xorg-x11-server-Xvfb", "xkbcomp", "xkeyboard-config", "xcb-util-cursor", "xdotool", "libnotify",
+      "glibc-langpack-en", "glibc-langpack-fa", "python3-pyatspi", "python3-dbus", "python3-dbusmock",
+      "weston", "wtype", "xmessage", "pipewire", "pipewire-utils", "wireplumber", "fcitx5",
+      "fcitx5-m17n", "m17n-db", "rustfmt", "clippy"
+    ]
+  },
+  "targets": {
+    "builder": ["build"],
+    "integration": ["build", "preview", "nested", "existing", "bridge", "test"],
+    "candidates": ["preview", "nested", "bridge", "candidates"],
+    "guest-existing": ["existing"],
+    "guest-preview": ["existing", "preview"],
+    "guest-nested": ["existing", "preview", "nested", "bridge"]
+  },
+  "locks": {
+    "builder": "8d210de095dd20122cc6119e666fdc5e03f1b8c0917af1c42aabfbc79113b0bc",
+    "integration": "08f0149a6bba2830908ef06ff4e50876b0668926b66eaa1137c976b33e9bfd73",
+    "candidates": "f2891630c2f6291c6d6a116301a189836afe1846cb0493b98d189b77edccb02b",
+    "guest-existing": "b961b9334d9fa4b06dad65b3742e303e73d5b7bb1952d57cc0d9299dd5a475b8",
+    "guest-preview": "08625ffc06fa8f24ff970f1edfbf66898027cb6b7c6f3fc26e25b4e84b417860",
+    "guest-nested": "9dc82f7e3a5ae4fde422efa8bcfaaca49f0e5ff622f42ae6e0be26e0ae1b68ab"
+  }
+}

@@ -23,7 +23,9 @@ files=(
     assets/brand/*.{ico,svg,txt} assets/fonts/*.{ttf,txt} assets/shadow.png
     assets/icons/{apps,lucide,papirus}/*.svg assets/icons/{lucide,papirus}/*LICENSE
     assets/wallpapers/*.webp assets/wallpapers/previews/*.webp
-    {iso,storage,packaging}/README.md docs/*.md docs/images/*.webp
+    {iso,storage,packaging}/README.md
+    packaging/fedora/{*.spec,*.desktop,*.py,*.sh,inputs.json,cloud-packages.txt}
+    docs/*.md docs/images/*.webp
     tests/*.{qml,py,rs} tools/*.{sh,py} tools/requirements-art.txt
 )
 for file in "${files[@]}"; do

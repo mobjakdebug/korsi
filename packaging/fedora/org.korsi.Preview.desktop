@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Lahaf Studio
+Comment=Customize and preview the Korsi desktop
+Exec=korsi
+TryExec=korsi
+Icon=org.korsi.Preview
+Terminal=false
+Categories=Settings;DesktopSettings;

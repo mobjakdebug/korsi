@@ -93,7 +93,7 @@ fn keep() -> bool {
 
 pub fn guard(name: &str, before: &str, percent: &str) -> Result<()> {
     let percent: u16 = percent.parse()?;
-    if !connector(name) || !(100..=250).contains(&percent) || percent % 25 != 0 {
+    if !connector(name) || !(100..=250).contains(&percent) || !percent.is_multiple_of(25) {
         return Err("unsupported display or scale".into());
     }
     let trial = f64::from(percent) / 100.0;

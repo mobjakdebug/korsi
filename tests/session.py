@@ -1232,7 +1232,8 @@ def test_startup(env):
         assert bad.returncode == 2 and b'Usage:' in bad.stderr, flags
     stale = dict(env, AT_SPI_BUS_ADDRESS=f'unix:path={HOME}/missing-registry')
     bad = sp.run(['./korsi', 'session', '--safe-mode', '--accessibility'], env=stale, capture_output=True, timeout=6)
-    assert bad.returncode == 1 and b'Host accessibility bus unavailable' in bad.stderr
+    expected = b'Quickshell 0.3.2+' if run(QS, '--version').lower().startswith('quickshell 0.3.1 ') else b'Host accessibility bus unavailable'
+    assert bad.returncode == 1 and expected in bad.stderr, bad
     assert not list(HOME.glob('korsi.*')) and not list(HOME.glob('niri.*.sock'))
     for failure, message in [('activation', 'Could not configure the private D-Bus session'),
                              ('shell', 'Korsi shell failed to start repeatedly')]:
@@ -1242,7 +1243,13 @@ def test_startup(env):
             update = tools / 'dbus-update-activation-environment'
             update.write_text('#!/bin/sh\nexit 1\n')
             update.chmod(0o700)
-        shell = tools / 'quickshell'
+        # Use a private test launcher so that even a packaged copy uses the
+        # failing shell for this check. Leave all real runtimes untouched.
+        shutil.copy('korsi', tools)
+        (tools / 'session').symlink_to(Path('session').resolve(), target_is_directory=True)
+        (tools / 'korsi-core').symlink_to(CORE)
+        shell = tools / 'quickshell/bin/quickshell'
+        shell.parent.mkdir(parents=True)
         shell.write_text('''#!/bin/sh
 if [ "$1" = --version ]; then echo 'Quickshell 0.3.2 (test)'; exit 0; fi
 echo "${AT_SPI_BUS_ADDRESS-unset}" >> "$HOME/attempts"
@@ -1251,7 +1258,7 @@ exit 1
         shell.chmod(0o700)
         startup = dict(env, PATH=str(tools) + ':' + env['PATH'], AT_SPI_BUS_ADDRESS='unix:path=/unused')
         log = 'failed-' + failure
-        with process(['./korsi', 'session', '--safe-mode'], log, startup) as child:
+        with process([str(tools / 'korsi'), 'session', '--safe-mode'], log, startup) as child:
             sock = focus_session(env)
             wait(lambda: next(HOME.glob('korsi.*/' + failure + '-failed'), None), failure + ' marker')
             time.sleep(0.4)  # Niri presents its exit confirmation after writing the marker.
@@ -1894,7 +1901,8 @@ if __name__ == '__main__':
     CAPTURE = options.capture
     if CAPTURE:
         CAPTURE.mkdir(parents=True, exist_ok=True)
-    QS = shutil.which('quickshell') or shutil.which('qs')
-    if not QS:
-        sys.exit('Missing Quickshell')
+    # Use the same runtime for IPC, log lookup and launch on mixed installs.
+    doctor = run('./korsi', 'doctor', env=dict(os.environ, KORSI_HOST='qs'))
+    QS = re.search(r'^Preview host: (.+) \(qs\)$', doctor, re.M)[1]
+    CORE = re.search(r'^Rust backend: (.+)$', doctor, re.M)[1]
     main(options)
