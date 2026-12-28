@@ -229,8 +229,23 @@ if [[ -f guest-nested.lock ]]; then
     installed app1.rpm
     graphical nested
     profile_ok
+    final_lock=guest-nested.lock
+    if [[ -f guest-handoff.lock ]]; then
+        echo 'KORSI_PHASE signed local RPM through Software, Foot, sudo and DNF5'
+        paths=$(pending guest-handoff.lock)
+        [[ -n $paths ]]
+        mapfile -t more <<< "$paths"
+        "${dnf[@]}" install "${more[@]}"
+        final_lock=guest-handoff.lock
+        expected "$final_lock" runtime.rpm app1.rpm
+        install -m 644 app1.rpm app2.rpm "$work"
+        graphical handoff
+        expected "$final_lock" runtime.rpm app2.rpm
+        installed app2.rpm
+        profile_ok
+    fi
     "${dnf[@]}" remove korsi korsi-quickshell
-    expected guest-nested.lock
+    expected "$final_lock"
     preserved
     profiles > "$work/profile.now"
     diff -u "$work/profile" "$work/profile.now"

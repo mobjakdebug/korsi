@@ -45,6 +45,7 @@
     ],
     "bridge": ["python3-gobject-base", "at-spi2-core", "xdg-desktop-portal", "xdg-desktop-portal-gtk"],
     "existing": ["sway", "quickshell", "dbus-daemon", "dbus-tools", "desktop-file-utils", "grim"],
+    "handoff": ["wtype"],
     "candidates": ["Thunar", "ristretto", "tumbler"],
     "build": [
       "rpm-build", "rpm-sign", "redhat-rpm-config", "gcc", "gcc-c++", "binutils", "rust", "cargo",
@@ -67,7 +68,8 @@
     "candidates": ["preview", "nested", "bridge", "candidates"],
     "guest-existing": ["existing"],
     "guest-preview": ["existing", "preview"],
-    "guest-nested": ["existing", "preview", "nested", "bridge"]
+    "guest-nested": ["existing", "preview", "nested", "bridge"],
+    "guest-handoff": ["existing", "preview", "nested", "bridge", "handoff"]
   },
   "locks": {
     "builder": "8d210de095dd20122cc6119e666fdc5e03f1b8c0917af1c42aabfbc79113b0bc",
@@ -75,6 +77,7 @@
     "candidates": "f2891630c2f6291c6d6a116301a189836afe1846cb0493b98d189b77edccb02b",
     "guest-existing": "b961b9334d9fa4b06dad65b3742e303e73d5b7bb1952d57cc0d9299dd5a475b8",
     "guest-preview": "08625ffc06fa8f24ff970f1edfbf66898027cb6b7c6f3fc26e25b4e84b417860",
-    "guest-nested": "9dc82f7e3a5ae4fde422efa8bcfaaca49f0e5ff622f42ae6e0be26e0ae1b68ab"
+    "guest-nested": "9dc82f7e3a5ae4fde422efa8bcfaaca49f0e5ff622f42ae6e0be26e0ae1b68ab",
+    "guest-handoff": "ddc2c1b9a075d8731784b8cf576ef57fbe2a1b105da66c6c5fdd9e2882a5c7c5"
   }
 }

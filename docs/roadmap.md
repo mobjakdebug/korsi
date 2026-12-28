@@ -4,18 +4,27 @@
 
 ## 0.5 · Korsi Essentials
 
-**Development build: `0.5.0-dev.2`.** [Korsi Software](software.md) adds a dedicated installer to the six [Korsi Essentials](../README.md#korsi-essentials) pages. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The [Essentials checklist](essentials.md) records the first build. The [Software checklist](software.md#delivery-plan) covers this one.
+**Development build: `0.5.0-dev.3`.** [Korsi Software](software.md) and [Korsi Essentials](../README.md#korsi-essentials) check RPM version ordering during review and again before authorization. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The first two builds introduced [Essentials](essentials.md) and the [Software installer](software.md#delivery-plan).
 
 | In this source build | Further validation |
 | --- | --- |
 | [Welcome](images/essentials-welcome.webp), Persian navigation, Jalali dates and low-data mode | Review the [Persian guide](essentials-fa.md) with native speakers using different keyboards and screen readers. |
 | Read-only Connection status and [Iranian and international mirrors](images/essentials-mirrors.webp) with per-repository fallback | Test from Iranian networks, including metered connections, slow links and captive portals. |
 | Offline Apps catalog, exact-name lookups, selected updates and [signed local RPMs](images/essentials-local.webp) | Verify interactive `sudo` authorization and DNF5 cancellation on a disposable Fedora workstation. |
-| [Software](software.md) for RPM, AppImage, DEB, EXE, MSI and Flatpak references | Check the complete rootless Distrobox and Flatpak workflows, 32-bit Wine and representative third-party applications. [Current coverage](testing.md#software-validation) |
+| [Software](software.md) for RPM, AppImage, DEB, EXE, MSI and Flatpak references | Repeat with public app sources, physical graphics and more applications. [Current coverage](testing.md#software-validation) |
 | [Storage](../storage/README.md) with recoverable batches of old thumbnails, tested on a separate full cache with regenerated images | Repeat with a desktop thumbnailer on a workstation and a quota-limited home. |
 | [Launcher and package measurements](testing.md#launcher-comparison) | Repeat with physical graphics and installed-system memory and power readings. |
 
-**Next:** verify signed 0.4 → 0.5 upgrades and rollback in a disposable Fedora root, including existing profiles, shortcuts and file associations. Test optional runtimes on a workstation and record a per-app compatibility table. Keep the 0.4 [workstation checks](testing.md#workstation-validation) open. System network profiles and broader desktop translation remain planned separately.
+### Upgrades and compatibility
+
+| Step | Acceptance check | Status |
+| --- | --- | --- |
+| 1 · Rebuild | Build the [published Software source](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.2) in two independent offline Fedora roots. Compare the unsigned RPM, SRPM and build records. | [All three matched](testing.md#signed-upgrades-and-rollback) |
+| 2 · Recover | Upgrade a signed 0.4 package, apply a selected 0.5 update, cancel and then complete a downgrade to 0.4, return to 0.5 offline and remove Korsi. Check profiles, pins, a user shortcut and file associations throughout. | [Passed in a disconnected Fedora root](testing.md#deliberate-recovery-and-accidental-downgrade-prevention) |
+| 3 · Launch | Run the installed desktop entries, existing desktop configuration and nested Niri in a disposable Fedora environment. | [Three apps and both Quickshell runtimes passed](testing.md#installed-desktop-after-recovery) |
+| 4 · Test installers | Record app-by-app results including the actual runtime, prompts, network use and what remains unverified. | [Flatpak](testing.md#flatpak-installation-and-cleanup) and [three 7-Zip installers](testing.md#windows-installers) passed in isolation. Rootless Ubuntu testing is in progress. |
+
+Keep the [workstation checks](testing.md#workstation-validation) open. System network profiles and broader desktop translation remain planned separately.
 
 ## 0.4 · Daily use
 

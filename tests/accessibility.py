@@ -316,6 +316,37 @@ def storage_review():
     print('Storage AT-SPI hold, initial Cancel focus, deletion warning, cancellation and recovery passed.')
 
 
+def software_review(announced):
+    # Essentials just enabled low-data mode. Software should share that
+    # preference and explain why the confirmation button is disabled.
+    path = Path.home() / 'نمونه.flatpakref'
+    data = b'[Flatpak Ref]\nName=org.example.Demo\nUrl=https://example.invalid/repo/\n'
+    with path.open('xb') as file:
+        file.write(data)
+    role = Atspi.Role
+    with launch('./korsi', 'software', str(path)) as window:
+        win = xdo('search', '--sync', '--onlyvisible', '--name', '^Korsi Software').splitlines()[0]
+        xdo('windowfocus', win)
+        expect('Software pages', role.PAGE_TAB_LIST, focused=False)
+        expect('Install', role.PAGE_TAB, navigation)
+        invoke(expect('Review file', role.PUSH_BUTTON, focused=False), 'Press')
+        reason = 'Continue to Flatpak · Low-data mode pauses this installer. See Connection.'
+        expect('Cancel', role.PUSH_BUTTON, path.name + ' · ' + reason)
+        xdo('key', 'Escape')
+        expect('Install', role.PAGE_TAB, navigation)
+        xdo('key', 'ctrl+l')
+        announced('برای نرم‌افزارها و ابزارهای کرسی ذخیره شد.')
+        expect('صفحه‌های نرم‌افزارهای کرسی', role.PAGE_TAB_LIST, focused=False)
+        invoke(expect('بازبینی فایل', role.PUSH_BUTTON, focused=False), 'Press')
+        reason = 'ادامه در فلت‌پک · حالت کم‌مصرف این نصب را متوقف کرده است. بخش اتصال را ببینید.'
+        invoke(expect('لغو', role.PUSH_BUTTON, path.name + ' · ' + reason), 'Press')
+        expect('نصب', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
+        xdo('key', 'ctrl+w')
+        assert window.wait(timeout=5) == 0
+    assert path.read_bytes() == data
+    print('Software AT-SPI shared low-data mode, bilingual Cancel focus, restriction and cancellation passed.')
+
+
 def essentials(announced):
     role = Atspi.Role
     with launch('./korsi', 'essentials') as window:
@@ -325,7 +356,7 @@ def essentials(announced):
         expect('Welcome', role.PAGE_TAB, navigation)
         low = 'Use cached metadata only. Mirror tests and online installs pause. Signed local RPMs still work.'
         invoke(expect('Low-data mode', role.CHECK_BOX, low, focused=False), 'Toggle')
-        announced('Saved for Essentials.')
+        announced('Saved for Software and Essentials.')
         expect('Low-data mode', role.CHECK_BOX, low, focused=False, checked=True)
         invoke(expect('Mirrors', role.PAGE_TAB, navigation, focused=False), 'Press')
         expect('Mirrors', role.PAGE_TAB, navigation)
@@ -339,17 +370,18 @@ def essentials(announced):
         expect(search, role.TEXT, 'Offline catalog · 1')
         announced('Offline catalog · 1')
         xdo('key', 'ctrl+l')
-        announced('برای ابزارهای کرسی ذخیره شد.')
+        announced('برای نرم‌افزارها و ابزارهای کرسی ذخیره شد.')
         expect('صفحه‌های ابزارهای کرسی', role.PAGE_TAB_LIST, focused=False)
         expect('برنامه‌ها', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
         xdo('key', 'Left', 'Tab', 'Tab')
         expect('جست‌وجو یا نام بستهٔ فدورا', role.TEXT, 'فهرست آفلاین · ۱')
         xdo('key', 'ctrl+l')
-        announced('Saved for Essentials.')
+        announced('Saved for Software and Essentials.')
         xdo('key', 'ctrl+w')
         assert window.wait(timeout=5) == 0
     print('Essentials AT-SPI navigation, low-data mode, catalog counts and Persian controls passed.')
     storage_review()
+    software_review(announced)
 
 
 def check():

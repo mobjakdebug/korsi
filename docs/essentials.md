@@ -44,6 +44,8 @@ Press **Esc** to stop a slow check, including an index download or mirror test. 
 
 Use a disposable Fedora 45 x86-64 environment for installation tests. Review the architecture, version, source and download and installed sizes. They cover the selected package alone. For a local `.rpm`, check the full path and SHA-256 as well. Use a signed binary package for `x86_64` or `noarch`, up to 1 GiB, with enough space for a temporary copy. Korsi never imports a key on your behalf.
 
+**Since `0.5.0-dev.3`:** If the same version or a newer one is installed, the catalog and local RPM screens allow review only. A previously downloaded RPM can still be validly signed and out of date. If you need to undo a Korsi test upgrade, see [deliberate rollback](software.md#rolling-back-a-korsi-test-upgrade).
+
 **Continue to DNF5** rechecks your selection and opens Foot on Wayland. `sudo` handles authorization in the terminal. DNF5 lists system changes, including dependencies, and asks for confirmation. Answer **N** to cancel. If you proceed, wait for DNF5 to finish before closing Foot. If the result is uncertain, check the installed version before retrying. In the default nested session and safe mode, installation and Storage changes are disabled.
 
 ### Diagnostics and recovery
@@ -67,4 +69,4 @@ These status commands print JSON. Review any paths and filenames before sharing 
 
 ## Follow-up
 
-The next development build adds [Korsi Software](software.md), including optional per-user Flatpak references. Broader desktop translation, system network profiles and physical validation remain open. A stable release still needs the [distribution and hardware checks](roadmap.md#remaining-gates-toward-10).
+The second build added [Korsi Software](software.md), including optional per-user Flatpak references. The third adds [RPM downgrade protection and recovery checks](testing.md#signed-upgrades-and-rollback). Broader desktop translation, system network profiles and physical validation remain open. A stable release still needs the [distribution and hardware checks](roadmap.md#remaining-gates-toward-10).

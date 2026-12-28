@@ -205,10 +205,19 @@ FocusScope {
     Component { id: fileSummary; FileReview { tools: root.tools } }
     DropArea {
         id: drop
+        objectName: "installer-drop"
         anchors.fill: parent
         enabled: root.tools.software && root.tools.ready && !root.tools.locked
-        onEntered: event => { event.accepted = event.hasUrls }
-        onDropped: event => { if (root.tools.acceptDrop(event.urls)) event.accept(Qt.CopyAction) }
+        // The source keeps its file. Never agree to a move, including when
+        // a modifier changes the proposed action during a drag.
+        function offer(event, dropped = false) {
+            if (enabled && event.hasUrls && (event.supportedActions & Qt.CopyAction)
+                    && (!dropped || root.tools.acceptDrop(event.urls))) event.accept(Qt.CopyAction)
+            else event.accepted = false
+        }
+        onEntered: event => offer(event)
+        onPositionChanged: event => offer(event)
+        onDropped: event => offer(event, true)
         Rectangle {
             anchors.fill: parent; anchors.margins: 6; radius: 14
             visible: drop.containsDrag; color: F.Style.alpha(F.Style.accent, 0.12)

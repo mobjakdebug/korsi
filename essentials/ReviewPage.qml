@@ -10,10 +10,18 @@ Column {
     readonly property var batch: review.batch || ({files: [], bytes: 0})
     readonly property bool local: kind === "local"
     readonly property bool storage: !!review.batch
-    readonly property bool present: (review.installed || []).includes(pkg.version)
+    readonly property bool present: review.change === "installed" || (review.installed || []).includes(pkg.version)
+    readonly property bool older: review.change === "older"
+    readonly property string blocked: older
+        ? tools.tr("A newer version is installed. For a deliberate rollback, review the older package separately in DNF5.", "نسخهٔ جدیدتری نصب است. برای بازگشت به نسخهٔ قبل، بسته را جداگانه در DNF5 بررسی کنید.")
+        : present ? tools.tr("This version is already installed.", "این نسخه از قبل نصب شده است.")
+        : kind === "upgrade" && !(review.installed || []).length ? tools.tr("No installed version found. Check for updates again.", "نسخهٔ نصب‌شده پیدا نشد. به‌روزرسانی‌ها را دوباره بررسی کنید.")
+        : !storage && !["install", "upgrade"].includes(review.change) ? tools.tr("Version comparison unavailable. Review the package again.", "مقایسهٔ نسخه‌ها ممکن نیست. بسته را دوباره بررسی کنید.") : ""
     property bool expanded: false
     spacing: 14
     function title() {
+        if (blocked) return tools.tr("Review ", "بازبینی ") + (pkg.name || "")
+        if (review.change === "upgrade") return tools.tr("Update ", "به‌روزرسانی ") + pkg.name
         switch (kind) {
         case "hold": return tools.tr("Move thumbnails to recovery?", "انتقال تصاویر بندانگشتی به بخش بازیابی؟")
         case "restore": return tools.tr("Restore thumbnails?", "بازگرداندن تصاویر بندانگشتی؟")
@@ -35,7 +43,8 @@ Column {
         anchors.left: parent.left
         objectName: "cancel-review"; symbol: root.tools.fa ? "arrow-right" : "arrow-left"
         text: root.tools.tr("Cancel", "لغو"); onClicked: root.tools.cancel()
-        Accessible.description: root.title() + (root.storage ? " " + root.warning() : "")
+        Accessible.description: root.title() + (root.storage ? " " + root.warning()
+            : !root.tools.canConfirm && !root.tools.pending ? " · " + action.text : "")
     }
     Card {
         Copy { heading: true; size: 20; text: root.title(); color: root.kind === "purge" ? F.Style.danger : F.Style.text }
@@ -64,16 +73,16 @@ Column {
         }
         Column {
             visible: !root.storage; width: parent.width; spacing: 12
-            Copy { text: [root.pkg.version, root.pkg.arch, root.pkg.repo].filter(Boolean).join("   ·   "); color: F.Style.accent; size: 16 }
+            Copy { text: root.tools.versionLabel([root.pkg.version, root.pkg.arch, root.pkg.repo].filter(Boolean).join("   ·   ")); color: F.Style.accent; size: 16 }
             Copy {
                 objectName: "installed-versions"
                 visible: !!root.review.installed && !!root.review.installed.length
-                text: root.tools.tr("Installed: ", "نصب‌شده: ") + (root.review.installed || []).join(", ")
+                text: root.tools.tr("Installed: ", "نصب‌شده: ") + root.tools.versionLabel((root.review.installed || []).join(", "))
             }
             Copy { text: root.tools.tr("Download: ", "بارگیری: ") + root.tools.bytes(root.pkg.download || 0) + root.tools.tr("    ·    Installed size: ", "    ·    حجم پس از نصب: ") + root.tools.bytes(root.pkg.size || 0); color: F.Style.text }
             Copy { visible: !root.local; text: root.tools.routeText(root.review.routes) }
             Copy { visible: root.local; text: root.tools.tr("Verified with the system RPM trust store. No repository downloads.", "امضای بسته با کلیدهای سیستم تأیید شد. چیزی از مخازن بارگیری نمی‌شود."); color: F.Style.accent }
-            Copy { visible: root.local; text: root.review.path || ""; font.family: F.Style.mono }
+            Copy { visible: root.local; text: root.tools.fileLabel(root.review.path || ""); font.family: F.Style.mono; wrapMode: Text.WrapAnywhere }
             Copy { visible: root.local; text: "SHA-256  " + (root.pkg.sha256 || ""); font.family: F.Style.mono; size: 12 }
             Copy {
                 visible: !root.local
@@ -85,10 +94,12 @@ Column {
     }
     Card {
         visible: !root.storage
-        Copy { heading: true; text: root.tools.tr("System-wide change", "تغییر در سراسر سیستم") }
+        Copy { heading: true; text: root.blocked ? root.tools.tr("Review only", "فقط بازبینی") : root.tools.tr("System-wide change", "تغییر در سراسر سیستم") }
         Copy {
-            text: root.present ? root.tools.tr("This version is already installed.", "این نسخه از قبل نصب شده است.")
-                : root.kind === "upgrade" && !(root.review.installed || []).length ? root.tools.tr("No installed version found. Check for updates again.", "نسخهٔ نصب‌شده پیدا نشد. به‌روزرسانی‌ها را دوباره بررسی کنید.")
+            id: action
+            objectName: "package-action"
+            color: root.older ? F.Style.danger : F.Style.muted
+            text: root.blocked ? root.blocked
                 : root.tools.limited ? root.tools.tr("Open Apps directly on your desktop to install software.", "برای نصب، برنامه‌ها را در میزکار اصلی باز کنید.")
                 : !root.tools.info.canApply ? root.tools.tr("Installation requires Wayland, Foot and sudo.", "نصب به ویلند، Foot و sudo نیاز دارد.")
                 : !root.local && root.tools.prefs.offline ? root.tools.tr("Low-data mode pauses online installs.", "نصب اینترنتی در حالت کم‌مصرف متوقف است.")

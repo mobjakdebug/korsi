@@ -982,7 +982,7 @@ def test_studio():
     panel('alt+space', 'launcher')
     wait(lambda: all(l['namespace'] != 'korsi-banner' for l in niri('layers')), 'preview message')
     if CAPTURE:
-        wait(lambda: not state()['status'], 'preview message')
+        expect(status=False, panel='launcher', layout='focus', dirty=True)
     capture('focus')
     close_panel()
     panel('alt+comma', 'studio')
@@ -1540,7 +1540,7 @@ def test_essentials_input(access, announced, ime):
     expect(windows=1, panel='')
     access.expect('Apps', role.PAGE_TAB, access.navigation)
     key('ctrl+l')
-    announced('برای ابزارهای کرسی ذخیره شد.')
+    announced('برای نرم‌افزارها و ابزارهای کرسی ذخیره شد.')
     access.expect('برنامه‌ها', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
     key('Left')
     key('Tab')
@@ -1564,6 +1564,18 @@ def test_essentials_input(access, announced, ime):
     expect(windows=0)
     print('Wayland Essentials AT-SPI, RTL navigation' + (' and Persian Fcitx search' if ime else '') + ' passed.', flush=True)
 
+    panel('alt+space', 'launcher')
+    xdo('type', 'Korsi Software')
+    key('Return')
+    expect(windows=1, panel='')
+    access.expect('صفحه‌های نرم‌افزارهای کرسی', role.PAGE_TAB_LIST, focused=False)
+    access.expect('نصب', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
+    key('ctrl+f')
+    access.expect(name, role.TEXT, 'فهرست آفلاین · ۱۲')
+    key('ctrl+w')
+    expect(windows=0)
+    print('Wayland Software launcher, shared Persian preference and catalog focus passed.', flush=True)
+
 
 def test_accessibility(env, services=False, ime=False):
     # Python -I omits the script directory. Load the sibling client only for
@@ -1581,7 +1593,8 @@ def test_accessibility(env, services=False, ime=False):
         with nested(env, '--accessibility'):
             data = expect(connected=True, apps=1, persistent=True)
             assert (HOME / 'accessibility-requested').exists()
-            count = 17 if data['tray'] >= 0 else 16
+            # Foot plus the 16 built-in launcher actions and optional tray.
+            count = 18 if data['tray'] >= 0 else 17
             panel('alt+space', 'launcher')
             field = a.expect(name, role.TEXT, f'Foot, 1 of {count}')
             assert field.get_state_set().contains(a.Atspi.StateType.EDITABLE)

@@ -149,13 +149,18 @@ def inspect_rpm(path):
             'download': 0, 'size': int(size), 'sha256': checksum}
 
 
-def installed(package):
-    return installed_updates([package])[package['name'] + '.' + package['arch']]
+def installed(package, *, exact=False):
+    return installed_updates([package], exact=exact)[package['name'] + '.' + package['arch']]
 
 
-def installed_updates(rows):
+def installed_updates(rows, *, exact=False):
     # One rpmdb read for the whole update list, even after months offline.
-    versions = {p['name'] + '.' + p['arch']: [] for p in rows}
+    # A package can move between noarch and x86_64. Include both during
+    # review, but only the exact requested arch proves the install completed.
+    def key(name, arch):
+        return name + '.' + arch if exact else name
+
+    versions = {key(p['name'], p['arch']): [] for p in rows}
     if versions:
         # With -qa an absent name is an empty successful result. A database
         # error must stop a review, never make an upgrade look like an install.
@@ -164,12 +169,62 @@ def installed_updates(rows):
             command += ['--', checked_name(rows[0]['name'])]
         lines = read(command, 'metadata', 30)
         for line in lines.splitlines():
-            target, _, version = line.partition('\t')
-            if not version or (target in versions and not VERSION.fullmatch(version)):
+            package, _, version = line.partition('\t')
+            name, _, arch = package.rpartition('.')
+            if not name or not arch or not version:
                 raise ValueError('metadata')
-            if target in versions:
+            target = key(name, arch)
+            if arch in ARCHES and target in versions:
+                if not VERSION.fullmatch(version):
+                    raise ValueError('metadata')
                 versions[target].append(version)
-    return {target: sorted(installed) for target, installed in versions.items()}
+    return {p['name'] + '.' + p['arch']: sorted(versions[key(p['name'], p['arch'])]) for p in rows}
+
+
+def version_changes(candidates):
+    """Classify each (candidate EVR, installed EVRs) pair in the original order."""
+    # Use RPM's epoch/version/release ordering, including ~ and ^. Compare
+    # updates in batches instead of launching a process for every package.
+    # 64 comparisons of two 256-byte EVRs fit in one Linux argument.
+    result, batch = [], []
+
+    def flush():
+        if not batch:
+            return
+        expressions = ' '.join(expr for _, expr in batch)
+        order = read([RPM, '--eval', expressions], 'metadata', 10).split()
+        if len(order) != len(batch) or not set(order) <= {'-1', '0', '1'}:
+            raise ValueError('metadata')
+        for (index, _), comparison in zip(batch, order):
+            if comparison == '0':
+                result[index] = 'installed'
+            elif comparison == '-1' and result[index] != 'installed':
+                result[index] = 'older'
+        batch.clear()
+
+    for index, (version, current) in enumerate(candidates):
+        # Never pass macro syntax, quoting or escapes to RPM's parser.
+        if len(current) > 64 or not all(isinstance(v, str) and VERSION.fullmatch(v) for v in [version, *current]):
+            raise ValueError('metadata')
+        if not current or version in current:
+            result.append('installed' if current else 'install')
+            continue
+        result.append('upgrade')
+        for v in current:
+            batch.append((index, f'%[v"{version}" > v"{v}" ? 1 : (v"{version}" == v"{v}" ? 0 : -1)]'))
+            if len(batch) == 64:
+                flush()
+    flush()
+    return result
+
+
+def change(version, current):
+    return version_changes([(version, current)])[0]
+
+
+def review(row):
+    current = installed(row)
+    return {'package': row, 'installed': current, 'change': change(row['version'], current)}
 
 
 def transaction_command(args, operation, target):
@@ -195,13 +250,20 @@ def transaction(args, kind, target, selected, reviewed):
     # The same operation could now update a different installed version, or
     # an install could have become an upgrade while the review was open.
     current = installed(selected)
-    if current != reviewed or selected['version'] in current or (kind == 'upgrade' and not current):
+    if current != reviewed or (kind == 'upgrade' and not current):
         raise ValueError('changed')
-    confirm(args, kind, target)
+    # DNF5 can still downgrade an explicitly supplied local file with
+    # install --no-allow-downgrade. Recompute this independently of the UI.
+    operation = change(selected['version'], current)
+    if operation == 'older':
+        raise ValueError('downgrade')
+    if operation == 'installed':
+        raise ValueError('changed')
+    confirm(args, operation, target)
     # A closed terminal is not proof of an install. Only claim presence if
     # the exact version we reviewed is now in the system RPM database.
     try:
-        return {'present': selected['version'] in installed(selected)}
+        return {'present': selected['version'] in installed(selected, exact=True)}
     except (OSError, ValueError, sp.TimeoutExpired):
         return {'present': False}
 
@@ -209,8 +271,7 @@ def transaction(args, kind, target, selected, reviewed):
 def request(action, body, prefs):
     offline = prefs['offline']
     if action == 'local':
-        row = inspect_rpm(body['path'])
-        return {'package': row, 'installed': installed(row)}
+        return review(inspect_rpm(body['path']))
     if action == 'apply':
         if body.get('approved') is not True:
             raise ValueError('approval')
@@ -231,10 +292,12 @@ def request(action, body, prefs):
     with mirrors.routing(prefs['mirror'], offline) as (overrides, routes):
         if action == 'details':
             row = catalog(prefs, overrides, checked_name(body['name']))[0]
-            return {'package': row, 'installed': installed(row), 'routes': routes}
+            return {**review(row), 'routes': routes}
         if action == 'updates':
             rows = catalog(prefs, overrides, None)
-            return {'updates': rows, 'installed': installed_updates(rows), 'routes': routes}
+            current = installed_updates(rows)
+            changes = version_changes((p['version'], current[p['name'] + '.' + p['arch']]) for p in rows)
+            return {'updates': rows, 'changes': changes, 'installed': current, 'routes': routes}
         if action != 'apply':
             raise ValueError('request')
         if body['routes'] != routes:

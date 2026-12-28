@@ -38,7 +38,7 @@ def capabilities():
 
 def deb_control(name, data):
     # Read only the control member, never unpack package paths or maintainer
-    # scripts. Fedora's Python 3.14 includes zstd; older hosts may use dpkg-deb.
+    # scripts. Python 3.14+ includes zstd; older hosts may use dpkg-deb.
     import gzip
     import lzma
     import zlib
@@ -379,16 +379,29 @@ def terminal(command, env=None):
 
 
 def ubuntu(path, digest):
-    env = dict(os.environ, DBX_CONTAINER_MANAGER='podman')
-    for name in ('DBX_NON_INTERACTIVE', 'DBX_CONTAINER_CUSTOM_HOME', 'DBX_CONTAINER_HOME_PREFIX'):
-        env.pop(name, None)
+    # Never redirect an install to a remote engine or silently override a
+    # separate Distrobox home to make our temporary file visible there.
+    if any(os.getenv(name) for name in ('CONTAINER_HOST', 'CONTAINER_CONNECTION',
+                                        'DBX_CONTAINER_CUSTOM_HOME', 'DBX_CONTAINER_HOME_PREFIX')):
+        raise ValueError('ubuntu')
+    mode = packages.read([PODMAN, 'info', '--format', '{{.Host.Security.Rootless}} {{.Host.ServiceIsRemote}}'],
+                         'ubuntu', 15)
+    if mode.strip() != 'true false':
+        raise ValueError('ubuntu')
+    env = dict(os.environ, DBX_CONTAINER_MANAGER='podman', DBX_NON_INTERACTIVE='0')
     status = sp.run([PODMAN, 'container', 'exists', CONTAINER], capture_output=True, timeout=15)
     if status.returncode == 1:
         terminal([BOX, 'create', '--name', CONTAINER, '--image', UBUNTU], env)
     elif status.returncode != 0:
         raise ValueError('ubuntu')
-    image = packages.read([PODMAN, 'container', 'inspect', '--format', '{{.ImageName}}', CONTAINER], 'ubuntu', 15)
-    if image.strip() != UBUNTU or packages.local_file(str(path), suffix='.deb', limit=LIMIT) != digest:
+    # A user may already have an unrelated Podman container with this name.
+    # Request only the image, manager label and HOME used by --no-workdir.
+    fields = ('{{.ImageName}}\n{{.Config.Labels.manager}}'
+              '{{range .Config.Env}}{{if eq (printf "%.5s" .) "HOME="}}\n{{.}}{{end}}{{end}}')
+    box = packages.read([PODMAN, 'container', 'inspect', '--format', fields, CONTAINER], 'ubuntu', 15)
+    if box.splitlines() != [UBUNTU, 'distrobox', 'HOME=' + str(Path.home())]:
+        raise ValueError('ubuntu')
+    if packages.local_file(str(path), suffix='.deb', limit=LIMIT) != digest:
         raise ValueError('ubuntu')
     # Only the container runs APT. Pass a fixed relative path under the shared
     # home; neither the original filename nor package metadata is shell code.

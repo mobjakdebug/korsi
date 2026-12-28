@@ -62,7 +62,8 @@ QtObject {
     readonly property bool canConfirm: !!review && !pending && ready && !limited
         && (fileReview ? (review.kind === "remove" || available(review.file.kind)) && (!needsData || !prefs.offline)
             : storageReview ? backend : !!info.canApply && (review.kind === "local" || !prefs.offline)
-            && (review.kind !== "upgrade" || !!(review.installed || []).length)
+            && (review.change === "upgrade" ? !!(review.installed || []).length
+                : review.kind !== "upgrade" && review.change === "install" && !(review.installed || []).length)
             && !(review.installed || []).includes(review.pkg.version))
     signal run(string action, var data)
     signal stopRead()
@@ -100,6 +101,12 @@ QtObject {
     function tr(en, persian) { return fa ? persian : en }
     function num(n) { return Apps.digits(n, fa) }
     function bytes(n) { return Apps.bytes(n, fa) }
+    function versionLabel(value: string): string { return fa ? "\u2066" + value + "\u2069" : value }
+    // Keep suffixes and path separators in file order around Persian text.
+    // Direction marks are for static labels only. Keep the original path for I/O.
+    function fileLabel(value: string): string {
+        return /[\u0590-\u08ff]/.test(value) ? "\u200e" + value.replace(/\//g, "\u200e/\u200e") : value
+    }
     function host(id) {
         if (id === "auto") return tr("Fedora default", "پیش‌فرض فدورا")
         if (id === "cache") return tr("Local cache", "حافظهٔ محلی")
@@ -201,7 +208,7 @@ QtObject {
             break
         case "details": case "local":
             review = {kind: action === "local" ? "local" : "install", pkg: result.package,
-                      installed: result.installed, routes: result.routes, path: request.path}
+                      installed: result.installed, change: result.change, routes: result.routes, path: request.path}
             break
         case "updates": updates = result; break
         case "apply":
@@ -225,7 +232,8 @@ QtObject {
         if (locked || !updates || !Number.isInteger(index) || !updates.updates[index]) return
         notice = ""
         const pkg = updates.updates[index]
-        review = {kind: "upgrade", pkg, routes: updates.routes, installed: updates.installed[pkg.name + "." + pkg.arch]}
+        review = {kind: "upgrade", pkg, routes: updates.routes, change: (updates.changes || [])[index],
+                  installed: updates.installed[pkg.name + "." + pkg.arch]}
     }
     function selectBatch(kind) {
         if (locked || !storage || limited || !["hold", "restore", "purge"].includes(kind)) return
@@ -275,14 +283,14 @@ QtObject {
         case "path": return software ? tr("Use a local file, without symbolic links. Limit: 1 GiB for RPMs, 4 GiB otherwise.", "فایل محلی بدون پیوند نمادین انتخاب کنید. سقف RPM یک و سایر فایل‌ها چهار گیبی‌بایت است.")
             : tr("Choose a regular .rpm file up to 1 GiB, without symbolic links.", "یک فایل معمولی ‎.rpm تا ۱ گیبی‌بایت و بدون پیوند نمادین انتخاب کنید.")
         case "fedora": return tr("RPM review requires Fedora 45 x86-64 and DNF5.", "برای بررسی RPM به فدورا ۴۵ و DNF5 نیاز است.")
-        case "fileDrop": return tr("Drop one local file at a time.", "هر بار یک فایل محلی رها کنید.")
+        case "fileDrop": return tr("Drop one local file without holding any keys, or enter its full path.", "یک فایل محلی را بدون نگه داشتن کلیدهای صفحه‌کلید رها کنید یا مسیر کامل آن را بنویسید.")
         case "format": return tr("Unknown or damaged installer. Check the format and the download.", "قالب نصب ناشناخته یا خراب است. فایل دریافت‌شده را بررسی کنید.")
         case "architecture": return tr("This processor or package architecture is unsupported.", "معماری این بسته پشتیبانی نمی‌شود.")
         case "duplicate": return tr("This copy already exists. Look in My apps.", "این رونوشت در برنامه‌های من وجود دارد.")
         case "library": return tr("Check the managed files and menu entry. Korsi leaves edited entries alone.", "فایل‌ها و میان‌بر برنامه را بررسی کنید. ورودی ویرایش‌شده تغییر نمی‌کند.")
         case "softwareBusy": return tr("Another library operation is running.", "درخواست دیگری در حال انجام است.")
         case "runtimeMissing": return tr("A required tool is missing. Check the Install page.", "ابزار مورد نیاز را در صفحهٔ نصب بررسی کنید.")
-        case "ubuntu": return tr("Cannot verify the korsi-ubuntu box. Check Podman, Distrobox and the Ubuntu image.", "محیط korsi-ubuntu تأیید نشد. پادمن، دیستروباکس و تصویر اوبونتو را بررسی کنید.")
+        case "ubuntu": return tr("Cannot verify korsi-ubuntu. Use local, rootless Podman and an Ubuntu 24.04 Distrobox with your usual home folder.", "محیط korsi-ubuntu تأیید نشد. از پادمن محلی بدون دسترسی ریشه و دیستروباکس اوبونتو ۲۴٫۰۴ با پوشهٔ خانگی معمول خود استفاده کنید.")
         case "debReader": return tr("This DEB needs Python with Zstandard or dpkg-deb to read its metadata.", "برای خواندن این بسته به پایتون با پشتیبانی Zstandard یا dpkg-deb نیاز است.")
         case "wine": return tr("Wine returned an error. Check compatibility and the Wine environment in My apps.", "واین با خطا بسته شد. سازگاری برنامه و محیط واین را بررسی کنید.")
         case "portal": return tr("File chooser unavailable. Enter the full path.", "انتخابگر در دسترس نیست. مسیر کامل را وارد کنید.")
@@ -290,6 +298,7 @@ QtObject {
         case "repository": return tr("Cannot load Fedora metadata. Check the connection or try Fedora defaults.", "دریافت فراداده ممکن نیست. اتصال یا آینهٔ پیش‌فرض را بررسی کنید.")
         case "timeout": return tr("Request timed out. Check your connection and retry.", "زمان درخواست به پایان رسید. اتصال را بررسی و دوباره تلاش کنید.")
         case "changed": return tr("The package or source changed. Review it again.", "بسته یا منبع تغییر کرده است. دوباره بررسی کنید.")
+        case "downgrade": return tr("A newer version is installed. Korsi blocked the downgrade.", "نسخهٔ جدیدتری نصب است. کرسی از نصب نسخهٔ قدیمی‌تر جلوگیری کرد.")
         case "conflict": return tr("Preferences changed elsewhere. Reload to continue.", "تنظیمات جای دیگری تغییر کرده است. دوباره بارگیری کنید.")
         case "preferences": return tr("Cannot read settings.json. The original file is untouched.", "خواندن settings.json ممکن نیست. فایل اصلی تغییر نکرده است.")
         case "cancelled": return tr("Installer closed. Check the result before retrying.", "نصب‌کننده بسته شد. پیش از تلاش دوباره نتیجه را بررسی کنید.")

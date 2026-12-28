@@ -18,9 +18,13 @@ if (__file__ != '/run/check.py' or not __debug__ or os.uname().nodename != 'kors
 sys.path.insert(0, '/run/essentials')
 import mirrors
 import packages
+import software
 
 OPTIONS = ['--releasever=45', '--setopt=reposdir=/run/lab']
 PREFS = {'mirror': 'auto', 'offline': False}
+HOME = TARGET / 'home/fedora'
+DEFAULTS = ('image/png', 'application/x-rpm', 'application/vnd.debian.binary-package',
+            'application/vnd.microsoft.portable-executable', 'application/vnd.flatpak.ref')
 
 
 def query():
@@ -62,17 +66,45 @@ def query():
     print('Mixed routing, digest rejection, temporary override cleanup and reset passed.')
 
 
+def managed_copy():
+    # Use an inert Type 2 header fixture. The recovery test must never launch
+    # a program, including while 0.4 has no Software entry point.
+    data = bytearray(224)
+    data[:11] = b'\x7fELF\x02\x01\x01\x00AI\x02'
+    data[16:20] = b'\x03\0>\0'
+    data[40] = 64
+    data[58:62] = b'@\0\x01\0'
+    data[128:132] = b'hsqs'
+    original = HOME / 'Downloads/برنامهٔ محلی.AppImage'
+    original.parent.mkdir()
+    original.write_bytes(data)
+    with patch.dict(os.environ, HOME=str(HOME)), patch.object(software, 'ROOT', Path('/usr/libexec/korsi')):
+        copy = original.with_suffix('.copy')
+        with copy.open('xb') as dest:
+            row = software.inspect(str(original), dest)
+        software.add_entry(row, copy)
+        key = row['sha256']
+        assert software.inspect(str(software.item_path(key) / 'app.AppImage'))['sha256'] == key
+        assert software.menu(key).read_bytes() == software.desktop(row)
+        return key
+
+
 def existing_desktop():
-    home = TARGET / 'home/fedora'
     for name, data in {
         '.config/niri/config.kdl': '// Maintained by the user.\n',
-        '.config/korsi/dock/current.json': '["org.korsi.Preview"]\n',
+        '.config/sway/config': 'input type:keyboard xkb_layout us\n',
+        '.config/quickshell/shell.qml': ('import QtQuick\nimport Quickshell\nShellRoot {\n'
+                                         '    FloatingWindow { title: "Existing Quickshell fixture"; '
+                                         'implicitWidth: 360; implicitHeight: 240 }\n}\n'),
+        '.config/korsi/dock/current.json': '["example","org.korsi.Preview"]\n',
         '.config/korsi/profiles/local.txt': 'My own notes about my desktop.\n',
         '.config/korsi/essentials/settings.json': '{"language":"fa","finished":true,"mirror":"iut","offline":true}',
-        '.config/mimeapps.list': '[Default Applications]\nimage/png=example.desktop\n',
+        '.config/mimeapps.list': '[Default Applications]\n' + ''.join(f'{mime}=example.desktop;\n' for mime in DEFAULTS),
+        '.local/share/applications/example.desktop': ('[Desktop Entry]\nType=Application\nName=My viewer\n'
+                                                       'Exec=/usr/bin/true %f\nMimeType=' + ';'.join(DEFAULTS) + ';\n'),
         'Documents/محلی.txt': 'کرسی',
     }.items():
-        path = home / name
+        path = HOME / name
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('x') as file:
             file.write(data)
@@ -82,6 +114,12 @@ def existing_desktop():
         file.write('[manual]\nname=My local archive\nenabled=0\nbaseurl=file:///opt/archive\n')
 
     def snapshot():
+        # A preserved mimeapps.list alone does not show that GIO can still
+        # resolve the user's chosen handler after the desktop cache changes.
+        for mime in DEFAULTS:
+            result = sp.check_output(['gio', 'mime', mime], env=dict(os.environ, HOME=str(HOME)),
+                                     text=True, timeout=10)
+            assert result.splitlines()[0].endswith(': example.desktop'), result
         entries = {}
         for name in ('home', 'etc/yum.repos.d', 'usr/share/dnf5/repos.d',
                      'usr/share/wayland-sessions', 'usr/share/xsessions', 'etc/systemd/system'):
@@ -89,7 +127,8 @@ def existing_desktop():
                 if path.is_symlink():
                     entries[path] = path.readlink()
                 elif path.is_file():
-                    entries[path] = (path.stat().st_mode, path.stat().st_mtime_ns, path.read_bytes())
+                    info = path.stat()
+                    entries[path] = (info.st_uid, info.st_gid, info.st_mode, info.st_mtime_ns, path.read_bytes())
         return entries
 
     assert manual in snapshot()
@@ -108,8 +147,12 @@ def transactions():
     sp.run(['rpm', '--root', TARGET, '--define', '_pkgverify_level all', '-i', '--justdb', '--noscripts',
             '--notriggers', '--nosysusers', '--nodeps', '--ignoresize', *seed], check=True)
     sp.run(['rpmkeys', '--root', TARGET, '--import', LAB / 'local-test.asc'], check=True)
-    sp.run(['rpmkeys', '--root', TARGET, '--define', '_pkgverify_level all', '-K',
-            LAB / 'fedora/runtime.rpm', LAB / 'fedora/app1.rpm', LAB / 'updates/app2.rpm'], check=True)
+    previous = LAB / 'previous.rpm'
+    first_rpm = LAB / 'fedora/app1.rpm'
+    signed = [LAB / 'fedora/runtime.rpm', first_rpm, LAB / 'updates/app2.rpm']
+    if previous.is_file():
+        signed.append(previous)
+    sp.run(['rpmkeys', '--root', TARGET, '--define', '_pkgverify_level all', '-K', *signed], check=True)
     dnf = ['--installroot=/mnt', *OPTIONS]
     read = packages.read
     desktop = existing_desktop()
@@ -117,16 +160,41 @@ def transactions():
 
     def core(*args):
         return sp.check_output([TARGET / 'usr/libexec/korsi/korsi-core', *args], timeout=10,
-                               env=dict(os.environ, HOME='/mnt/home/fedora'))
+                               env=dict(os.environ, HOME=str(HOME)))
 
     def check_profile():
         assert json.loads(core('profile', 'export'))['layout'] == 'edge'
         assert json.loads(core('profile', 'export', 'کرسی۱'))['layout'] == 'canvas'
-        assert json.loads(core('apps', 'pins')) == ['org.korsi.Preview']
+        assert json.loads(core('apps', 'pins')) == ['example', 'org.korsi.Preview']
+
+    def check_release(version, *, legacy=False):
+        assert (TARGET / 'usr/libexec/korsi/package-release').read_text().strip() == version
+        sp.run(['rpm', '--root', TARGET, '-V', 'korsi', 'korsi-quickshell'], check=True, timeout=30)
+        apps = {'Preview'} if legacy else {'Preview', 'Essentials', 'Software'}
+        path = TARGET / 'usr/share/applications'
+        entries = {entry.name for entry in path.glob('org.korsi.*.desktop')}
+        assert entries == {f'org.korsi.{name}.desktop' for name in apps}, entries
+        assert (TARGET / 'usr/libexec/korsi/software.qml').is_file() == (not legacy)
+        ids = {app['id'] for app in json.loads(core('apps', 'list'))}
+        assert {'example', *(f'org.korsi.{name}' for name in apps)} <= ids, ids
+        if copy_key:
+            assert f'org.korsi.AppImage.{copy_key}' in ids
+            if not legacy:
+                with patch.dict(os.environ, HOME=str(HOME)):
+                    item, = software.library()['items']
+                    assert item['sha256'] == copy_key
+        if previous.is_file():
+            check_profile()
 
     def inventory():
         return sorted(read([packages.RPM, '--root', '/mnt', '-qa', '--qf', '%{NAME}.%{ARCH} %{EVR}\\n'],
                            'metadata').splitlines())
+
+    def expected(app):
+        added = read([packages.RPM, '--root', '/mnt', '-qp', '--qf', '%{NAME}.%{ARCH} %{EVR}\\n',
+                      LAB / 'fedora/runtime.rpm', app], 'metadata').splitlines()
+        assert len(added) == 2
+        return sorted(baseline + added)
 
     def scoped(command, *args):
         if command[0] == packages.DNF:
@@ -169,6 +237,17 @@ def transactions():
                 assert outcome == 'install' and status['present'] and row['version'] in packages.installed(row)
 
     with patch.object(packages, 'read', scoped):
+        for version, current, expected_change in [
+            ('2.10-1.fc45', ['2.8-10.fc45'], 'upgrade'),
+            ('0:1.02-1', ['1.2-1'], 'installed'),
+            ('1:1.0~rc1-1', ['1:1.0-1'], 'older'),
+            ('1.0^post1-1', ['1.0-1'], 'upgrade'),
+            ('5.0-1', ['1.0-1', '1:1.0-1'], 'older'),
+        ]:
+            assert packages.change(version, current) == expected_change
+        batch = [('2.10-1', ['2.8-1'])] * 63 + [('1.0-1', ['0.9-1', '1:0.1-1']), ('1.0-1', ['1.00-1'])]
+        assert packages.version_changes(batch) == ['upgrade'] * 63 + ['older', 'installed']
+        print('RPM epoch, release, numeric, pre-release, snapshot and bulk ordering passed.')
         foot = str(next((LAB / 'fedora').glob('foot-[0-9]*.rpm')))
         corrupt = Path('/tmp/changed.rpm')
         corrupt.write_bytes(Path(foot).read_bytes()[:-128])
@@ -194,55 +273,90 @@ def transactions():
         apply('local', local, path=tz)
         print('Cancellation, dependency failure, exact install and offline signed local RPM passed.')
         baseline = inventory()
+        copy_key = None
         base = [a for a in options if a != '--repo=updates']
-        previous = LAB / 'previous.rpm'
+        local_args = packages.options([], True, True)
         if previous.is_file():
-            local_args = packages.options([], True, True)
             result = run([*local_args, 'install', '--', str(LAB / 'fedora/runtime.rpm'), str(previous)], 'y')
             assert result.returncode == 0, result.stdout[-2000:]
-            assert (TARGET / 'usr/libexec/korsi/package-release').read_text().strip() == '0.4.0~dev.3-1.fc45'
-            assert not (TARGET / 'usr/share/applications/org.korsi.Essentials.desktop').exists()
             core('profile', 'apply', 'canvas')
             core('profile', 'copy', 'کرسی۱')
             core('profile', 'apply', 'edge')
-            check_profile()
+            old_version = '0.4.0~dev.3-1.fc45'
+            check_release(old_version, legacy=True)
+            old_inventory = expected(previous)
+            assert inventory() == old_inventory
             preserved = desktop()
             initial = run(packages.transaction_command(base, 'upgrade', 'korsi'), 'y')
         else:
             initial = run(packages.transaction_command(base, 'install', 'korsi'), 'y')
         assert initial.returncode == 0, initial.stdout[-2000:]
-        first = inventory()
-        assert (TARGET / 'usr/share/applications/org.korsi.Preview.desktop').is_file()
-        assert (TARGET / 'usr/share/applications/org.korsi.Essentials.desktop').is_file()
-        assert (TARGET / 'usr/share/applications/org.korsi.Software.desktop').is_file()
-        if previous.is_file():
-            check_profile()
-            print('Upgrade from 0.4.0-dev.3 with an active design, Persian copy and dock pins passed.')
+        first = expected(first_rpm)
+        assert inventory() == first
+        copy_key = managed_copy()
+        preserved = desktop()
         report = packages.request('updates', {}, PREFS)
         update, = report['updates']
         assert update['name'] == 'korsi' and update['repo'] == 'updates'
-        assert report['installed'] == {'korsi.x86_64': [update['version'].replace('-2.fc45', '-1.fc45')]}
+        assert update['version'].endswith('-2.fc45')
+        version = update['version'].removesuffix('-2.fc45') + '-1.fc45'
+        assert report['installed'] == {'korsi.x86_64': [version]}
+        assert report['changes'] == ['upgrade']
+        check_release(version)
         apply('upgrade', update)
+        assert inventory() == expected(LAB / 'updates/app2.rpm')
         assert not packages.query(options)
-        if previous.is_file():
-            check_profile()
-        assert (TARGET / 'usr/libexec/korsi/package-release').read_text().strip() == update['version']
+        check_release(update['version'])
         print('Selected upgrade installed:', update['version'])
-        for operation, targets in [('downgrade', ['/run/lab/fedora/app1.rpm']), ('remove', ['korsi', 'korsi-quickshell'])]:
-            result = run([*packages.options([], True, True), '--setopt=clean_requirements_on_remove=False',
-                          operation, '--', *targets], 'y')
-            assert result.returncode == 0, result.stdout[-2000:]
-            if operation == 'downgrade':
-                assert packages.installed(update) == [update['version'].replace('-2.fc45', '-1.fc45')]
-                assert inventory() == first
-                if previous.is_file():
-                    check_profile()
+        result = run([*local_args, 'downgrade', '--', str(first_rpm)], 'y')
+        assert result.returncode == 0 and inventory() == first, result.stdout[-2000:]
+        check_release(version)
+        if previous.is_file():
+            # Normal installs must never roll back a package. Downgrade is an
+            # explicit recovery step, separate from the Software install flow.
+            # Trust the lab key only in this disposable review database, after
+            # checking that the Fedora key alone rejected our test packages.
+            sp.run(['rpmkeys', '--dbpath', db, '--import', LAB / 'local-test.asc'], check=True)
+            review = packages.request('local', {'path': str(previous)}, PREFS)
+            assert review['change'] == 'older' and review['installed'] == [version]
+            with patch.object(packages, 'confirm', side_effect=AssertionError('Downgrade handed to DNF5')):
+                try:
+                    request = dict(review, kind='local', path=str(previous), approved=True, change='upgrade')
+                    packages.request('apply', request, dict(PREFS, offline=True))
+                except ValueError as exc:
+                    assert str(exc) == 'downgrade', exc
+                else:
+                    raise AssertionError('Software accepted a downgrade')
+            assert inventory() == first and not list(Path('/tmp').glob('korsi-rpm-*'))
+            assert packages.request('local', {'path': str(first_rpm)}, PREFS)['change'] == 'installed'
+            print('KORSI_DOWNGRADE_BLOCKED before terminal handoff.')
+            downgrade = [*local_args, 'downgrade', '--', str(previous)]
+            result = run(downgrade, 'n')
+            assert result.returncode and 'aborted by the user' in result.stdout and inventory() == first
+            check_release(version)
+            result = run(downgrade, 'y')
+            assert result.returncode == 0 and inventory() == old_inventory, result.stdout[-2000:]
+            check_release(old_version, legacy=True)
+            review = packages.request('local', {'path': str(first_rpm)}, PREFS)
+            assert review['change'] == 'upgrade' and review['installed'] == [old_version]
+            apply('local', review['package'], path=str(first_rpm))
+            assert inventory() == first
+            check_release(version)
+            print('KORSI_ROLLBACK_PASS', old_version, '→', version, '→', old_version, '→', version)
+        result = run([*local_args, '--setopt=clean_requirements_on_remove=False', 'remove', '--',
+                      'korsi', 'korsi-quickshell'], 'y')
+        assert result.returncode == 0, result.stdout[-2000:]
         assert not packages.installed(update) and not (TARGET / 'usr/libexec/korsi').exists()
         assert not (TARGET / 'usr/bin/korsi').is_symlink()
         assert not list((TARGET / 'usr/share/applications').glob('org.korsi.*.desktop'))
         assert packages.installed(row) == [row['version']]
         assert inventory() == baseline
-    print('Downgrade, removal, exact inventory and desktop preservation passed.')
+        print('Removal, exact inventory, settings, user shortcut, managed copy and five GIO defaults preserved.')
+        if '--desktop' in sys.argv:
+            result = run([*local_args, 'install', '--', str(LAB / 'fedora/runtime.rpm'), str(first_rpm)], 'y')
+            assert result.returncode == 0 and inventory() == first, result.stdout[-2000:]
+            check_release(version)
+            sp.run(['glib-compile-schemas', '/mnt/usr/share/glib-2.0/schemas'], check=True)
     print('KORSI_ESSENTIALS_DNF_PASS')
 
 

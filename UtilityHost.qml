@@ -8,6 +8,8 @@ import "shell/models"
 
 ShellRoot {
     id: root
+    // Keep the review and its worker alive while DNF replaces Korsi itself.
+    settings.watchFiles: false
     property bool software: false
     readonly property string folder: Quickshell.env("KORSI_ROOT") || ""
     readonly property string python: Quickshell.env("KORSI_PYTHON") || ""

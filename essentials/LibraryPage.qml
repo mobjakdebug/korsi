@@ -23,7 +23,7 @@ Column {
             id: item
             required property var modelData
             readonly property bool image: modelData.kind === "appimage"
-            Copy { heading: true; text: item.modelData.name }
+            Copy { heading: true; text: root.tools.fileLabel(item.modelData.name); wrapMode: Text.WrapAnywhere }
             Copy { text: (item.image ? "AppImage · " + root.tools.bytes(item.modelData.bytes) : root.tools.tr("Wine environment", "محیط واین")) + "  ·  " + item.modelData.sha256.slice(0, 12) }
             Flow {
                 width: parent.width; spacing: 8; enabled: !root.tools.limited

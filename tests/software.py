@@ -70,8 +70,10 @@ class Software(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name).resolve()
         self.enterContext(patch.dict(os.environ, HOME=str(self.home), XDG_DATA_HOME=str(self.home / 'data'),
-                                     XDG_CONFIG_HOME=str(self.home / 'config'), KORSI_SAFE='0', KORSI_SESSION_DIR='',
-                                     KORSI_DEVICES='0', WAYLAND_DISPLAY='unused', WINEARCH='win32'))
+                                      XDG_CONFIG_HOME=str(self.home / 'config'), KORSI_SAFE='0', KORSI_SESSION_DIR='',
+                                      KORSI_DEVICES='0', WAYLAND_DISPLAY='unused', WINEARCH='win32',
+                                      CONTAINER_HOST='', CONTAINER_CONNECTION='', DBX_CONTAINER_CUSTOM_HOME='',
+                                      DBX_CONTAINER_HOME_PREFIX=''))
         self.enterContext(patch('os.geteuid', return_value=1000))
         self.enterContext(patch.object(sw, 'DPKG', '/missing-dpkg-deb'))
         self.runtime = self.enterContext(patch.object(sw, 'capabilities', return_value={
@@ -246,22 +248,48 @@ class Software(unittest.TestCase):
     def test_ubuntu_handoff_and_no_host_apt(self):
         req = self.review('deb', deb('all', 'xz'))
         self.assertEqual(req['file']['arch'], 'all'); self.assertEqual(req['file']['app'], 'korsi-example')
-        self.cmd.side_effect = [Mock(returncode=1), Mock(returncode=0), Mock(returncode=0, stdout=sw.UBUNTU+'\n'), Mock(returncode=0)]
-        bridge.execute('install', req)
-        exists, create, check, enter = [c.args[0] for c in self.cmd.call_args_list]
+        self.cmd.assert_not_called()
+        info = Mock(returncode=0, stdout='true false\n')
+        box = Mock(returncode=0, stdout=f'{sw.UBUNTU}\ndistrobox\nHOME={self.home}\n')
+        self.cmd.side_effect = [info, Mock(returncode=1), Mock(returncode=0), box, Mock(returncode=0)]
+        with patch.dict(os.environ, DBX_NON_INTERACTIVE='1'):
+            bridge.execute('install', req)
+        mode, exists, create, check, enter = [c.args[0] for c in self.cmd.call_args_list]
+        self.assertEqual(mode[:3], [sw.PODMAN, 'info', '--format'])
         self.assertEqual(exists[:3], [sw.PODMAN, 'container', 'exists'])
         self.assertEqual(create[-6:], [sw.BOX, 'create', '--name', sw.CONTAINER, '--image', sw.UBUNTU])
+        self.assertEqual(self.cmd.call_args_list[2].kwargs['env']['DBX_NON_INTERACTIVE'], '0')
         self.assertEqual(check[:3], [sw.PODMAN, 'container', 'inspect'])
         self.assertEqual(enter[-10:-1], [sw.BOX, 'enter', '--name', sw.CONTAINER, '--no-workdir', '--', 'sudo', 'apt', 'install'])
         self.assertRegex(enter[-1], r'^\./\.korsi-install-[a-z0-9_]+/reviewed\.deb$')
         self.assertFalse((self.home / enter[-1]).exists()); self.assertNotIn('-y', enter)
+        self.cmd.reset_mock()
+        self.cmd.side_effect = [info, Mock(returncode=0), box, Mock(returncode=0)]
+        bridge.execute('install', req)
+        self.assertEqual(self.cmd.call_count, 4)
+        self.assertEqual(self.cmd.call_args.args[0][:-1], enter[:-1])
+
+    def test_ubuntu_requires_local_rootless_engine_and_shared_home(self):
+        req = self.review('deb', deb())
+        for name in ('CONTAINER_HOST', 'CONTAINER_CONNECTION', 'DBX_CONTAINER_CUSTOM_HOME', 'DBX_CONTAINER_HOME_PREFIX'):
+            with patch.dict(os.environ, {name: 'custom'}), self.assertRaisesRegex(ValueError, 'ubuntu'):
+                bridge.execute('install', req)
+        self.cmd.assert_not_called()
+        for mode in ('false false', 'true true', 'false true', 'unknown'):
+            self.cmd.side_effect = [Mock(returncode=0, stdout=mode)]
+            with self.assertRaisesRegex(ValueError, 'ubuntu'):
+                bridge.execute('install', req)
+        self.assertFalse(list(self.home.glob('.korsi-install-*')))
 
     def test_reject_wrong_box_and_cancelled_terminal(self):
         req = self.review('deb', deb())
-        self.cmd.side_effect = [Mock(returncode=0), Mock(returncode=0, stdout='other')]
-        with self.assertRaisesRegex(ValueError, 'ubuntu'):
-            bridge.execute('install', req)
-        self.cmd.side_effect = [Mock(returncode=1), Mock(returncode=1)]
+        info = Mock(returncode=0, stdout='true false\n')
+        for details in (f'other\ndistrobox\nHOME={self.home}', f'{sw.UBUNTU}\nother\nHOME={self.home}',
+                        f'{sw.UBUNTU}\ndistrobox\nHOME=/elsewhere', sw.UBUNTU):
+            self.cmd.side_effect = [info, Mock(returncode=0), Mock(returncode=0, stdout=details)]
+            with self.assertRaisesRegex(ValueError, 'ubuntu'):
+                bridge.execute('install', req)
+        self.cmd.side_effect = [info, Mock(returncode=1), Mock(returncode=1)]
         with self.assertRaisesRegex(ValueError, 'cancelled'):
             bridge.execute('install', req)
         self.assertFalse(list(self.home.glob('.korsi-install-*')))

@@ -179,9 +179,127 @@ def nested(work):
     print('KORSI_GRAPHICAL_PASS explicit Niri session, Settings, Wayland app and cleanup', flush=True)
 
 
+def recovered():
+    status = json.loads(run('korsi', 'software', 'status').stdout)
+    expected = {'language': 'fa', 'offline': True, 'mirror': 'iut', 'finished': True}
+    assert status['fedora'] and status['prefs'] == expected, status
+    assert json.loads(run('korsi', 'apps', 'pins').stdout) == ['example', 'org.korsi.Preview']
+    assert json.loads(run('korsi', 'profile', 'export', 'کرسی۱').stdout)['layout'] == 'canvas'
+    assert json.loads(run('korsi', 'profile', 'export').stdout)['layout'] == 'edge'
+    local = json.loads(run('korsi', 'software', 'inspect', '/run/lab/fedora/app1.rpm').stdout)
+    assert local['package']['name'] == 'korsi' and local['installed'] == [local['package']['version']]
+    assert local['change'] == 'installed', local
+    for file, change in [('previous.rpm', 'older'), ('updates/app2.rpm', 'upgrade')]:
+        review = json.loads(run('korsi', 'software', 'inspect', '/run/lab/' + file).stdout)
+        assert review['change'] == change and review['installed'] == local['installed'], review
+    library = json.loads(run('korsi', 'software', 'list').stdout)
+    item, = library['items']
+    assert not library['skipped'] and item['kind'] == 'appimage'
+    original = Path.home() / 'Downloads' / item['name']
+    assert json.loads(run('korsi', 'software', 'inspect', original).stdout)['file']['sha256'] == item['sha256']
+    shortcut = Path.home() / '.local/share/applications' / f'org.korsi.AppImage.{item["sha256"]}.desktop'
+    run('desktop-file-validate', shortcut)
+    assert shortcut.stem in {app['id'] for app in json.loads(run('korsi', 'apps', 'list').stdout)}
+
+
+def handoff(work):
+    # Confine synthetic input to the disconnected Cloud guest's private Sway.
+    # Use Cloud's existing sudo policy. Never supply a password or change it.
+    assert os.uname().nodename == 'korsi-lab' and Path('/sys/firmware/efi').is_dir()
+    assert Path('/run/korsi-lab/guest-handoff.lock').is_file()
+    assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+    assert os.environ['WLR_BACKENDS'] == 'headless' and Path(os.environ['SWAYSOCK']).parent == work
+    assert os.environ['WAYLAND_DISPLAY'].startswith('wayland-') and os.environ['XDG_RUNTIME_DIR'] == str(work)
+    path = Path(__file__).with_name('app2.rpm')
+    bridge = '/usr/libexec/korsi/essentials/bridge.py'
+    state = json.loads(run('korsi', 'software', 'status').stdout)
+    assert state['canApply'] and state['prefs']['offline'] and state['prefs']['language'] == 'en'
+    review = json.loads(run('korsi', 'software', 'inspect', path).stdout)
+    pkg = review['package']
+    assert pkg['name'] == 'korsi' and pkg['version'].endswith('-2.fc45') and pkg['repo'] == 'local'
+    assert review['installed'] == [pkg['version'].removesuffix('-2.fc45') + '-1.fc45']
+    assert review['change'] == 'upgrade'
+
+    def running(name):
+        for p in Path('/proc').glob('[0-9]*/comm'):
+            try:
+                if p.read_text().strip() == name:
+                    return True
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+        return False
+
+    def inventory():
+        return sorted(run('rpm', '-qa').stdout.splitlines())
+
+    def page(title):
+        return window(app_id='org.korsi.Software', name='Korsi Software · ' + title)
+
+    def keys(*args):
+        assert window(app_id='org.korsi.Software', focused=True)
+        run('wtype', '-s', '300', *args)
+
+    def catalog():
+        # The window can appear before the initial preferences read finishes.
+        # Navigation is harmless while waiting and works only when ready.
+        if page('Catalog'):
+            return True
+        if page('Install'):
+            keys('-M', 'ctrl', '-k', '2', '-m', 'ctrl')
+        return False
+
+    before = inventory()
+    with launch(work, 'software-update', 'korsi', 'software', path) as process:
+        wait('Software controls enabled', catalog, process)
+        keys('-M', 'ctrl', '-k', '1', '-m', 'ctrl')
+        first = wait('Install page', lambda: page('Install'), process)
+        for answer in ('n', 'y'):
+            assert not running('dnf5') and not window(app_id='foot')
+            keys('-k', 'F6', '-s', '250', '-k', 'Right', '-s', '250', '-k', 'Return')
+            wait('Local package review', lambda: page('Review'), process)
+            assert not window(app_id='foot')
+            keys('-k', 'Tab', '-s', '300', '-k', 'space')
+            node = wait('Foot for signed local RPM', lambda: window(app_id='foot', name='Korsi · DNF5'), process)
+            wait('DNF5 launched by sudo', lambda: running('sudo') and running('dnf5'), process)
+            assert window(id=node['id'], focused=True)
+            run('wtype', '-s', '600', '-k', answer, '-k', 'Return')
+            wait('interactive DNF5 completed', lambda: not running('dnf5') and not running('sudo'), process)
+            # Updating Korsi must leave the original review and worker alive
+            # until the terminal closes, even when the RPM replaces the UI.
+            assert page('Review')['id'] == first['id']
+            close_window(node)
+            again = wait('Software returned from Foot', lambda: page('Install'), process)
+            assert again['id'] == first['id'] and not list(Path('/tmp').glob('korsi-rpm-*'))
+            if answer == 'n':
+                assert inventory() == before
+                print('KORSI_HANDOFF_CANCEL_PASS unchanged package inventory', flush=True)
+            else:
+                result = json.loads(run('korsi', 'software', 'inspect', path).stdout)
+                assert result['installed'] == [pkg['version']] and result['change'] == 'installed'
+        close_window(again)
+        assert process.wait(timeout=15) == 0
+    assert (work / 'software-update.log').read_text().count('Configuration Loaded') == 1
+    older = path.with_name('app1.rpm')
+    review = json.loads(run('korsi', 'software', 'inspect', older).stdout)
+    assert review['change'] == 'older' and review['installed'] == [pkg['version']]
+    request = dict(review, kind='local', prefs=state['prefs'], path=str(older), approved=True, software=True)
+    upgraded = inventory()
+    rejected = json.loads(run('python3', '-IB', bridge, 'apply', json.dumps(request)).stdout)
+    assert rejected == {'error': 'downgrade'} and not window(app_id='foot') and inventory() == upgraded
+    print('KORSI_HANDOFF_DOWNGRADE_BLOCKED installed Software bridge', flush=True)
+    print('KORSI_HANDOFF_PASS Foot, Cloud sudo, DNF5 cancellation and signed upgrade', flush=True)
+
+
 def main():
-    assert os.getuid() and Path.home() == Path('/home/fedora') and Path('/sys/firmware/efi').is_dir()
-    assert len(sys.argv) == 2 and sys.argv[1] in ('existing', 'preview', 'nested')
+    assert __debug__ and os.getuid() and Path.home() == Path('/home/fedora')
+    isolated = __file__ == '/run/guest-graphical.py'
+    if isolated:
+        assert os.uname().nodename == 'korsi-dnf-test' and os.statvfs('/').f_flag & os.ST_RDONLY
+        assert not Path('/run/essentials').exists()
+        recovered()
+    else:
+        assert Path('/sys/firmware/efi').is_dir()
+    assert len(sys.argv) == 2 and sys.argv[1] in ('existing', 'preview', 'nested', 'handoff')
     with runtime_dir() as work:
         config = work / 'sway.conf'
         config.write_text('xwayland disable\noutput HEADLESS-1 mode 1280x900\n'
@@ -209,8 +327,12 @@ def main():
                 print('KORSI_GRAPHICAL_PASS Fedora Sway and Quickshell with the manual configuration', flush=True)
             elif sys.argv[1] == 'preview':
                 preview(work)
+            elif sys.argv[1] == 'handoff':
+                handoff(work)
             else:
                 nested(work)
+    if isolated:
+        recovered()
 
 
 if __name__ == '__main__':

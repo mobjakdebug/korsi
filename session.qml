@@ -9,6 +9,8 @@ import "forma" as F
 
 ShellRoot {
     id: root
+    // The Session menu checks for unsaved changes before restarting.
+    settings.watchFiles: false
     readonly property bool nested: !!Quickshell.env("KORSI_SESSION_DIR") && !!Quickshell.env("NIRI_SOCKET")
     Component.onCompleted: {
         if (!nested) { console.error("Start the Wayland shell with ./korsi session"); Qt.quit() }

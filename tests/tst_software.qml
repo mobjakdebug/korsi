@@ -57,13 +57,48 @@ Item {
             tools.complete({error: "signature"}); verify(!tools.review)
             verify(tools.message.includes("Signature rejected"))
         }
+        function test_drop_never_negotiates_a_move_or_starts_an_install() {
+            const area = control("installer-drop")
+            const event = {hasUrls: true, urls: ["file:///tmp/Demo%20file.exe"],
+                           supportedActions: Qt.MoveAction, accepted: true, action: null,
+                           accept: function(action) { this.action = action; this.accepted = true }}
+            area.offer(event); verify(!event.accepted)
+            area.offer(event, true); compare(event.action, null); compare(tools.installer, "")
+            event.supportedActions = Qt.MoveAction | Qt.CopyAction
+            area.offer(event); compare(event.action, Qt.CopyAction); compare(tools.installer, "")
+            area.offer(event, true); verify(event.accepted); compare(tools.installer, "/tmp/Demo file.exe")
+            event.urls.push("file:///tmp/second.exe")
+            area.offer(event, true); verify(!event.accepted); compare(tools.installer, "/tmp/Demo file.exe")
+            compare(tools.error, "fileDrop"); compare(calls.count, 0)
+        }
+        function test_signed_local_downgrade_is_read_only_in_both_languages() {
+            const pkg = {name: "korsi", arch: "x86_64", version: "0.4.0~dev.3-1.fc45", repo: "local", sha256: "b".repeat(64)}
+            for (const language of ["en", "fa"]) {
+                tools.prefs = Object.assign({}, prefs, {language, offline: true})
+                tools.installer = "/home/کاربر/کرسی.rpm"
+                control("review-installer").click(); compare(tools.pending, "local")
+                tools.complete({package: pkg, change: "older", installed: ["0.5.0~dev.1-1.fc45"]})
+                tryVerify(() => control("cancel-review").activeFocus)
+                verify(control("package-action").text.includes(language === "en" ? "newer" : "جدیدتری"))
+                if (language === "fa") verify(control("installed-versions").text.includes("\u20660.5.0~dev.1-1.fc45\u2069"))
+                verify(!control("confirm-review").enabled)
+                tools.confirm(); verify(!tools.pending)
+                verify(control("cancel-review").Accessible.description.includes("DNF5"))
+                keyClick(Qt.Key_Space); verify(!tools.review)
+            }
+            compare(calls.count, 2)
+        }
         function test_image_add_open_remove() {
             tools.prefs = Object.assign({}, prefs, {offline: true})
             inspect(image); verify(tools.canConfirm)
+            compare(control("review-file-name").text, "\u200e" + image.name)
+            compare(tools.fileLabel("Demo.exe"), "Demo.exe")
+            compare(tools.fileLabel("/خانه/پوشه/نمونه.msi").replace(/\u200e/g, ""), "/خانه/پوشه/نمونه.msi")
             verify(!tools.acceptDrop(["file:///tmp/second.deb"]))
             keyClick(Qt.Key_Escape); compare(calls.count, 1); verify(!tools.review)
             inspect(image); control("confirm-review").click()
             compare(tools.pending, "install"); verify(tools.request.approved)
+            compare(tools.request.path, "/home/کاربر/" + image.name)
             keyClick(Qt.Key_Escape); compare(tools.pending, "install")
             tools.complete({items: [image], skipped: 0}); compare(tools.page, "library")
             control("library-open").click(); tools.confirm(); compare(tools.request.operation, "open")
@@ -77,11 +112,14 @@ Item {
             for (const kind of ["msi", "exe", "deb", "flatpakref"]) {
                 const file = Object.assign({}, image, {kind, name: "Demo." + kind})
                 inspect(file); verify(tools.canConfirm)
+                if (kind === "flatpakref") verify(control("file-explanation").text.includes("remain after cancellation or removal"))
                 tools.prefs = Object.assign({}, prefs, {offline: true}); verify(!tools.canConfirm)
                 verify(control("file-blocked").text.includes("Low-data"))
+                verify(control("cancel-review").Accessible.description.includes(control("file-blocked").text))
                 tools.prefs = prefs; tools.info = Object.assign({}, stateData, {runtimes: {}})
                 verify(!tools.canConfirm); verify(control("file-blocked").text.includes("Requires") || control("file-blocked").text.includes("Wine"))
                 tools.info = Object.assign({}, stateData, {restricted: true}); verify(!tools.canConfirm)
+                verify(control("cancel-review").Accessible.description.includes("disabled in this session"))
                 tools.info = stateData; tools.cancel()
             }
             tools.info = Object.assign({}, stateData, {safe: true, restricted: true})

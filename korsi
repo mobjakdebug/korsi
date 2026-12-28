@@ -6,7 +6,7 @@ root=${launcher%/*}
 target=${CARGO_TARGET_DIR:-$root/target}
 if [[ $target != /* ]]; then target=$root/$target; fi
 backend=''
-version=0.5.0-dev.2
+version=0.5.0-dev.3
 if [[ -x $root/korsi-core ]]; then
     backends=("$root/korsi-core")
 else

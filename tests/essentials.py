@@ -248,6 +248,7 @@ class Essentials(unittest.TestCase):
                 'installed': ['1.27.0-1.fc45']}
         self.run_cmd.side_effect = [Mock(returncode=0), Mock(returncode=0)]
         with patch('packages.query', return_value=[self.package, dict(self.package, name='other')]), \
+                patch('packages.read', return_value='1\n'), \
                 patch('packages.can_apply', return_value=True), patch('packages.installed', return_value=body['installed']) as installed:
             self.assertFalse(packages.request('apply', body, self.prefs)['present'])
             argv = self.run_cmd.call_args.args[0]
@@ -268,18 +269,82 @@ class Essentials(unittest.TestCase):
             self.assertTrue(packages.request('apply', dict(body, kind='install', installed=[]), self.prefs)['present'])
             self.assertIn('--no-allow-downgrade', self.run_cmd.call_args.args[0])
 
-    def test_current_versions_for_the_selected_architecture_only(self):
+    def test_rpm_ordering_is_bounded_and_unexpected_results_stop_review(self):
+        version = '1:1.28.0~rc^1-1.fc45'
+        current = ['1.2-1', '1:1.30-1']
+        with patch('packages.read') as read:
+            self.assertEqual(packages.change(version, []), 'install')
+            self.assertEqual(packages.change(version, [version]), 'installed')
+            for invalid in ['1 0', 'a"b', 'a\\b', '%{name}', '1\n', '1' * 257, None]:
+                with self.assertRaisesRegex(ValueError, 'metadata'):
+                    packages.change(invalid, current)
+                with self.assertRaisesRegex(ValueError, 'metadata'):
+                    packages.change(version, [invalid])
+            with self.assertRaisesRegex(ValueError, 'metadata'):
+                packages.change(version, ['1.27'] * 65)
+            read.assert_not_called()
+            for value in ['1', '1 0 1', '1 invalid', '']:
+                read.return_value = value
+                with self.assertRaisesRegex(ValueError, 'metadata'):
+                    packages.change(version, current)
+            for result, operation in [('1 -1', 'older'), ('1 0', 'installed'), ('1 1', 'upgrade')]:
+                read.return_value = result
+                self.assertEqual(packages.change(version, current), operation)
+                command = read.call_args.args[0]
+                self.assertEqual(command[:2], [packages.RPM, '--eval'])
+                self.assertIn(f'v"{version}" > v"{current[1]}"', command[2])
+
+    def test_update_ordering_in_bounded_batches_with_multiple_installed_versions(self):
+        versions = [('2', ['1'])] * 63 + [('2', ['1', '3']), ('2', []), ('2', ['2']), ('2', ['02'])]
+        with patch('packages.read', side_effect=['1 ' * 64, '-1 0']) as read:
+            self.assertEqual(packages.version_changes(versions),
+                             ['upgrade'] * 63 + ['older', 'install', 'installed', 'installed'])
+            self.assertEqual([c.args[0][2].count('%[') for c in read.call_args_list], [64, 2])
+        with patch('packages.read', return_value='-1') as read, self.assertRaisesRegex(ValueError, 'metadata'):
+            packages.version_changes(versions)
+        read.assert_called_once()
+
+    def test_newer_installed_version_blocks_catalog_and_selected_update_handoff(self):
+        current = ['1.30.0-1.fc45']
+        with patch('packages.catalog', return_value=[self.package]), patch('packages.query', return_value=[self.package]), \
+                patch('packages.installed', return_value=current), patch('packages.read', return_value='-1'), \
+                patch('packages.confirm') as confirm:
+            review = packages.request('details', {'name': 'foot'}, self.prefs)
+            self.assertEqual(review['change'], 'older')
+            for kind in ('install', 'upgrade'):
+                body = dict(review, kind=kind, change='upgrade', approved=True)
+                with self.assertRaisesRegex(ValueError, 'downgrade'):
+                    packages.request('apply', body, self.prefs)
+                with self.assertRaisesRegex(ValueError, 'changed'):
+                    packages.request('apply', dict(body, installed=[]), self.prefs)
+            confirm.assert_not_called()
+
+    def test_architecture_transition_checked_at_review_and_exact_result_required(self):
+        db = 'foot.noarch\t2.0-1.fc45\nfoot.i686\t3.0-1.fc45\n'
+        with patch('packages.read', return_value=db), patch('packages.catalog', return_value=[self.package]):
+            self.assertEqual(packages.installed(self.package), ['2.0-1.fc45'])
+            self.assertEqual(packages.installed(self.package, exact=True), [])
+        with patch('packages.read', side_effect=[db, '-1']), patch('packages.catalog', return_value=[self.package]):
+            result = packages.request('updates', {}, self.prefs)
+            self.assertEqual(result['installed'], {'foot.x86_64': ['2.0-1.fc45']})
+            self.assertEqual(result['changes'], ['older'])
+        with patch('packages.read', side_effect=['', 'foot.noarch\t1.28.0-1.fc45\n']), patch('packages.confirm'):
+            self.assertFalse(packages.transaction([], 'install', 'foot', self.package, [])['present'])
+
+    def test_current_versions_for_supported_architectures_only(self):
         db = 'foot.x86_64\t1.2-2.fc45\nfoot.x86_64\t1.2-1.fc45\nfoot.i686\t1.1-1.fc45\nother.noarch\t1\n'
-        with patch('packages.catalog', return_value=[self.package]), patch('packages.read', return_value=db) as read:
+        with patch('packages.catalog', return_value=[self.package]), patch('packages.read', side_effect=[db, '1 1', db]) as read:
             response = packages.request('updates', {}, self.prefs)
             self.assertEqual(response['installed'], {'foot.x86_64': ['1.2-1.fc45', '1.2-2.fc45']})
+            self.assertEqual(response['changes'], ['upgrade'])
             self.assertEqual(packages.installed_updates([]), {})
-            read.assert_called_once()
-            self.assertEqual(read.call_args.args[0][-2:], ['--', 'foot'])
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_args_list[0].args[0][-2:], ['--', 'foot'])
+            self.assertEqual(read.call_args.args[0][1], '--eval')
             other = dict(self.package, name='other', arch='noarch')
             self.assertEqual(packages.installed_updates([self.package, other])['other.noarch'], ['1'])
             self.assertNotIn('--', read.call_args.args[0])
-            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_count, 3)
 
     def test_database_errors_block_review_and_failed_recheck_is_unconfirmed(self):
         with patch('packages.read') as read, patch('packages.confirm') as confirm:

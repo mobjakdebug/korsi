@@ -2,7 +2,7 @@
 
 Run these commands from the repository root. The checks use disposable configuration paths. There is no requirement to replace your session or change real device settings.
 
-[Software validation](#software-validation) · [Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
+[Software validation](#software-validation) · [Upgrades and rollback](#signed-upgrades-and-rollback) · [Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
 
 ## Routine checks
 
@@ -24,8 +24,8 @@ Run these commands from the repository root. The checks use disposable configura
 | [`tst_desktop.qml`](../tests/tst_desktop.qml) | Preview comparison, dragging, keyboard alternatives, returning to open profile editors, Settings search and conflicts, history, measurement, modal focus, launcher, apps, notes, workspaces, dock positions and compact Studio |
 | [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, gestures, bar and dock, launcher position and focus, catalog refresh during selection, recent documents, notification and device focus, Settings and Studio confirmations, audio preference and hotplug, portal handoff, session actions, lock hints, interrupted scale changes, keyboard navigation and screen removal |
 | [`tst_essentials.qml`](../tests/tst_essentials.qml) | Welcome, RTL keyboard navigation, small windows, mirror selection and reset, local search, update pagination, explicit reviews, held files, cancellation and safe mode |
-| [`tests/essentials.py`](../tests/essentials.py) | Offline fixtures for preferences, dates, NetworkManager, mirror ranking and routing, DNF5 arguments, installed versions, local copies and stale requests |
-| [`tst_software.qml`](../tests/tst_software.qml) | File picker and drop handling, review, missing tools, RTL, restricted sessions, AppImage library and removal |
+| [`tests/essentials.py`](../tests/essentials.py) | Offline fixtures for preferences, dates, NetworkManager, mirror routing, DNF5 arguments, RPM version comparisons, architecture changes, local copies and stale requests |
+| [`tst_software.qml`](../tests/tst_software.qml) | File picker and drop handling, bilingual downgrade warnings, Persian filenames, review, missing tools, RTL, restricted sessions, AppImage library and removal |
 | [`tests/software.py`](../tests/software.py) | Local formats, approval and checksum changes, desktop entries, managed copies, Wine prefixes, Ubuntu handoff and Flatpak sources with subprocess fixtures |
 | [`core/tests/storage.rs`](../core/tests/storage.rs) | Disposable user caches, links, batch limits, file replacement, recovery collisions, permanent deletion and read-only sessions |
 | [`core/tests/profiles.rs`](../core/tests/profiles.rs) | CLI round trips, version 1 migration, invalid JSON, size limits, permissions, no-overwrite exports, concurrent writers, stale confirmations, staging failures and recovery diagnostics |
@@ -38,7 +38,9 @@ For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt�
 
 ## Software validation
 
-On December 28, 2026, `0.5.0-dev.2` passed **122 Qt checks** on Qt 6.9.3, **38 Rust release tests**, **12 Software tests**, **18 Essentials tests**, **21 installer tests** and the launcher checks. The six Qt Software checks also passed at 150% scale. ShellCheck, QML lint and validation of all three desktop entries passed. The tests used temporary homes. No login session, system package or default app was replaced.
+The `0.5.0-dev.3` checkout passed **125 Qt checks** on Qt 6.9.3, **38 Rust tests**, **13 Software tests**, **22 Essentials tests**, **21 installer tests** and the launcher checks. The tests used temporary homes. No host login session, system package or default app was replaced.
+
+On December 28, 2026, the published `0.5.0-dev.2` source passed **122 Qt checks** on both Qt 6.9.3 and Fedora 45’s Qt 6.11.2, **38 Rust release tests**, **12 Software tests**, **18 Essentials tests**, **21 installer tests** and the launcher checks. On Fedora we repeated the six Software and twelve Essentials Qt checks at 150% scale. ShellCheck, QML lint and validation of all three desktop entries passed.
 
 ```sh
 python3 -IB tests/software.py
@@ -49,13 +51,82 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input tests/t
 
 | Path | Evidence and limits |
 | --- | --- |
-| Software window | Quickshell 0.3.2 under headless Sway opened the [English](images/software.webp) and [Persian](images/software-fa.webp) windows. GIO launched the source desktop entry with a local file. We cancelled the first review and confirmed the next. A separate real GTK portal test selected JSON, RPM and AppImage files. Qt tests passed local URLs to the drop handler and rejected remote or multiple files. A physical drag from a file manager remains unchecked. |
+| Software window | Quickshell 0.3.2 under headless Sway opened the [English](images/software.webp) and [Persian](images/software-fa.webp) windows. GIO launched the source desktop entry with a local file. We cancelled the first review and confirmed the next. A separate GTK portal test selected JSON, RPM and AppImage files. See [dragging from Thunar](#dragging-from-thunar) for file manager integration. |
 | AppImage | We combined an upstream [Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime) (SHA-256 `617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46`) with a local SquashFS test app. Adding it created a [library entry](images/software-library.webp) without executing it. We validated and launched the shortcut through GIO with no FUSE device, verified the app’s output, removed it through the GUI and compared the original bytes. The runtime and fixture are excluded from the source archive. |
-| Wine | In a disconnected Ubuntu 24.04 namespace with Xvfb, Wine 9.0 ran its x86-64 `hostname.exe` and installed a locally built `wixl` MSI through the bridge. We verified separate prefixes and the MSI payload contents. The test supplied an extracted `wine64` path. The minimal environment logged OLE and missing 32-bit component warnings. Third-party app compatibility, 32-bit execution and the graphical uninstaller remain open. |
-| Ubuntu | Real `dpkg-deb` fixtures used gzip, XZ and Zstandard. The built-in reader also handled gzip and XZ. We passed a DEB with a Persian filename through the bridge to APT and verified its installed file and version using Ubuntu 24.04 in a disconnected, single-UID Bubblewrap namespace. APT used an empty package database and a fixture-only sandbox-user setting. Podman, Distrobox, Foot and `sudo` were simulated for this test. Image creation, graphical integration and downloads need a real box. |
-| Flatpak and Fedora | Offline fixtures checked reference parsing, the HTTPS requirement, the exact per-user command, cancellation, signed RPM review and approval gates. Full Flatpak installation and the updated Fedora RPM build and lifecycle remain open. The [earlier DNF5 results](#source-and-package-checks) used separate fixtures. |
+| Wine | In a disconnected Ubuntu 24.04 namespace with Xvfb, Wine 9.0 ran its x86-64 `hostname.exe` and installed a locally built `wixl` MSI through the bridge. We verified separate prefixes and the MSI payload. The test supplied an extracted `wine64` path and logged OLE and missing 32-bit component warnings. See [7-Zip on Fedora Wine](#windows-installers) for the separate third-party tests. |
+| Ubuntu | Real `dpkg-deb` fixtures used gzip, XZ and Zstandard. The built-in reader also handled all three: Fedora 45’s Python 3.15.0 identified `hello` 2.10-3build1 (amd64) in `سلام دنیا.deb` without `dpkg-deb`. An earlier Ubuntu 24.04 namespace test verified offline APT installation against an empty fixture database. That check simulated Podman, Distrobox, Foot and sudo. |
+| Flatpak and Fedora | [A signed Flatpak test app and runtime](#flatpak-installation-and-cleanup) were installed per user, launched and removed. See [signed upgrades and rollback](#signed-upgrades-and-rollback) for actual RPM transactions. |
 
 **Roadmap follow-up: Storage.** On a separate 1 MiB tmpfs we filled all available blocks with a generated PNG and an unrelated file. With zero bytes free, the release helper moved the PNG to recovery, restored it byte for byte and moved it again. Confirmed deletion freed 16,384 bytes and preserved the unrelated file. We then generated a second thumbnail at the same cache path from a 96-pixel Qt preview of the same wallpaper. Restore reported one collision and kept both copies. Purge removed only the held 128-pixel PNG. The original WebP was unchanged. This isolated Linux check used Qt-generated thumbnails and a virtual filesystem.
+
+### Dragging from Thunar
+
+We ran Thunar 4.20.10 and Korsi Software under Fedora 45’s Sway 1.12 with a virtual pointer on a private Wayland display. The [English window](images/software-drop.webp) received `سلام دنیا.deb` and the [Persian window](images/software-drop-fa.webp) received `نسخه پیشین.rpm`. Both drops transferred `text/uri-list` with the Wayland copy action. The destination showed the path. Only a separate **Review file** action opened the [package details](images/software-drop-deb.webp). We pressed **Esc** and checked the original bytes, directory listing, default-app configuration and absence of a Foot window.
+
+In a separate Shift-drag trial the drop was cancelled. The source file stayed in place. The [Qt tests](../tests/tst_software.qml) also offer move-only and mixed actions, multiple local URLs and a remote URL. They check that a valid drop requests copy and starts no worker. A physical mouse, other file managers and dragging from a portal remain untested.
+
+### Flatpak installation and cleanup
+
+In a disconnected Ubuntu 24.04 namespace we used Flatpak 1.14.6, OSTree 2024.5, Foot 1.16.2, Quickshell 0.3.2 and headless Sway. We built `org.korsi.LocalDemo` and `org.korsi.LocalPlatform` for x86-64, signed their commits with a disposable key and served the repository over loopback HTTPS with a private test certificate. The reference included both `Url` and `RuntimeRepo`. The app requested the Wayland socket.
+
+1. We opened [Review](images/software-flatpak.webp) with a Persian filename and cancelled. Neither action contacted the server or opened a terminal. We then continued and declined in Foot. No app or runtime was installed, but Flatpak left a `localdemo-origin` user remote.
+2. After confirmation in the [real Foot terminal](images/software-flatpak-foot.webp), both installed commits matched the repository and the sample command matched the original bytes. The Korsi launcher discovered the exported desktop entry. `korsi-core apps launch org.korsi.LocalDemo` displayed Weston’s `simple-shm` test client on Sway. A separate `flatpak run --user` printed the expected message.
+3. Removing the app and test runtime left `korsi-test` and `localdemo-origin`. We removed each with `flatpak remote-delete --user NAME` and verified an empty user list and no user remotes. The system installation remained empty. [How to check your sources](software.md#flatpak)
+
+The exported shortcut uses `flatpak run` without `--user`. In this minimal filesystem it needed an initialized, empty system OSTree repository for discovery. The test supplied the user export path in `XDG_DATA_DIRS`. It did not exercise a public store, external downloads, document portals or screen reader access inside Flatpak.
+
+### Windows installers
+
+We compared [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) installers with the upstream asset digests and the [WinGet manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/7/7zip/7zip/26.06/7zip.7zip.installer.yaml). Korsi’s local review identified the EXE architectures and the MSI database format. It does not verify Authenticode or infer the MSI payload architecture.
+
+| Installer | SHA-256 |
+| --- | --- |
+| x86 `7z2606.exe` | `5e38f80c3752de43887e7a99ad10668c14bf64dcc929a636510b54616ea7dec7` |
+| x64 `7z2606-x64.exe` | `9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec` |
+| x64 `7z2606-x64.msi` | `6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f` |
+
+The Software bridge called `/usr/bin/wine` in an isolated Fedora 45 filesystem with Xvfb. The 418 verified Fedora RPMs included Wine Staging 11.0 (`wine-core-11.0-3.fc44.x86_64`) with WoW64. The fixture used the package’s alternatives setup, disabled Mono, Gecko and the Wine menu builder and exposed only the disposable home, test files and source modules. The graphical installers ran with no external network. All three installed the expected executables, opened the file manager and appeared in the correct Wine **Add/Remove Programs** window. The installed `7z.exe` created, tested and extracted an archive containing English and Persian text with byte-identical results. The MSI wizard displayed some clipped text and placeholder copy. This checks one product on a virtual X11 display. Native Wayland, desktop menu integration, other apps and hardware acceleration remain separate checks. The installers and Wine components are excluded from the release.
+
+We repeated the whole sequence in one disposable home. All three prefixes remained distinct. For both EXEs the **Remove** action opened the 7-Zip uninstaller. For the MSI it opened a setup wizard. Each removal deleted `7z.exe` and `7zFM.exe`. The corresponding prefix, its Wine registry and its Software library record remained, so an entry in **My apps** alone cannot establish that the program is still installed.
+
+## Signed upgrades and rollback
+
+### Reproducing the Software RPM
+
+On December 28, 2026, we compared all 396 files in the [published `v0.5.0-dev.2` source](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.2) with Git tree `9b9e3e0444d5101b042b8ed2bb30255fe5e7c142`. We repacked the same files at the [RPM build timestamp](../packaging/README.md#offline-rpm-builds) and ran two independent offline builds with two jobs each. Each root used 533 verified Fedora 45 RPMs. Both builds passed all 38 Rust release tests. These are the SHA-256 digests **before** adding any disposable signatures.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Public source, timestamp 0 | 8,656,686 | `fec74f480a464839b19448a6669a9b12e2fa5fb74c677d26897db8d9232388e5` |
+| `korsi-0.5.0~dev.2-1.fc45.x86_64.rpm` | 4,082,257 | `348bf18d2ce263d21f84b9ca3144a63f1314c6d0ea2b8a7b723ac87472942b40` |
+| `korsi-0.5.0~dev.2-1.fc45.src.rpm` | 11,945,082 | `e88b8d0f0cf0f54f5d94bee49e95981bb429120970dbaff4e5fff2a6a5c405dd` |
+| Application `buildinfo.json` | 769 | `b58d2bf30831effbe271e2cb9fd054be39f7d18f76fa531950e62d70f1d693f2` |
+
+The RPM input archive at `SOURCE_DATE_EPOCH=1798329600` had SHA-256 `fb327dabebff1c772b88b67d53634231205cea57711c74ca1cad8a7f1eba2a7f`. The binary RPM, source RPM and build record each matched byte for byte across both builds. The application payload contains 365 entries totaling 6,125,910 logical bytes. The compressed package grew by 13,257 bytes from `dev.1`. This excludes the unchanged private Quickshell runtime and optional installers. The application supplies three desktop entries and icons. It contains no login entry, system service, package scriptlet or `mimeapps.list`.
+
+### Deliberate recovery and accidental downgrade prevention
+
+**Why the change:** In a disconnected Fedora 45 test root, DNF5 5.4.6.0 accepted an older local RPM with `install --no-allow-downgrade`. Its summary showed a downgrade and the test answered **Y**. The installed application went from `0.5.0~dev.2-1.fc45` to `0.4.0~dev.3-1.fc45`. The flag alone did not prevent that replacement.
+
+The `dev.3` bridge now checks installed versions before opening Foot. The [transaction test](../tests/dnf5.py) exercises RPM 6.1’s own ordering, including epochs, numeric components, equivalent versions, `~` prereleases and `^` snapshots. It submitted the older, trusted file with a conflicting request to upgrade. The bridge returned `downgrade` without asking for authorization and removed the temporary copy. Both English and Persian Qt checks verify a disabled confirmation button and focus on **Cancel**. The check covers the reviewed package at handoff. DNF5 still decides the complete transaction. [User recovery procedure](software.md#rolling-back-a-korsi-test-upgrade)
+
+An additional Fedora run checked 3,250 comparisons with mixed results and one full batch of 64 pairs of 256-byte version strings. Review considers both `noarch` and `x86_64` builds of the same package. A successful installation requires the exact requested architecture and version to appear in the RPM database.
+
+We tested the revised source bridge with separately signed copies of the previous 0.4 lab package, both `0.5.0-dev.2` application releases and the unchanged `korsi-quickshell-0.3.2-1` runtime. The [disconnected harness](../packaging/README.md#recovery-and-installed-desktop) supplied answers directly to DNF5. The original ISO and its signatures stayed unchanged.
+
+| Step | Verified result |
+| --- | --- |
+| Install 0.4 and update to 0.5 | The signed update preserved the active Edge design, the named Canvas design `کرسی۱` and dock pins. The launcher discovered Studio, Essentials and Software. |
+| Select release 2 and return to release 1 | The exact RPM inventory changed as expected and the selected update disappeared from the results. Package verification passed after each change. |
+| Cancel a deliberate `dnf5 downgrade`, then confirm it | Cancellation left release 1 installed. After confirmation the 0.4 inventory returned, including just the Studio application entry. |
+| Upgrade from 0.4 again with repositories disabled | DNF5 reported zero download bytes. All three application entries returned. The Software library recognized the preserved AppImage entry. |
+| Remove Korsi and its private runtime | The starting RPM inventory was restored. Manual Niri, Sway and Quickshell files, login entries, repositories, user documents, a local shortcut and preferences remained intact. GIO still resolved the chosen default for PNG, RPM, DEB, Windows executables and Flatpak references. |
+
+The AppImage original, managed copy, metadata and shortcut were compared after every subsequent transaction. This recovery test used an inert header fixture. The [separate AppImage launch](#software-validation) used a real Type 2 runtime. While 0.4 is installed the Software launch command is unavailable.
+
+### Installed desktop after recovery
+
+The optional `--desktop` check added ten verified packages to the 492-RPM Fedora installer set. After recovery and removal we reinstalled the signed pair, mounted the test system read-only with a writable disposable home and started a fresh Wayland session as UID 1000. Fedora Sway 1.12 and system Quickshell 0.2.1 opened the existing manual configuration. GIO opened all three installed desktop entries with private Quickshell 0.3.2. Nested Niri 26.04 reported the saved design and one profile, opened Settings, launched Foot and cleaned up its socket and temporary configuration while outer Sway remained usable. The test reopened preferences, pins, both designs, the signed local package and AppImage entry before and after each phase. The namespace had no FUSE device and logged document portal warnings. It exercised installed files without a boot or a physical display.
 
 ## Essentials validation
 
@@ -94,7 +165,8 @@ On headless Sway we opened a [Fuzzel package review](images/essentials-review.we
 
 - Fedora 45’s Qt 6.11.2 passed **116 checks**, including **12 Essentials checks** repeated at 150% scale. The host passed **38 Rust tests**, **21 installer tests**, **18 offline Essentials tests**, launcher checks, Clippy, ShellCheck and QML lint. The X11 and Wayland preview checks passed, including recovery of saved designs.
 - The nested Wayland suite covered Xwayland Satellite, private desktop services, the GTK portal, AT-SPI and Persian input. After synchronizing the test with Fcitx’s actual text commit, five consecutive focused runs preserved `کرسی۱` and exercised launcher composition and cancellation. We also verified `فایل` in the nested Essentials search.
-- In `0.5.0-dev.1`, the 19 files in `essentials/` and `essentials.qml` totaled **101,558 bytes**. The final offline application RPM from the implementation commit below was 4,069,000 bytes, up from 4,023,027 in 0.4. Its logical payload grew from 5,919,941 to 6,073,249 bytes. The private runtime was unchanged. These are development package measurements; the [installer measurements](#image-and-package-measurements) cover 0.4. The new Software and Essentials sources in `0.5.0-dev.2` total **148,394 bytes** across `essentials/` and the three window files. Both source counts exclude shared controls, Rust code, documentation and screenshots.
+- In `0.5.0-dev.1`, the 19 files in `essentials/` and `essentials.qml` totaled **101,558 bytes**. The final offline application RPM from the implementation commit below was 4,069,000 bytes, up from 4,023,027 in 0.4. Its logical payload grew from 5,919,941 to 6,073,249 bytes. The private runtime was unchanged. These are development package measurements; the [installer measurements](#image-and-package-measurements) cover 0.4.
+- The Software and Essentials sources grew from **148,394 bytes** in `0.5.0-dev.2` to **155,183 bytes** in `0.5.0-dev.3`. Each count covers 25 files: the contents of `essentials/`, `essentials.qml`, `software.qml` and `UtilityHost.qml`. It excludes shared controls, Rust code, documentation and screenshots.
 - We reproduced the [RPM source snapshot](https://github.com/mobjakdebug/korsi/commit/e141269599e99371817194a16b9f6dfcc3b680a1) at `SOURCE_DATE_EPOCH=1798329600` from a clean Git export. Its SHA-256 is `8e18a6622c94000d7a197698a8493c6f894f9e8f6227e1893dd16823c1bce2c7`. Repacking the locked crates offline also reproduced the digest in the [spec](../packaging/fedora/korsi.spec). The [public source archive](#source-archive) includes this report and uses epoch zero.
 - In the disconnected DNF5 test, cancelling and a missing dependency left the package inventory intact. Installing Foot brought in `fcft`; installing a signed local `tzdata` RPM required zero download. Altered, unsigned and untrusted RPMs were rejected. The selected upgrade, downgrade and removal used signed 0.4 fixtures. The [extended harness](../packaging/README.md#offline-essentials-transactions) adds a 0.4-to-0.5 upgrade check. Keep final signed 0.5 lifecycle, first boot and workstation results separate from these checks.
 
@@ -147,6 +219,8 @@ KORSI_HOST=qs ./tools/services-check.sh --atspi
 
 The [AT-SPI client](../tests/accessibility.py) checks the search role, result counts, clear button and actual announcement events. It toggles Do not disturb and verifies its state in the other panel. In Settings it navigates the page list, changes contrast and checks the interface scale buttons. In Studio it checks announcements for a reserved design name and a saved copy, initial **Cancel** focus before removing a copy, keyboard navigation, the JSON editor, **Press** on a page tab, **Toggle** on a theme and the consequences read from all three draft confirmation buttons. It changes the window gap by setting an exact value and by invoking **Increase**, then checks that Undo reverses each edit. In both preview hosts it tries to change the theme through retained controls behind a confirmation in each editor. In Niri it verifies that the bar’s **Overview** button respects a pending Settings draft and cannot interrupt a restart confirmation.
 
+With `KORSI_HOST=qs` the same client toggles low-data mode in Essentials and then opens a Persian-named Flatpak reference in Software. It checks that the focused **Cancel** control describes the file, requested action and reason for blocking installation in both languages. It cancels with **Esc** in English and with the AT-SPI **Press** action in Persian. The file remains unchanged. These checks inspect the accessibility interface. Testing the spoken result with a screen reader is still a workstation task.
+
 ## Quickshell preview
 
 ```sh
@@ -156,7 +230,9 @@ The [AT-SPI client](../tests/accessibility.py) checks the search role, result co
 
 These tests require Linux, Cargo, Quickshell, Python 3, `dbus-run-session`, Xvfb, `xvfb-run`, `xauth` and `xdotool`. Wayland additionally needs Weston with the X11 backend, Pixman renderer and kiosk shell (tested with Weston 13) and Qt’s Wayland plugin. Each run creates a private X server and D-Bus session. The Wayland test starts a nested compositor on that display. Use the wrapper so synthetic events stay on the private display.
 
-The test waits for Quickshell to load, then drives the preview at 1440 × 900. It saves a draft and a named copy, exports to a new file and imports the file as a preview. It changes the library and active design from another process, checks the stale confirmations, obstructs a staging file, retries with Redo and checks safe mode. It also damages the desktop and library separately, changes a backup during confirmation and verifies recovery of each store. Finally it starts directly in Settings, attempts to save against a newer design and recovers the original draft with Redo. Its coordinates assume the default font metrics and scale. Review them if the Studio layout changes.
+The test waits for Quickshell to load, then drives the preview at 1440 × 900. It changes the theme to **Tide** and the wallpaper to **Depth**, then atomically replaces a private copy of `shell.qml` before saving. With the default file watcher, Quickshell reloaded and both edits were lost. With automatic reloading disabled, the X11 and Weston runs both saved the two edits and recorded one configuration load per process.
+
+The test also saves a named copy, exports to a new file and imports the file as a preview. It changes the library and active design from another process, checks the stale confirmations, obstructs a staging file, retries with Redo and checks safe mode. It damages the desktop and library separately, changes a backup during confirmation and verifies recovery of each store. Finally it starts directly in Settings, attempts to save against a newer design and recovers the original draft with Redo. Its coordinates assume the default font metrics and scale. Review them if the Studio layout changes.
 
 ## Nested Niri session
 
@@ -445,11 +521,11 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.5.0-dev.2.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
+`./tools/build.sh --source` creates `build/korsi-0.5.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source
-sha256sum build/korsi-0.5.0-dev.2.tar.gz > build/source.sha256
+sha256sum build/korsi-0.5.0-dev.3.tar.gz > build/source.sha256
 ./tools/build.sh --source
 sha256sum --check build/source.sha256
 ```

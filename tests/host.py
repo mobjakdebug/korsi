@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import selectors
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -24,8 +25,8 @@ def profile():
 
 
 @contextmanager
-def process(*args):
-    with sp.Popen(args, stdout=sp.PIPE, stderr=sp.STDOUT) as child:
+def process(*args, cwd=None):
+    with sp.Popen(args, cwd=cwd, stdout=sp.PIPE, stderr=sp.STDOUT) as child:
         startup = b''
         try:
             if args[0] == './korsi':
@@ -53,13 +54,13 @@ def process(*args):
                 child.wait()
                 raise
             if args[0] == './korsi':
-                if 'Configuration Loaded' not in output or re.search(r'WARN|ERROR|TypeError', output):
+                if output.count('Configuration Loaded') != 1 or re.search(r'WARN|ERROR|TypeError', output):
                     raise RuntimeError(output)
 
 
 @contextmanager
-def preview(weston_window, command='customize'):
-    with process('./korsi', command) as child:
+def preview(weston_window, command='customize', *, cwd=None):
+    with process('./korsi', command, cwd=cwd) as child:
         time.sleep(0.55)  # First frame, profile read and opening transition.
         if child.poll() is not None:
             raise RuntimeError('Preview closed at startup')
@@ -86,9 +87,25 @@ def check(host, home):
     config = home / 'korsi/preview'
     active = config / 'current.json'
     assert not active.exists()
-    with preview(host) as win:
+    # Replace an entry point on a private copy, as an update would. A live
+    # QML reload here would discard the two unsaved edits before Ctrl+S.
+    copy = home / 'application'
+    copy.mkdir()
+    for name in ('korsi', 'shell.qml'):
+        shutil.copy2(name, copy)
+    for name in ('apps', 'assets', 'forma', 'lahaf', 'session', 'settings', 'shell', 'themes',
+                 'build/qt', 'quickshell', 'korsi-core'):
+        if Path(name).exists():
+            (copy / name).parent.mkdir(exist_ok=True)
+            (copy / name).symlink_to(Path(name).resolve())
+    with preview(host, cwd=copy) as win:
         click(win, 984, 353)  # Tide
         click(win, 1075, 595)  # Depth
+        changed = copy / 'shell.qml.new'
+        changed.write_bytes((copy / 'shell.qml').read_bytes() + b'\n// Updated entry point.\n')
+        changed.replace(copy / 'shell.qml')
+        time.sleep(0.6)
+        assert not active.exists()
         key('ctrl+s')
         first = profile()
         assert first['theme'] == 'tide' and first['wallpaper'] == 'depth', first
@@ -218,6 +235,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='korsi-host-') as temp, ExitStack() as stack:
         home = Path(temp)
         os.environ.update(HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp,
+                          CARGO_TARGET_DIR=str(Path(os.environ.get('CARGO_TARGET_DIR') or 'target').resolve()),
                           XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'),
                           QT_QPA_PLATFORM='xcb', QT_QUICK_BACKEND='software', KORSI_HOST='qs', NO_COLOR='1')
         host = None
@@ -234,7 +252,7 @@ def main():
             host = match.group(1)
             os.environ.update(WAYLAND_DISPLAY='korsi-test', QT_QPA_PLATFORM='wayland')
         check(host, home)
-        print(f'Quickshell ({mode}): Studio and Settings saves, library, file transfer, conflicts, rollback, safe mode and recovery passed.')
+        print(f'Quickshell ({mode}): draft across file replacement, Studio and Settings saves, library, file transfer, conflicts, rollback, safe mode and recovery passed.')
 
 
 if __name__ == '__main__':

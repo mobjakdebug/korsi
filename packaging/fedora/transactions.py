@@ -8,15 +8,20 @@ import sys
 import tempfile
 
 from buildenv import extract_root, offline_sandbox
-from inputs import DEFAULT_CACHE, HERE, key, require
+from inputs import DEFAULT_CACHE, HERE, cached_packages as package_sets, key, require
 
 SOURCE = HERE.parents[1]
 sys.path.insert(0, str(SOURCE / 'iso'))
 from image_inputs import cached_packages
 
 
-def stage(cache, signed, unsigned, lab):
+def stage(cache, signed, unsigned, lab, desktop=False):
     files = cached_packages(cache)
+    if desktop:
+        require((signed / 'previous.rpm').is_file(), 'Use sign-test --previous for the desktop checks')
+        extra = package_sets(cache, 'guest-existing')['guest-existing'].keys() - {p.name for p in files}
+        files.extend(cache / 'rpms' / name for name in sorted(extra))
+        print(f'Including {len(extra)} additional Fedora RPMs for Sway and system Quickshell.', flush=True)
     fedora = lab / 'fedora'
     updates = lab / 'updates'
     fedora.mkdir()
@@ -50,9 +55,23 @@ def stage(cache, signed, unsigned, lab):
     return seed
 
 
+def graphical(sandbox, common, root):
+    # A new namespace maps the build user to UID 1000. Only the disposable
+    # user's home is writable. Launch the installed files, without the checkout.
+    args = [*sandbox, '--uid', '1000', '--gid', '1000', *common, '--tmpfs', '/sys',
+            '--bind', root / 'home/fedora', '/home/fedora', '--setenv', 'HOME', '/home/fedora',
+            '--setenv', 'USER', 'fedora', '--chdir', '/home/fedora',
+            '--ro-bind', HERE / 'guest-graphical.py', '/run/guest-graphical.py']
+    for phase in ('existing', 'preview', 'nested'):
+        sp.run([*args, '--', 'dbus-run-session', '--', 'python3', '-IBu', '/run/guest-graphical.py', phase],
+               timeout=240, check=True)
+    print('KORSI_INSTALLED_DESKTOP_PASS', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
+    parser.add_argument('--desktop', action='store_true', help='also test installed apps and nested Niri on Sway')
     parser.add_argument('signed', type=Path, help='sign-test output directory')
     parser.add_argument('unsigned', type=Path, help='unsigned app RPM for the rejection test')
     args = parser.parse_args()
@@ -62,23 +81,33 @@ def main():
         root, lab = [Path(temp).resolve() / name for name in ('root', 'lab')]
         for folder in (root, lab):
             folder.mkdir()
-        files = stage(args.cache.resolve(), args.signed, args.unsigned, lab)
+        files = stage(args.cache.resolve(), args.signed, args.unsigned, lab, args.desktop)
         print(f'Building an offline Fedora test root from {len(files)} verified packages', flush=True)
         extract_root(sandbox, root, files)
-        for folder in ('proc', 'dev', 'tmp', 'var', 'run', 'mnt'):
+        for folder in ('proc', 'dev', 'tmp', 'var', 'run', 'mnt', 'sys'):
             (root / folder).mkdir(exist_ok=True)
+        if args.desktop:
+            with (root / 'etc/passwd').open('a') as file:
+                file.write('fedora:x:1000:1000:Test user:/home/fedora:/bin/bash\n')
+            with (root / 'etc/group').open('a') as file:
+                file.write('fedora:x:1000:\n')
+            (root / 'etc/machine-id').write_text(os.urandom(16).hex() + '\n')
         common = ['--clearenv', '--hostname', 'korsi-dnf-test', '--ro-bind', root, '/', '--dev', '/dev',
                   '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', '/var', '--perms', '01777', '--tmpfs', '/var/tmp',
                   '--perms', '01777', '--tmpfs', '/tmp',
-                  '--ro-bind', lab, '/run/lab', '--ro-bind', SOURCE / 'essentials', '/run/essentials',
-                  '--ro-bind', SOURCE / 'tests/dnf5.py', '/run/check.py', '--chdir', '/tmp',
-                  '--setenv', 'PATH', '/usr/bin:/usr/sbin', '--setenv', 'HOME', '/tmp/home',
-                  '--setenv', 'LC_ALL', 'C.UTF-8', '--setenv', 'XDG_RUNTIME_DIR', '/tmp/home']
-        sp.run([*sandbox, '--uid', '1000', '--gid', '1000', *common,
+                  '--ro-bind', lab, '/run/lab', '--setenv', 'PATH', '/usr/bin:/usr/sbin',
+                  '--setenv', 'LC_ALL', 'C.UTF-8']
+        checks = [*common, '--chdir', '/tmp', '--setenv', 'HOME', '/tmp/home', '--setenv', 'XDG_RUNTIME_DIR', '/tmp/home',
+                  '--ro-bind', SOURCE / 'essentials', '/run/essentials',
+                  '--ro-bind', SOURCE / 'tests/dnf5.py', '/run/check.py']
+        sp.run([*sandbox, '--uid', '1000', '--gid', '1000', *checks,
                 '--', 'python3', '-IBu', '/run/check.py', 'query'], check=True)
         # Expose the same disposable seed writable only via --installroot.
         sp.run([*sandbox, '--uid', '0', '--gid', '0', '--cap-add', 'CAP_SYS_CHROOT', '--cap-add', 'CAP_DAC_OVERRIDE',
-                *common, '--bind', root, '/mnt', '--', 'python3', '-IBu', '/run/check.py', 'transactions'], check=True)
+                *checks, '--bind', root, '/mnt', '--', 'python3', '-IBu', '/run/check.py', 'transactions',
+                *(['--desktop'] if args.desktop else [])], check=True)
+        if args.desktop:
+            graphical(sandbox, common, root)
 
 
 if __name__ == '__main__':

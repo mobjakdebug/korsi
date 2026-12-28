@@ -6,6 +6,8 @@ import "shell/host"
 import "shell/models"
 
 ShellRoot {
+    // Replacing the package must not reload an unsaved Studio draft.
+    settings.watchFiles: false
     ProfileBridge {
         id: host
         onRecovery: message => Session.notify("Profile recovery", message, "welcome")

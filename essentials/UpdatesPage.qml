@@ -52,7 +52,7 @@ Column {
                 required property int index
                 objectName: "upgrade-" + modelData.name
                 symbol: "rotate-ccw"; rtl: root.tools.fa; text: modelData.name + "." + modelData.arch
-                detail: modelData.version + "  ·  " + root.tools.bytes(modelData.download)
+                detail: root.tools.versionLabel(modelData.version) + "  ·  " + root.tools.bytes(modelData.download)
                 onClicked: root.tools.selectUpdate(root.tools.offset + index)
             }
         }
