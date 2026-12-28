@@ -95,7 +95,7 @@ Scope {
         command: [root.core, "apps", "list"]
         running: true
         onFinished: data => {
-            if (data) Live.applications = data
+            if (data) Live.updateApplications(data)
             else Live.message("Couldn't read the application list.")
         }
     }

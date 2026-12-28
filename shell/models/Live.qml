@@ -114,6 +114,17 @@ QtObject {
         if (data.keyboard && Array.isArray(data.keyboard.names)) keyboard = data.keyboard
     }
 
+    function updateApplications(entries) {
+        // The refresh can finish after the first keystroke. Replacing an
+        // identical list would rebuild the rows and reset the user's selection.
+        if (entries.length === applications.length && entries.every((entry, index) => {
+            const old = applications[index]
+            return old.id === entry.id && old.name === entry.name && old.generic === entry.generic
+                && old.keywords === entry.keywords && old.icon === entry.icon && old.class === entry.class
+        })) return
+        applications = entries
+    }
+
     function disconnect() {
         if (Displays.trial) Displays.decide(false)
         connected = false

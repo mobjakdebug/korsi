@@ -471,6 +471,82 @@ Item {
             compare(request.count, 1) // No workspace before the first one.
         }
 
+        function test_launcher_opening_position_data() {
+            return [{tag: "flow", y: 172}, {tag: "edge", y: 126},
+                    {tag: "focus", y: 167}, {tag: "canvas", y: 172}]
+        }
+
+        function test_launcher_opening_position(data) {
+            verify(Profiles.preset(data.tag))
+            verify(waitForPolish(host.Window.window))
+            mouseClick(control("live-launcher"))
+            compare(Live.output, "One")
+            const search = control("live-search")
+            const menu = search.parent
+            verify(waitForPolish(host.Window.window))
+            verify(search.activeFocus)
+            compare(menu.mapToItem(host, 0, 0), Qt.point(354, data.y))
+            compare(menu.width, 572)
+            compare(menu.height, 474)
+            search.text = "foot"
+            compare(menu.results.length, 1)
+            compare(menu.mapToItem(host, 0, 0), Qt.point(354, data.y))
+
+            // A short output still needs space for the bar and both menu edges.
+            host.width = 520
+            host.height = 500
+            verify(waitForPolish(host.Window.window))
+            const start = menu.mapToItem(host, 0, 0)
+            const end = menu.mapToItem(host, menu.width, menu.height)
+            compare(start.x, 12)
+            compare(end.x, host.width - 12)
+            const barGap = Session.barHeight + Session.margin + 8
+            compare(start.y, Session.barTop ? barGap : 12)
+            compare(end.y, host.height - (Session.barTop ? 12 : barGap))
+            verify(search.activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(request.signalArguments[0][0], ["apps", "launch", "foot"])
+        }
+
+        function test_launcher_selection_survives_identical_catalog_refresh() {
+            const catalog = applications.map(app => Object.assign({}, app, {keywords: app.keywords + " desktop-test"}))
+            Live.updateApplications(catalog)
+            Live.toggle("launcher")
+            const search = control("live-search")
+            search.text = "desktop-test"
+            verify(waitForPolish(host.Window.window))
+            compare(search.parent.results.length, 2)
+            verify(search.activeFocus)
+            keyClick(Qt.Key_Down)
+            const selected = control("live-result-1")
+            verify(selected.active)
+
+            Live.updateApplications(JSON.parse(JSON.stringify(catalog)))
+            verify(waitForPolish(host.Window.window))
+            verify(control("live-result-1") === selected)
+            verify(selected.active && search.activeFocus)
+            compare(search.text, "desktop-test")
+            keyClick(Qt.Key_Return)
+            compare(request.signalArguments[0][0], ["apps", "launch", "foot"])
+        }
+
+        function test_catalog_refresh_publishes_real_changes() {
+            for (const field of ["id", "name", "generic", "keywords", "icon", "class"]) {
+                const entries = JSON.parse(JSON.stringify(applications))
+                entries[0][field] = "changed"
+                Live.updateApplications(entries)
+                compare(Live.applications[0][field], "changed", field)
+                Live.updateApplications(applications)
+                compare(Live.applications[0][field], applications[0][field], field)
+            }
+            Live.updateApplications(applications.slice().reverse())
+            compare(Live.applications[0].id, "foot")
+            Live.updateApplications([])
+            compare(Live.applications.length, 0)
+            Live.updateApplications(applications)
+            compare(Live.applications.length, 2)
+        }
+
         function test_launcher_keyboard_selection_with_stationary_pointer() {
             // A mouse left over the list must not change what Enter launches
             // as a search rebuilds the delegates under it.
