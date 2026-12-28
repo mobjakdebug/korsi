@@ -50,7 +50,7 @@ Column {
                 cellWidth: 94; label: root.tools.tr("Essentials language", "زبان ابزارهای کرسی")
                 onPicked: value => root.tools.save("language", value)
             }
-            Copy { text: root.tools.tr("Only Essentials changes. Your system language and keyboard stay the same.", "فقط زبان ابزارهای کرسی تغییر می‌کند. زبان سیستم و صفحه‌کلید شما ثابت می‌ماند.") }
+            Copy { text: root.tools.tr("For Essentials and Software. Your system language and keyboard stay the same.", "برای ابزارها و نرم‌افزارهای کرسی. زبان سیستم و صفحه‌کلید تغییر نمی‌کند.") }
         }
         Card {
             id: data

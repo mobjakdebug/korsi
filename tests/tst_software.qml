@@ -1,0 +1,105 @@
+import QtQuick
+import QtTest
+import "../essentials"
+import "../forma" as F
+
+Item {
+    id: host
+    width: 946; height: 778
+    Component { id: window; Hub { anchors.fill: parent } }
+    TestCase {
+        id: test
+        name: "Software"
+        when: windowShown
+        property var view
+        readonly property var tools: view ? view.tools : null
+        readonly property var prefs: ({language: "en", offline: false, mirror: "auto", finished: true})
+        readonly property var runtimes: ({appimage: true, wine: true, deb: true, flatpakref: true})
+        readonly property var stateData: ({prefs, sources: [], fedora: true, canApply: true, runtimes})
+        readonly property var image: ({name: "بسته.AppImage", kind: "appimage", sha256: "a".repeat(64), bytes: 31000})
+        SignalSpy { id: calls; signalName: "run"; target: test.tools }
+        function control(name) {
+            const child = findChild(view, name)
+            verify(!!child, name)
+            return child
+        }
+        function init() {
+            failOnWarning(/.*/)
+            F.Style.reduceMotion = true
+            host.width = 946; host.height = 778
+            view = createTemporaryObject(window, host)
+            tools.software = true; tools.page = "install"; tools.portal = true
+            tools.start("state"); compare(tools.request.software, true)
+            tools.complete(stateData)
+            tryVerify(() => control("nav-install").activeFocus)
+            calls.clear()
+        }
+        function cleanup() { view = null }
+        function inspect(file) {
+            tools.installer = "/home/کاربر/" + file.name
+            control("review-installer").click()
+            compare(tools.pending, "inspect"); compare(tools.request.path, tools.installer)
+            tools.complete({file})
+            tryVerify(() => control("cancel-review").activeFocus)
+            verify(control("file-digest").text.includes(file.sha256))
+        }
+        function test_picker_drop_and_rpm() {
+            for (const list of [[], ["file:///one", "file:///two"], ["https://example.org/a.exe"],
+                               ["file://remote/one.deb"], ["file:///tmp/a%00.exe"], ["file:///tmp/%ff"]])
+                verify(!tools.acceptDrop(list))
+            verify(tools.acceptDrop(["file:///tmp/%D8%A8%20%23.AppImage"]))
+            compare(control("installer-path").text, "/tmp/ب #.AppImage"); compare(calls.count, 0)
+            keyClick(Qt.Key_O, Qt.ControlModifier)
+            compare(tools.pending, "choose"); verify(tools.request.installer)
+            tools.complete({cancelled: true}); compare(tools.installer, "/tmp/ب #.AppImage")
+            control("browse-installer").click(); tools.complete({path: "/tmp/example.RPM"})
+            control("review-installer").click(); compare(tools.pending, "local")
+            tools.complete({error: "signature"}); verify(!tools.review)
+            verify(tools.message.includes("Signature rejected"))
+        }
+        function test_image_add_open_remove() {
+            tools.prefs = Object.assign({}, prefs, {offline: true})
+            inspect(image); verify(tools.canConfirm)
+            verify(!tools.acceptDrop(["file:///tmp/second.deb"]))
+            keyClick(Qt.Key_Escape); compare(calls.count, 1); verify(!tools.review)
+            inspect(image); control("confirm-review").click()
+            compare(tools.pending, "install"); verify(tools.request.approved)
+            keyClick(Qt.Key_Escape); compare(tools.pending, "install")
+            tools.complete({items: [image], skipped: 0}); compare(tools.page, "library")
+            control("library-open").click(); tools.confirm(); compare(tools.request.operation, "open")
+            compare(JSON.parse(JSON.stringify(tools.request.file)), image)
+            tools.complete({started: true}); verify(tools.notice.includes("Launch"))
+            control("library-remove").click(); verify(control("confirm-review").destructive)
+            tools.confirm(); compare(tools.pending, "manage"); compare(tools.request.operation, "remove")
+            tools.complete({items: [], skipped: 0}); compare(tools.library.items.length, 0)
+        }
+        function test_compatibility_gates() {
+            for (const kind of ["msi", "exe", "deb", "flatpakref"]) {
+                const file = Object.assign({}, image, {kind, name: "Demo." + kind})
+                inspect(file); verify(tools.canConfirm)
+                tools.prefs = Object.assign({}, prefs, {offline: true}); verify(!tools.canConfirm)
+                verify(control("file-blocked").text.includes("Low-data"))
+                tools.prefs = prefs; tools.info = Object.assign({}, stateData, {runtimes: {}})
+                verify(!tools.canConfirm); verify(control("file-blocked").text.includes("Requires") || control("file-blocked").text.includes("Wine"))
+                tools.info = Object.assign({}, stateData, {restricted: true}); verify(!tools.canConfirm)
+                tools.info = stateData; tools.cancel()
+            }
+            tools.info = Object.assign({}, stateData, {safe: true, restricted: true})
+            inspect(image); verify(!tools.canConfirm); tools.confirm(); verify(!tools.pending)
+        }
+        function test_catalog_and_narrow_rtl() {
+            tools.info = Object.assign({}, stateData, {runtimes: {}})
+            control("format-wine").click(); compare(tools.page, "apps")
+            compare(control("catalog-search").text, "wine"); verify(control("custom-package").visible)
+            compare(calls.count, 0); keyClick(Qt.Key_3, Qt.ControlModifier)
+            compare(tools.pending, "library"); tools.complete({items: [], skipped: 0})
+            tools.go("install"); host.width = 398; host.height = 380
+            tools.prefs = Object.assign({}, prefs, {language: "fa"}); wait(0)
+            verify(control("nav-install").mapToItem(view, 0, 0).x > 300)
+            inspect(image); verify(control("file-explanation").text.includes("کتابخانه"))
+            keyClick(Qt.Key_PageDown); verify(control("utility-scroll").contentY > 0)
+            keyClick(Qt.Key_Escape); verify(!tools.review)
+            keyClick(Qt.Key_F, Qt.ControlModifier); verify(control("catalog-search").activeFocus)
+        }
+    }
+}

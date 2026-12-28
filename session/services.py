@@ -66,6 +66,9 @@ def accessibility_address():
     print(address)
 
 
+INSTALLERS = ('.rpm', '.appimage', '.deb', '.exe', '.msi', '.flatpakref')
+
+
 def local_file(uris, suffix):
     if not isinstance(uris, list) or len(uris) != 1:
         return None
@@ -75,13 +78,15 @@ def local_file(uris, suffix):
     if re.search(r'%(?![0-9a-fA-F]{2})', uri):
         return None
     path = unquote(uri[7:], errors='strict')
-    if (path.startswith('//') or not path.endswith(suffix) or len(path.encode()) > 4096
+    if (path.startswith('//') or not path.lower().endswith(suffix) or len(path.encode()) > 4096
             or not path.replace('\u200c', '').isprintable()):
         return None
     return path
 
 
-def choose(saving, rpm=False):
+def choose(mode):
+    saving = mode == 'save'
+    suffix = {'rpm': '.rpm', 'installer': INSTALLERS}.get(mode, '.json')
     # Subscribe before sending the request: a fast chooser can respond before
     # the method returns. Only this connection's unique request is accepted.
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -104,20 +109,25 @@ def choose(saving, rpm=False):
             result['cancelled'] = True
         elif code == 0:
             try:
-                result['path'] = local_file(values.get('uris'), '.rpm' if rpm else '.json')
+                result['path'] = local_file(values.get('uris'), suffix)
             except UnicodeError:
                 result['path'] = None
         loop.quit()
 
     bus.signal_subscribe(PORTAL, REQUEST, 'Response', None, None, Gio.DBusSignalFlags.NONE, response)
-    name, pattern = ('RPM', '*.rpm') if rpm else ('Korsi designs', '*.json')
+    name, patterns = ('RPM', ['*.rpm']) if mode == 'rpm' else ('Korsi designs', ['*.json'])
+    if mode == 'installer':
+        name = 'Installers'
+        patterns = ['*.' + ''.join(f'[{c}{c.upper()}]' for c in ext[1:]) for ext in INSTALLERS]
     options = {'handle_token': GLib.Variant('s', token),
-               'filters': GLib.Variant('a(sa(us))', [(name, [(0, pattern)])])}
+               'filters': GLib.Variant('a(sa(us))', [(name, [(0, p) for p in patterns])])}
     if saving:
         options['current_name'] = GLib.Variant('s', 'korsi-design.json')
     method, title = ('SaveFile', 'Export Korsi design') if saving else ('OpenFile', 'Import Korsi design')
-    if rpm:
+    if mode == 'rpm':
         title = 'Open RPM'
+    elif mode == 'installer':
+        title = 'Korsi Software'
     returned, = call(bus, PORTAL, DESKTOP, 'org.freedesktop.portal.FileChooser', method, '(o)',
                      GLib.Variant('(ssa{sv})', ('', title, options)))
     if returned != handle:
@@ -221,8 +231,8 @@ if __name__ == '__main__':
             accessibility_address()
         elif os.environ.get('KORSI_SAFE') == '1':
             sys.exit(2)
-        elif sys.argv[1:] in (['open'], ['save'], ['rpm']):
-            choose(sys.argv[1] == 'save', sys.argv[1] == 'rpm')
+        elif sys.argv[1:] in (['open'], ['save'], ['rpm'], ['installer']):
+            choose(sys.argv[1])
         elif os.environ.get('KORSI_DEVICES') == '1' and os.environ.get('KORSI_SAFE') == '0':
             if sys.argv[1:] == ['watch']:
                 watch_host()

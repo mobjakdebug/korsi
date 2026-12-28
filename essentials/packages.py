@@ -95,11 +95,11 @@ def catalog(prefs, overrides, name):
     raise ValueError('cache')
 
 
-def local_file(value, copy=None):
+def local_file(value, copy=None, *, suffix='.rpm', limit=MAX_LOCAL, header=None):
     # A Persian half-space (ZWNJ) is part of normal spelling. Keep it intact
     # while excluding other invisible controls in the path shown for review.
     if (not isinstance(value, str) or not value.startswith('/') or value.startswith('//')
-            or not value.endswith('.rpm') or not value.replace('\u200c', '').isprintable()
+            or not value.lower().endswith(suffix) or not value.replace('\u200c', '').isprintable()
             or len(value.encode()) > 4096):
         raise ValueError('path')
     path = Path(value)
@@ -111,14 +111,17 @@ def local_file(value, copy=None):
         raise ValueError('path') from exc
     with os.fdopen(fd, 'rb') as f:
         info = os.fstat(f.fileno())
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_LOCAL:
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
             raise ValueError('path')
+        if header is not None:
+            header(f, info.st_size)
+            f.seek(0)
         digest = hashlib.sha256()
         for block in iter(lambda: f.read(1024 * 1024), b''):
             digest.update(block)
             if copy:
                 copy.write(block)
-            if f.tell() > MAX_LOCAL:
+            if f.tell() > limit:
                 raise ValueError('path')
         def identity(s):
             return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)

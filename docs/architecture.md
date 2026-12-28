@@ -1,6 +1,6 @@
 # Korsi Desktop 0.5 architecture
 
-This describes the `0.5.0-dev.1` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
+This describes the `0.5.0-dev.2` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
 
 ## Entry points
 
@@ -23,11 +23,15 @@ Safe mode skips the Korsi stores and process sampler. The nested shell still use
 
 The local [Korsi RPM](../packaging/README.md) installs `/usr/bin/korsi` as a symlink to its launcher in `/usr/libexec/korsi/`. The launcher resolves that path before looking for the packaged Rust helper, the QML and the private Quickshell under `/usr/libexec/korsi/quickshell/`. A source checkout looks under `CARGO_TARGET_DIR`, resolved relative to the checkout, or the local `target/`. The helper must report the launcher’s version. Essentials and `session --accessibility` require Quickshell 0.3.2 or newer. The preview and regular nested shell also support 0.3.1 as a fallback.
 
-The RPM adds **Lahaf Studio** and the localized [Korsi Essentials entry](../packaging/fedora/org.korsi.Essentials.desktop) with six desktop actions. It installs no login entry, service, display-manager configuration or package scriptlets. Fedora’s separate, optional Niri package can add its own session entry. The private runtime leaves `/usr/bin/qs` and system Quickshell configuration in place. Qt private APIs tie it to the pinned Qt build; see the [update procedure](../packaging/README.md#qt-and-quickshell-updates).
+The RPM adds **Lahaf Studio**, the localized [Korsi Essentials entry](../packaging/fedora/org.korsi.Essentials.desktop) with six desktop actions and [Korsi Software](../packaging/fedora/org.korsi.Software.desktop) with a single local file argument. It installs no login entry, service, display-manager configuration or package scriptlets. Fedora’s separate, optional Niri package can add its own session entry. The private runtime leaves `/usr/bin/qs` and system Quickshell configuration in place. Qt private APIs tie it to the pinned Qt build; see the [update procedure](../packaging/README.md#qt-and-quickshell-updates).
+
+### Korsi Software
+
+[`software.qml`](../software.qml) and [`essentials.qml`](../essentials.qml) select separate application IDs and share [UtilityHost](../UtilityHost.qml), the Forma controls, preferences and worker. The [installer](../essentials/software.py) reads file headers and a SHA-256 before offering actions. A checksum identifies the reviewed content; only the local RPM path verifies a publisher against the system trust store. On approval the bridge copies and checks the file again. The original path never becomes a shell command. Programs start under the current account. For [runtime requirements, installation paths and recovery](software.md), see the user guide.
 
 ### Korsi Essentials
 
-[`essentials.qml`](../essentials.qml) loads the applied design once and binds Forma’s palette, accent, font and motion controls. The [window](../essentials/Hub.qml) creates the selected page on demand. Persian mode mirrors the navigation and uses Vazirmatn. The [UI model](../essentials/Tools.qml) tracks the current request, gates changes and keeps a snapshot for review. A new request cannot replace a pending one. **Cancel** receives focus on review. A native close during a transaction or Storage change keeps the window alive.
+The shared host loads the applied design once and binds Forma’s palette, accent, font and motion controls. The [window](../essentials/Hub.qml) creates the selected page on demand. Persian mode mirrors the navigation and uses Vazirmatn. The [UI model](../essentials/Tools.qml) tracks the current request, gates changes and keeps a snapshot for review. A new request cannot replace a pending one. **Cancel** receives focus on review. A native close during a transaction or Storage change keeps the window alive.
 
 **Esc** stops a read-only check. While reading metadata, the bridge responds to termination by stopping its subprocess and removing temporary Metalinks. The window discards a late reply and waits for the helper to exit before accepting another request. Closing the window during a check uses the same cleanup path. The file chooser uses the portal’s own cancellation protocol.
 

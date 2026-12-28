@@ -21,6 +21,14 @@ FocusScope {
     Shortcut { sequence: "F6"; enabled: !root.composing; onActivated: root.focusNav() }
     Shortcut { sequence: "Ctrl+W"; enabled: !root.composing; onActivated: root.tools.cancel() }
     Shortcut {
+        sequence: "Ctrl+O"; enabled: root.tools.software && !root.tools.locked && root.tools.ready && !root.composing
+        onActivated: {
+            root.tools.go("install")
+            if (root.tools.portal) root.tools.start("choose", {installer: true})
+            else root.focusPage()
+        }
+    }
+    Shortcut {
         sequence: "Ctrl+F"; enabled: !root.composing && !root.tools.locked && root.tools.ready
         onActivated: {
             root.tools.go("apps")
@@ -68,11 +76,11 @@ FocusScope {
         }
         F.Label {
             visible: !root.compact; anchors { left: parent.left; leftMargin: 65; top: parent.top; topMargin: 39 }
-            text: root.tools.tr("Essentials", "ابزارهای اصلی"); color: F.Style.muted; size: 12
+            text: root.tools.software ? root.tools.tr("Software", "نرم‌افزارها") : root.tools.tr("Essentials", "ابزارهای اصلی"); color: F.Style.muted; size: 12
         }
         F.PageList {
             id: nav
-            Accessible.name: root.tools.tr("Essentials pages", "صفحه‌های ابزارهای کرسی")
+            Accessible.name: root.tools.software ? root.tools.tr("Software pages", "صفحه‌های نرم‌افزارهای کرسی") : root.tools.tr("Essentials pages", "صفحه‌های ابزارهای کرسی")
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 70; bottom: parent.bottom; bottomMargin: root.compact ? 12 : 94 }
             pages: root.tools.pages; pageId: root.tools.page; prefix: "nav-"; section: pane
             rightToLeft: root.tools.fa
@@ -154,8 +162,10 @@ FocusScope {
                 width: pane.body.width
                 focus: true
                 sourceComponent: {
-                    if (root.tools.review) return summary
+                    if (root.tools.review) return root.tools.fileReview ? fileSummary : summary
                     switch (root.tools.page) {
+                    case "install": return install
+                    case "library": return library
                     case "mirrors": return mirrors
                     case "network": return network
                     case "apps": return apps
@@ -190,4 +200,19 @@ FocusScope {
     Component { id: updates; UpdatesPage { tools: root.tools } }
     Component { id: storage; StoragePage { tools: root.tools } }
     Component { id: summary; ReviewPage { tools: root.tools } }
+    Component { id: install; InstallPage { tools: root.tools } }
+    Component { id: library; LibraryPage { tools: root.tools } }
+    Component { id: fileSummary; FileReview { tools: root.tools } }
+    DropArea {
+        id: drop
+        anchors.fill: parent
+        enabled: root.tools.software && root.tools.ready && !root.tools.locked
+        onEntered: event => { event.accepted = event.hasUrls }
+        onDropped: event => { if (root.tools.acceptDrop(event.urls)) event.accept(Qt.CopyAction) }
+        Rectangle {
+            anchors.fill: parent; anchors.margins: 6; radius: 14
+            visible: drop.containsDrag; color: F.Style.alpha(F.Style.accent, 0.12)
+            border.width: 3; border.color: F.Style.accent
+        }
+    }
 }

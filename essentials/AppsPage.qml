@@ -16,6 +16,7 @@ Column {
         search.selectAll()
     }
     F.Choice {
+        visible: !root.tools.software
         anchors.left: parent.left
         objectName: "app-mode"
         options: [{id: "catalog", name: root.tools.tr("Catalog", "فهرست")}, {id: "local", name: root.tools.tr("Local RPM", "بستهٔ محلی")}]
@@ -107,6 +108,12 @@ Column {
     }
     Card {
         visible: root.tools.localMode
+        F.Action {
+            anchors.left: parent.left; visible: !root.tools.software
+            text: root.tools.tr("Open Korsi Software", "باز کردن نرم‌افزارهای کرسی"); symbol: "app-window"
+            onClicked: root.tools.openSoftware()
+        }
+        Copy { text: root.tools.tr("For AppImage, DEB, EXE, MSI and Flatpak files.", "برای فایل‌های AppImage، DEB، EXE، MSI و فلت‌پک.") }
         Copy { heading: true; text: root.tools.tr("Check a signed RPM", "بررسی بستهٔ امضاشده") }
         Copy { text: root.tools.tr("Use a trusted x86-64 or noarch binary RPM up to 1 GiB. Dependencies must already be installed. A private copy needs temporary disk space.", "یک بستهٔ باینری مورد اعتماد x86-64 یا noarch تا ۱ گیبی‌بایت انتخاب کنید. پیش‌نیازها باید نصب باشند. رونوشت خصوصی به فضای موقت نیاز دارد.") }
         Input {

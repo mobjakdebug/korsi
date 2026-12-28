@@ -2,11 +2,11 @@
 
 ## The folded K
 
-![Korsi folded K](../assets/brand/korsi.svg) ![Lahaf Studio](../assets/icons/apps/lahaf.svg) ![Korsi Settings](../assets/icons/apps/settings.svg) ![Korsi Welcome](../assets/icons/apps/welcome.svg) ![Korsi Apps](../assets/icons/apps/apps.svg) ![Korsi Storage](../assets/icons/apps/storage.svg)
+![Korsi folded K](../assets/brand/korsi.svg) ![Lahaf Studio](../assets/icons/apps/lahaf.svg) ![Korsi Settings](../assets/icons/apps/settings.svg) ![Korsi Welcome](../assets/icons/apps/welcome.svg) ![Korsi Apps](../assets/icons/apps/apps.svg) ![Korsi Storage](../assets/icons/apps/storage.svg) ![Korsi Software](../assets/icons/apps/software.svg)
 
 The [master SVG](../assets/brand/korsi.svg) uses three filled paths on a 64 × 64 canvas. The diagonal crosses the darker stem and lower arm. The three faces use `#7863E4`, `#9683FF` and `#CBC3FF`. Keep the native aspect ratio, with clear space around the silhouette. Use the [dark mark](../assets/brand/korsi-dark.svg) against a light background and the [light mark](../assets/brand/korsi-light.svg) when the palette requires maximum separation.
 
-The [brand directory](../assets/brand/) includes both outlined wordmarks, launcher and distributor marks, installer and boot splash artwork, a terminal mark, and SVG and multi-size ICO favicons. The five original application icons shown above are vector assets. The Apps icon identifies the [Essentials window](../README.md#korsi-essentials) in Fedora menus. **Make it yours.** is the project tagline.
+The [brand directory](../assets/brand/) includes both outlined wordmarks, launcher and distributor marks, installer and boot splash artwork, a terminal mark, and SVG and multi-size ICO favicons. The six original application icons shown above are vector assets. In Fedora menus the orange box identifies [Essentials](../README.md#korsi-essentials) and the blue bag identifies [Software](../README.md#korsi-software). **Make it yours.** is the project tagline.
 
 ## Color
 

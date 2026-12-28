@@ -4,17 +4,18 @@
 
 ## 0.5 · Korsi Essentials
 
-**Development build: `0.5.0-dev.1`.** [Korsi Essentials](../README.md#korsi-essentials) runs on demand in English and Persian. Its six pages share Forma and the existing Quickshell runtime. Follow the [six-step plan](essentials.md) for what shipped, the evidence and how to repeat each check.
+**Development build: `0.5.0-dev.2`.** [Korsi Software](software.md) adds a dedicated installer to the six [Korsi Essentials](../README.md#korsi-essentials) pages. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The [Essentials checklist](essentials.md) records the first build. The [Software checklist](software.md#delivery-plan) covers this one.
 
 | In this source build | Further validation |
 | --- | --- |
 | [Welcome](images/essentials-welcome.webp), Persian navigation, Jalali dates and low-data mode | Review the [Persian guide](essentials-fa.md) with native speakers using different keyboards and screen readers. |
 | Read-only Connection status and [Iranian and international mirrors](images/essentials-mirrors.webp) with per-repository fallback | Test from Iranian networks, including metered connections, slow links and captive portals. |
 | Offline Apps catalog, exact-name lookups, selected updates and [signed local RPMs](images/essentials-local.webp) | Verify interactive `sudo` authorization and DNF5 cancellation on a disposable Fedora workstation. |
-| [Storage](../storage/README.md) with recoverable batches of old thumbnails | Exercise real thumbnail regeneration, separate cache mounts and low disk space. |
+| [Software](software.md) for RPM, AppImage, DEB, EXE, MSI and Flatpak references | Check the complete rootless Distrobox and Flatpak workflows, 32-bit Wine and representative third-party applications. [Current coverage](testing.md#software-validation) |
+| [Storage](../storage/README.md) with recoverable batches of old thumbnails, tested on a separate full cache with regenerated images | Repeat with a desktop thumbnailer on a workstation and a quota-limited home. |
 | [Launcher and package measurements](testing.md#launcher-comparison) | Repeat with physical graphics and installed-system memory and power readings. |
 
-Optional Flatpak support, system network profiles and broader desktop translation are later decisions. Keep the 0.4 [workstation checks](testing.md#workstation-validation) open alongside this work.
+**Next:** verify signed 0.4 → 0.5 upgrades and rollback in a disposable Fedora root, including existing profiles, shortcuts and file associations. Test optional runtimes on a workstation and record a per-app compatibility table. Keep the 0.4 [workstation checks](testing.md#workstation-validation) open. System network profiles and broader desktop translation remain planned separately.
 
 ## 0.4 · Daily use
 

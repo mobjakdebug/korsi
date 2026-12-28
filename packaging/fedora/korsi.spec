@@ -1,13 +1,13 @@
 # Local development RPM. The original Korsi source has no project-wide
 # distribution license yet. See THIRD_PARTY.md for the bundled material.
-%global upstream_version 0.5.0-dev.1
+%global upstream_version 0.5.0-dev.2
 %global private_dir %{_libexecdir}/korsi
 %global debug_package %{nil}
 
 Name:           korsi
-Version:        0.5.0~dev.1
+Version:        0.5.0~dev.2
 Release:        %{?korsi_test_release}%{!?korsi_test_release:1}%{?dist}
-Summary:        Korsi Essentials, Lahaf Studio and the Korsi desktop preview
+Summary:        Korsi Software, Essentials, Lahaf Studio and the desktop preview
 License:        LicenseRef-Korsi-local-test AND OFL-1.1 AND GPL-3.0-only AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0
 URL:            https://github.com/mobjakdebug/korsi
 Source0:        korsi-%{upstream_version}.tar.gz
@@ -22,7 +22,8 @@ Requires:       python3 dnf5 rpm
 Suggests:       foot sudo NetworkManager
 
 %description
-Review Fedora packages, select mirrors and manage thumbnail caches in Korsi
+Open local installers in Korsi Software. Review Fedora packages, select
+mirrors and manage thumbnail caches in Korsi
 Essentials. Edit a design in Lahaf Studio, preview a desktop in a window,
 or start a nested session explicitly if Niri is installed separately. This
 package does not set up a login session or change the current desktop.
@@ -49,7 +50,7 @@ dst=%{buildroot}%{private_dir}
 install -d "$dst"/{session,tools} %{buildroot}%{_bindir}
 install -m 755 korsi target/release/korsi-core "$dst"
 ln -s ../libexec/korsi/korsi %{buildroot}%{_bindir}/korsi
-install -m 644 Preview.qml shell.qml session.qml essentials.qml "$dst"
+install -m 644 Preview.qml shell.qml session.qml essentials.qml software.qml UtilityHost.qml "$dst"
 cp -a apps assets essentials forma lahaf settings shell themes "$dst"
 cp -a session/. "$dst/session"
 install -m 644 tools/qt_preview.py "$dst/tools"
@@ -58,6 +59,8 @@ install -D -m 644 packaging/fedora/org.korsi.Preview.desktop %{buildroot}%{_data
 install -D -m 644 assets/brand/korsi.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.korsi.Preview.svg
 install -D -m 644 packaging/fedora/org.korsi.Essentials.desktop %{buildroot}%{_datadir}/applications/org.korsi.Essentials.desktop
 install -D -m 644 assets/icons/apps/apps.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.korsi.Essentials.svg
+install -D -m 644 packaging/fedora/org.korsi.Software.desktop %{buildroot}%{_datadir}/applications/org.korsi.Software.desktop
+install -D -m 644 assets/icons/apps/software.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.korsi.Software.svg
 
 mkdir -p crate-notices
 for crate in vendor/*; do
@@ -74,6 +77,8 @@ export RUSTFLAGS="-C linker=/usr/bin/gcc -C link-arg=-fuse-ld=bfd --remap-path-p
 cargo test --locked --offline --release
 desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Preview.desktop
 desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Essentials.desktop
+desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Software.desktop
+%{buildroot}%{_bindir}/korsi software status | grep -F '"runtimes":'
 %{buildroot}%{_bindir}/korsi essentials status | grep -F '"prefs":'
 %{buildroot}%{_bindir}/korsi storage scan | grep -F '"available":'
 %{buildroot}%{_bindir}/korsi --version | grep -Fx 'Korsi Desktop %{upstream_version} (Aurora)'
@@ -87,6 +92,8 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Essentials.
 %{private_dir}/assets/
 %{private_dir}/essentials/
 %{private_dir}/essentials.qml
+%{private_dir}/software.qml
+%{private_dir}/UtilityHost.qml
 %{private_dir}/forma/
 %{private_dir}/lahaf/
 %{private_dir}/session/
@@ -105,8 +112,13 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Essentials.
 %{_datadir}/icons/hicolor/scalable/apps/org.korsi.Preview.svg
 %{_datadir}/applications/org.korsi.Essentials.desktop
 %{_datadir}/icons/hicolor/scalable/apps/org.korsi.Essentials.svg
+%{_datadir}/applications/org.korsi.Software.desktop
+%{_datadir}/icons/hicolor/scalable/apps/org.korsi.Software.svg
 
 %changelog
+* Mon Dec 28 2026 Korsi development <192719139+mobjakdebug@users.noreply.github.com> - 0.5.0~dev.2-1
+- Add Korsi Software and a file manager action for local installers.
+
 * Mon Dec 28 2026 Korsi development <192719139+mobjakdebug@users.noreply.github.com> - 0.5.0~dev.1-1
 - Add the bilingual Essentials window and on-demand system tools.
 

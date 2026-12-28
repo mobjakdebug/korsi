@@ -67,4 +67,4 @@ These status commands print JSON. Review any paths and filenames before sharing 
 
 ## Follow-up
 
-Optional Flatpak integration, broader desktop translation, system network profiles and physical validation have their own dependency and permission costs. Keep these visible as follow-up work. A stable release still needs the [distribution and hardware checks](roadmap.md#remaining-gates-toward-10).
+The next development build adds [Korsi Software](software.md), including optional per-user Flatpak references. Broader desktop translation, system network profiles and physical validation remain open. A stable release still needs the [distribution and hardware checks](roadmap.md#remaining-gates-toward-10).

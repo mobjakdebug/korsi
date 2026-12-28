@@ -12,6 +12,7 @@ esac
 python3 -I tests/launcher.py
 python3 -IB tests/installer.py
 python3 -IB tests/essentials.py
+python3 -IB tests/software.py
 scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel packaging/fedora/*.sh)
 for script in "${scripts[@]}"; do bash -n "$script"; done
 if command -v shellcheck &>/dev/null; then shellcheck "${scripts[@]}"; fi
@@ -43,7 +44,7 @@ if command -v qmllint &>/dev/null; then
                 break
             fi
         done
-        qmllint -W 0 "${imports[@]}" shell.qml essentials.qml shell/host/*.qml
+        qmllint -W 0 "${imports[@]}" shell.qml essentials.qml software.qml UtilityHost.qml shell/host/*.qml
         if [[ -f $qs_import/Quickshell/Services/Notifications/qmldir ]]; then
             qmllint -W 0 "${imports[@]}" session.qml session/host/{Backend,Output,Devices,SessionBridge}.qml
             for pair in Services/Pipewire:Audio Services/UPower:Battery Services/SystemTray:Tray Networking:Network Bluetooth:BluetoothRadio; do

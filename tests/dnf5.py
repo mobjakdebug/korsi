@@ -214,6 +214,7 @@ def transactions():
         first = inventory()
         assert (TARGET / 'usr/share/applications/org.korsi.Preview.desktop').is_file()
         assert (TARGET / 'usr/share/applications/org.korsi.Essentials.desktop').is_file()
+        assert (TARGET / 'usr/share/applications/org.korsi.Software.desktop').is_file()
         if previous.is_file():
             check_profile()
             print('Upgrade from 0.4.0-dev.3 with an active design, Persian copy and dock pins passed.')

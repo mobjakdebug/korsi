@@ -568,6 +568,9 @@ Item {
             search.text = "Korsi Storage"
             search.accepted()
             compare(request.signalArguments[2][0], ["essentials", "storage"])
+            search.text = "اوبونتو"
+            search.accepted()
+            compare(request.signalArguments[3][0], ["essentials", "software"])
         }
 
         function test_launcher_keyboard_selection_with_stationary_pointer() {

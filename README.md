@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="#start-here"><strong>Start here</strong></a> ·
+  <a href="#korsi-software">Software</a> ·
   <a href="#korsi-essentials">Essentials</a> ·
   <a href="docs/essentials-fa.md" lang="fa">راهنمای فارسی</a> ·
   <a href="#try-it-in-lahaf-studio">Lahaf Studio</a> ·
@@ -19,7 +20,7 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: [0.5 · Korsi Essentials](docs/essentials.md)** (`0.5.0-dev.1`). This source build adds six on-demand tools. [Launcher search](docs/testing.md#launcher-comparison) used less CPU time in both Qt test runs. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
+**In development: [0.5 · Korsi Software](docs/software.md)** (`0.5.0-dev.2`). Review an installer, find a Fedora app or manage your AppImages. The [six Essentials tools](docs/essentials.md) remain available. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
 The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [1.65 GiB lab image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3 and predates Essentials. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
 
@@ -49,6 +50,7 @@ cd korsi
 | Command | What opens |
 | --- | --- |
 | `./korsi` | [Lahaf Studio](docs/images/lahaf.webp) in a window |
+| `./korsi software` | [Korsi Software](#korsi-software) for local installers and the Fedora catalog |
 | `./korsi essentials` | [Welcome](#korsi-essentials) on first use, then Apps after finishing setup |
 | `./korsi desktop` | [Windowed preview](docs/images/quick.webp) with demo apps and simulated controls |
 | `./korsi settings` | Settings in the windowed preview, with simulated devices |
@@ -88,6 +90,24 @@ On a machine without a display, use `./tools/check.sh qml` for the [headless tes
 
 </details>
 
+## Korsi Software
+
+Run `./korsi software` as your regular user with **Quickshell 0.3.2+ and Python 3.10+**. Drop one installer, press **Ctrl+O** to browse, or enter its full path. **Review file** checks the file before you decide. Press **Esc** to cancel. **Ctrl+F** opens the bilingual Fedora catalog. The window runs on demand.
+
+| Install · English | نصب · فارسی |
+| :---: | :---: |
+| [![Korsi Software with the file picker and five installation options](docs/images/software.webp)](docs/images/software.webp) | [![The right-to-left installer in Persian](docs/images/software-fa.webp)](docs/images/software-fa.webp) |
+
+| File | How Korsi handles it |
+| --- | --- |
+| `.rpm` | Verify a trusted signature, then review the system transaction in DNF5 on Fedora 45. |
+| `.AppImage` | Add an x86-64 Type 2 copy to your menu. Launch or remove it in [My apps](docs/images/software-library.webp). |
+| `.deb` | Use APT inside Ubuntu 24.04 with optional Distrobox and Podman. |
+| `.exe`, `.msi` | Use optional Wine with a separate environment for each distinct installer. |
+| `.flatpakref` | Review HTTPS sources and continue to Flatpak for a per-user install. |
+
+Only run software you trust. Wine, Distrobox and AppImages can access your files. Compatibility depends on the app, hardware and runtime. See the [format guide and limits](docs/software.md), [Persian instructions](docs/essentials-fa.md) and [what we tested](docs/testing.md#software-validation).
+
 ## Korsi Essentials
 
 Run `./korsi essentials` as your regular user with **Quickshell 0.3.2+ and Python 3.10+**. The [local Fedora package](packaging/README.md) supplies a private Quickshell runtime and a **Korsi Essentials** menu entry. In a source checkout, run `./tools/build.sh` once to enable Storage and load your applied Lahaf design. The standalone Qt preview covers Studio and the simulated desktop.
@@ -96,7 +116,7 @@ Run `./korsi essentials` as your regular user with **Quickshell 0.3.2+ and Pytho
 | :---: | :---: |
 | [![English Welcome checklist with a Persian date, language choices and low-data switch](docs/images/essentials-welcome.webp)](docs/images/essentials-welcome.webp) | [![Persian Apps page with right-to-left navigation and the offline catalog](docs/images/essentials-apps-fa.webp)](docs/images/essentials-apps-fa.webp) |
 
-- **Welcome:** choose a language with **Ctrl+L**. It changes Essentials only. Every step is optional. **Finish setup** opens Apps. Run `./korsi setup` to return. [راهنمای فارسی](docs/essentials-fa.md)
+- **Welcome:** choose a language with **Ctrl+L**. Software and Essentials share this choice. Every step is optional. **Finish setup** opens Apps. Run `./korsi setup` to return. [راهنمای فارسی](docs/essentials-fa.md)
 - **Connection** (`./korsi network`): read NetworkManager’s last status or turn on **Low-data mode**. This limits package queries to cached metadata and pauses mirror tests and online installs. You can still verify a [signed local RPM](docs/images/essentials-local.webp).
 - **[Mirrors](docs/images/essentials-mirrors.webp)** (`./korsi mirrors`): compare Isfahan University of Technology, 23M, kernel.org and Princeton. Korsi checks the base release and updates separately, with Fedora defaults for any unverified repository. **Use Fedora default** resets your choice. Your system repository files stay untouched.
 - **Apps:** press **Ctrl+F** to search the 12-entry offline catalog in either language, or enter an exact Fedora package name. Selecting a package requests [version and size details](docs/images/essentials-review.webp) and can download a large index. **Local RPM** checks a signed file against the system trust store, with all repositories disabled for installation.
@@ -312,7 +332,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml), [Essentials](ess
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.5.0-dev.1.tar.gz
+./tools/build.sh --source  # build/korsi-0.5.0-dev.2.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)

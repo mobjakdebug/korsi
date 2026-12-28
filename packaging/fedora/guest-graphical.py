@@ -127,6 +127,12 @@ def preview(work):
         assert launcher.wait(timeout=15) == 0
         close_window(node)
     print('KORSI_GRAPHICAL_PASS Essentials desktop entry and Wayland window', flush=True)
+    with launch(work, 'software', 'gio', 'launch', '/usr/share/applications/org.korsi.Software.desktop') as launcher:
+        node = wait('Software from its desktop entry', lambda: window(app_id='org.korsi.Software'))
+        wait('Software painted a window', lambda: screenshot() != baseline)
+        assert launcher.wait(timeout=15) == 0
+        close_window(node)
+    print('KORSI_GRAPHICAL_PASS Software desktop entry and Wayland window', flush=True)
 
 
 def nested(work):

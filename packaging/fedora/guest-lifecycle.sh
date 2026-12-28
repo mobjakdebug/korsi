@@ -115,6 +115,8 @@ installed() {
     [[ $(readlink -f /usr/bin/korsi) == /usr/libexec/korsi/korsi ]]
     desktop-file-validate /usr/share/applications/org.korsi.Preview.desktop
     desktop-file-validate /usr/share/applications/org.korsi.Essentials.desktop
+    desktop-file-validate /usr/share/applications/org.korsi.Software.desktop
+    as_user korsi software status | python3 -I -c 'import sys,json; assert json.load(sys.stdin)["runtimes"]["appimage"]'
     as_user korsi essentials status | python3 -I -c 'import sys,json; assert json.load(sys.stdin)["fedora"]'
     as_user korsi storage scan | python3 -I -c 'import sys,json; assert json.load(sys.stdin)["home"]["total"] > 0'
     as_user korsi doctor | grep -Fx 'Preview host: /usr/libexec/korsi/quickshell/bin/quickshell (qs)'
@@ -204,6 +206,7 @@ echo 'KORSI_PHASE remove preview and private runtime'
 expected guest-preview.lock
 [[ ! -e /usr/libexec/korsi && ! -e /usr/share/applications/org.korsi.Preview.desktop ]]
 [[ ! -e /usr/share/applications/org.korsi.Essentials.desktop ]]
+[[ ! -e /usr/share/applications/org.korsi.Software.desktop ]]
 if command -v korsi; then exit 1; fi
 preserved
 profiles > "$work/profile.now"

@@ -127,12 +127,19 @@ def check_login():
 def check_portal():
     helper('open', False, KORSI_SAFE='1')
     helper('rpm', False, KORSI_SAFE='1')
+    helper('installer', False, KORSI_SAFE='1')
     helper('open', False)  # No portal available.
     with fixture('portal'):
         selected = HOME / 'My طرح #1.json'
         rpm = HOME / 'My بسته‌های کرسی #1.rpm'
         for action, mode, expected in [
             ('rpm', rpm.as_uri(), {'path': str(rpm)}),
+            ('installer', rpm.with_suffix('.AppImage').as_uri(), {'path': str(rpm.with_suffix('.AppImage'))}),
+            ('installer', 'file:///tmp/Setup.EXE', {'path': '/tmp/Setup.EXE'}),
+            ('installer', 'file:///tmp/sample.deb', {'path': '/tmp/sample.deb'}),
+            ('installer', selected.as_uri(), {'path': None}),
+            ('installer', 'file://remote/setup.msi', {'path': None}),
+            ('installer', 'cancel', {'cancelled': True}),
             ('rpm', selected.as_uri(), {'path': None}),
             ('rpm', 'file://remote/package.rpm', {'path': None}),
             ('rpm', 'file:///tmp/hidden%E2%80%AE.rpm', {'path': None}),
@@ -206,6 +213,8 @@ def check_gtk():
     target = HOME / 'studio test.json'
     new = HOME / 'new.json'
     rpm = HOME / 'test package.rpm'
+    installer = HOME / 'test program.AppImage'
+    installer.write_bytes(b'installer fixture')
     target.write_text('{}')
     rpm.write_bytes(b'chooser fixture')
     with ExitStack() as stack:
@@ -213,12 +222,13 @@ def check_gtk():
         stack.enter_context(service('xdg-desktop-portal-gtk', 'org.freedesktop.impl.portal.desktop.gtk'))
         stack.enter_context(service('xdg-desktop-portal', PORTAL))
         for action, title, cancel in [('open', 'Import Korsi design', False), ('save', 'Export Korsi design', True),
-                                      ('save', 'Export Korsi design', False), ('rpm', 'Open RPM', False)]:
+                                      ('save', 'Export Korsi design', False), ('rpm', 'Open RPM', False),
+                                      ('installer', 'Korsi Software', False)]:
             with sp.Popen([*HELPER, action], stdin=sp.PIPE, stdout=sp.PIPE) as proc:
                 try:
                     window = sp.check_output(['xdotool', 'search', '--sync', '--onlyvisible', '--name',
                                               title], text=True, timeout=7).splitlines()[0]
-                    path = {'open': target, 'save': new, 'rpm': rpm}[action]
+                    path = {'open': target, 'save': new, 'rpm': rpm, 'installer': installer}[action]
                     events = [('windowfocus', window)]
                     if cancel:
                         events.append(('key', 'Escape'))
@@ -236,7 +246,8 @@ def check_gtk():
                     if proc.poll() is None:
                         proc.kill()
         assert target.read_text() == '{}' and not new.exists() and rpm.read_bytes() == b'chooser fixture'
-    print('Real GTK JSON and RPM file selection, SaveFile and Escape cancellation passed on a private X server.')
+        assert installer.read_bytes() == b'installer fixture'
+    print('Real GTK JSON, RPM and AppImage file selection, SaveFile and Escape cancellation passed on a private X server.')
 
 
 if __name__ == '__main__':

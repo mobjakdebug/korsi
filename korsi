@@ -6,7 +6,7 @@ root=${launcher%/*}
 target=${CARGO_TARGET_DIR:-$root/target}
 if [[ $target != /* ]]; then target=$root/$target; fi
 backend=''
-version=0.5.0-dev.1
+version=0.5.0-dev.2
 if [[ -x $root/korsi-core ]]; then
     backends=("$root/korsi-core")
 else
@@ -22,6 +22,7 @@ for candidate in "${backends[@]}"; do
 done
 
 command_name=${1:-customize}
+unset KORSI_INSTALL_FILE
 essentials=0
 devices=0
 accessibility=0
@@ -46,6 +47,11 @@ Korsi Desktop 0.5 · Essentials development preview
 
   ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
   ./korsi essentials|setup                        Open Essentials or revisit its setup checklist
+  ./korsi software [FILE]                         Open Korsi Software or review a local installer
+  ./korsi install [FILE]                          Open the installer without running the file
+  ./korsi software status|list                    Check optional runtimes or list managed entries
+  ./korsi software inspect FILE                   Inspect a local installer without launching it
+  ./korsi software open ID                        Launch a previously added AppImage by its SHA-256
   ./korsi essentials --safe-mode                  Skip saved preferences and use cached data only
   ./korsi mirrors|apps|updates|storage|network     Open a Korsi utility
   ./korsi essentials status                       Show capabilities and current preferences
@@ -77,7 +83,7 @@ Quickshell 0.3.2+. This works independently of --devices.
 EOF
         exit 0 ;;
     --version) echo "Korsi Desktop $version (Aurora)"; exit 0 ;;
-    essentials|setup|mirrors|apps|storage|updates|network)
+    software|install|essentials|setup|mirrors|apps|storage|updates|network)
         case $command_name:${2-} in
             apps:list|apps:pins|apps:restore-pins)
                 if [[ -z $backend ]]; then echo 'Build the Rust backend first: ./tools/build.sh' >&2; exit 1; fi
@@ -85,6 +91,24 @@ EOF
                 exec "$backend" "$@" ;;
         esac
         if (( EUID == 0 )); then echo 'Run Korsi Essentials as your regular user.' >&2; exit 1; fi
+        if [[ $command_name == software || $command_name == install ]]; then
+            bridge=$root/essentials/bridge.py
+            case "$command_name:$#:${2-}" in
+                software:2:status) exec python3 -IB "$bridge" state '{"software":true}' ;;
+                software:2:list) exec python3 -IB "$bridge" library ;;
+                software:3:open) exec python3 -IB "$bridge" open-image "$3" ;;
+                software:3:inspect)
+                    [[ -n $3 ]] || exit 2
+                    exec python3 -IB "$bridge" describe "$(realpath -ms -- "$3")" ;;
+                software:2:--safe-mode) export KORSI_SAFE=1; shift ;;
+                *:2:*)
+                    [[ -n $2 && $2 != -* && $2 != *://* && $2 != *$'\n'* ]] || exit 2
+                    KORSI_INSTALL_FILE=$(realpath -ms -- "$2")
+                    export KORSI_INSTALL_FILE
+                    shift ;;
+            esac
+            command_name=software
+        fi
         if [[ $# == 2 && $command_name == essentials && $2 == --safe-mode ]]; then
             shift
             safe=1
@@ -290,6 +314,7 @@ if (( essentials )); then
     }
     export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_ROOT="$root" KORSI_PYTHON
     KORSI_PYTHON=$(command -v python3)
+    if [[ $command_name == software ]]; then exec "$runtime" -p "$root/software.qml"; fi
     exec "$runtime" -p "$root/essentials.qml"
 elif [[ $host == qs ]]; then
     export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_SAFE="$safe" KORSI_ROOT="$root"

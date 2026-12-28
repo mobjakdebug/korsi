@@ -144,7 +144,11 @@ def execute(action, body):
     if action == 'state':
         today = date.today()
         supported = fedora()
-        return {'prefs': prefs, 'date': today.isoformat(), 'jalali': jalali(today),
+        extra = {}
+        if body.get('software'):
+            import software
+            extra['runtimes'] = software.capabilities()
+        return {**extra, 'prefs': prefs, 'date': today.isoformat(), 'jalali': jalali(today),
                 'safe': safe, 'restricted': packages.restricted(),
                 'fedora': supported, 'canApply': supported and packages.can_apply(),
                 'sources': [{'id': key, 'host': base.split('/')[2], 'country': country}
@@ -159,6 +163,11 @@ def execute(action, body):
         if prefs['offline']:
             raise ValueError('offline')
         return {'sources': mirrors.bounded(list(mirrors.SOURCES))[0]}
+    if action in ('inspect', 'install', 'library', 'manage'):
+        import software
+        if action in ('install', 'manage') and body.get('prefs') != prefs:
+            raise ValueError('conflict')
+        return software.request(action, body, prefs)
     if action not in ('details', 'local', 'updates', 'apply'):
         raise ValueError('request')
     if not fedora():
@@ -167,7 +176,11 @@ def execute(action, body):
         raise ValueError('conflict')
     if action == 'apply' and not packages.can_apply():
         raise ValueError('restricted' if packages.restricted() else 'terminal')
-    return packages.request(action, body, prefs)
+    result = packages.request(action, body, prefs)
+    if action == 'apply' and body.get('software'):
+        import software
+        result['runtimes'] = software.capabilities()
+    return result
 
 
 def main(args):
@@ -184,13 +197,21 @@ def main(args):
         # and routing() can remove temporary Metalinks before we exit.
         raise SystemExit(0)
 
-    if args[0] in ('connection', 'test', 'details', 'updates', 'local'):
+    if args[0] in ('connection', 'test', 'details', 'updates', 'local', 'inspect', 'library'):
         signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGALRM, expired)
     # A final package transaction belongs to DNF. Never time it out mid-write.
-    if args[0] != 'apply':
+    if args[0] not in ('apply', 'install', 'manage', 'open-image'):
         signal.alarm(30 if args[0] == 'test' else 150)
     try:
+        if len(args) == 2 and args[0] == 'describe':
+            path = args[1]
+            if path.lower().endswith('.rpm'):
+                return execute('local', {'path': path, 'prefs': execute('state', {})['prefs']})
+            return execute('inspect', {'path': path})
+        if len(args) == 2 and args[0] == 'open-image':
+            import software
+            return software.manage(args[1], 'open')
         return execute(args[0], json.loads(args[1]) if len(args) == 2 else {})
     except (TimeoutError, sp.TimeoutExpired):
         return {'error': 'timeout'}
@@ -205,4 +226,7 @@ def main(args):
 
 
 if __name__ == '__main__':
-    print(json.dumps(main(sys.argv[1:]), separators=(',', ':')))
+    response = main(sys.argv[1:])
+    print(json.dumps(response, separators=(',', ':')))
+    if sys.argv[1:2] in (['describe'], ['open-image'], ['library']) and 'error' in response:
+        sys.exit(1)

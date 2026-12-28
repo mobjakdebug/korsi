@@ -6,6 +6,9 @@ QtObject {
     id: root
     property string page: "setup"
     property bool firstRun: false
+    property bool software: false
+    property string installer: ""
+    property var library: null
     property bool ready: false
     property bool backend: false
     property bool portal: false
@@ -17,7 +20,7 @@ QtObject {
     readonly property bool writable: ready && !info.safe
     readonly property string date: [Apps.dateLabel(info.jalali, fa), info.date ? "\u2066" + info.date + "\u2069" : ""].filter(Boolean).join("  ·  ")
     property string pending: ""
-    readonly property bool canStop: ["connection", "test", "details", "updates", "local", "scan"].includes(pending)
+    readonly property bool canStop: ["connection", "test", "details", "updates", "local", "scan", "inspect", "library"].includes(pending)
     property bool stopping: false
     property var request: ({})
     property string error: ""
@@ -31,7 +34,14 @@ QtObject {
     property string localPath: ""
     property bool localMode: false
     property int offset: 0
-    readonly property var pages: [
+    readonly property var pages: software ? [
+        {id: "install", title: tr("Install", "نصب"), symbol: "plus"},
+        {id: "apps", title: tr("Catalog", "فهرست"), symbol: "grid-2x2"},
+        {id: "library", title: tr("My apps", "برنامه‌های من"), symbol: "app-window"},
+        {id: "updates", title: tr("Updates", "به‌روزرسانی‌ها"), symbol: "rotate-ccw"},
+        {id: "mirrors", title: tr("Mirrors", "آینه‌ها"), symbol: "waves"},
+        {id: "network", title: tr("Connection", "اتصال"), symbol: "wifi"}
+    ] : [
         {id: "setup", title: tr("Welcome", "خوش آمدید"), symbol: "house"},
         {id: "network", title: tr("Connection", "اتصال"), symbol: "wifi"},
         {id: "mirrors", title: tr("Mirrors", "آینه‌ها"), symbol: "waves"},
@@ -42,8 +52,16 @@ QtObject {
     readonly property string title: review ? tr("Review", "بازبینی") : (pages.find(p => p.id === page) || pages[0]).title
     readonly property bool locked: !!pending || !!review
     readonly property bool storageReview: !!review && !!review.batch
+    readonly property bool fileReview: !!review && !!review.file
+    readonly property bool needsData: fileReview && review.file.kind !== "appimage"
+    function available(kind) {
+        if (kind === "rpm") return fedora && !!info.canApply
+        const runtime = ["exe", "msi"].includes(kind) ? "wine" : kind
+        return !!info.runtimes && !!info.runtimes[runtime]
+    }
     readonly property bool canConfirm: !!review && !pending && ready && !limited
-        && (storageReview ? backend : !!info.canApply && (review.kind === "local" || !prefs.offline)
+        && (fileReview ? (review.kind === "remove" || available(review.file.kind)) && (!needsData || !prefs.offline)
+            : storageReview ? backend : !!info.canApply && (review.kind === "local" || !prefs.offline)
             && (review.kind !== "upgrade" || !!(review.installed || []).length)
             && !(review.installed || []).includes(review.pkg.version))
     signal run(string action, var data)
@@ -51,6 +69,33 @@ QtObject {
     signal dismissChooser()
     signal close()
     signal studio()
+    signal openSoftware()
+
+    function inspectFile() {
+        if (locked || !ready || !installer) return
+        if (installer.toLowerCase().endsWith(".rpm")) {
+            if (!fedora) { error = "fedora"; return }
+            start("local", {path: installer})
+        } else start("inspect", {path: installer})
+    }
+    function acceptDrop(urls) {
+        if (locked || !software || !ready) return false
+        const uri = urls.length === 1 ? String(urls[0]) : ""
+        let value = ""
+        if (/^file:\/\/\/[^/?#][^?#]*$/.test(uri)) {
+            try { value = decodeURIComponent(uri.slice(7)) } catch (e) { value = "" }
+        }
+        if (!value || value.length > 4096 || /^\/\//.test(value) || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value)) {
+            error = "fileDrop"; return false
+        }
+        go("install"); installer = value
+        return true
+    }
+    function selectFile(item, operation) {
+        if (locked || limited || !ready || !library || !["open", "remove", "uninstaller"].includes(operation)) return
+        review = {kind: operation, file: item}
+        error = ""; notice = ""
+    }
 
     function tr(en, persian) { return fa ? persian : en }
     function num(n) { return Apps.digits(n, fa) }
@@ -69,21 +114,23 @@ QtObject {
         page = name
         notice = ""
         if (ready) error = ""
+        if (name === "library" && ready && !library) start("library")
     }
     function start(action, data = {}) {
         if (pending || (action !== "state" && !ready)) return
         if (action === "test" && prefs.offline) return
         if (["details", "local", "updates", "apply"].includes(action) && !fedora) return
-        if (["hold", "restore", "purge", "apply"].includes(action) && (!canConfirm || data.approved !== true)) return
+        if (["hold", "restore", "purge", "apply", "install", "manage"].includes(action) && (!canConfirm || data.approved !== true)) return
         if (action === "scan" && !backend) return
         if (action === "save" && !writable) return
         if (action === "choose" && (!portal || info.safe)) return
         if (action === "updates") { updates = null; offset = 0 }
-        if (action === "state") { ready = false; updates = null; review = null; storage = null }
+        if (action === "state") { ready = false; updates = null; review = null; storage = null; library = null }
         error = ""
         notice = ""
         pending = action
         request = action === "save" ? data : Object.assign({prefs: prefs}, data)
+        if (action === "state" && software) request.software = true
         run(action, request)
     }
     function save(key, value) {
@@ -107,6 +154,7 @@ QtObject {
             error = result && result.error || "unavailable"
             if (["hold", "restore", "purge", "scan"].includes(action)) storage = null
             if (action === "apply") updates = null
+            if (["install", "manage", "library"].includes(action)) library = null
             review = null
             if (error === "conflict" || error === "preferences") ready = false
             return
@@ -127,13 +175,29 @@ QtObject {
                 offset = 0
             }
             prefs = result.prefs
-            notice = tr("Saved for Essentials.", "برای ابزارهای کرسی ذخیره شد.")
+            notice = tr("Saved for Software and Essentials.", "برای نرم‌افزارها و ابزارهای کرسی ذخیره شد.")
             break
         case "test": sources = result.sources; break
         case "connection": connection = result; break
         case "choose":
-            if (result.path) localPath = result.path
+            if (result.path && request.installer) installer = result.path
+            else if (result.path) localPath = result.path
             else if (!result.cancelled) error = "portal"
+            break
+        case "inspect": review = {kind: "install", file: result.file, path: request.path}; break
+        case "library": library = result; break
+        case "install": case "manage":
+            if (result.items) {
+                library = result
+                page = "library"
+                notice = action === "install" ? tr("AppImage added to your menu.", "برنامه به فهرست شما افزوده شد.")
+                    : tr("Managed copy and shortcut removed.", "رونوشت و میان‌بر حذف شدند.")
+            } else if (result.started) notice = tr("Launch requested.", "درخواست اجرا فرستاده شد.")
+            else {
+                library = null
+                notice = tr("Installer closed. Check its result before retrying.", "نصب‌کننده بسته شد. پیش از تلاش دوباره نتیجه را بررسی کنید.")
+            }
+            review = null
             break
         case "details": case "local":
             review = {kind: action === "local" ? "local" : "install", pkg: result.package,
@@ -142,6 +206,7 @@ QtObject {
         case "updates": updates = result; break
         case "apply":
             updates = null
+            if (result.runtimes) info = Object.assign({}, info, {runtimes: result.runtimes})
             notice = result.present ? tr("The reviewed version is installed.", "نسخهٔ بررسی‌شده نصب است.")
                 : tr("Installation unconfirmed. Check the DNF5 result.", "نصب تأیید نشد. نتیجهٔ DNF5 را بررسی کنید.")
             review = null
@@ -172,8 +237,10 @@ QtObject {
     }
     function confirm() {
         if (!canConfirm) return
-        if (storageReview) start(review.kind, {approved: true, revision: review.batch.revision})
-        else start("apply", {approved: true, kind: review.kind, package: review.pkg, routes: review.routes,
+        if (fileReview) start(review.kind === "install" ? "install" : "manage",
+            {approved: true, file: review.file, path: review.path, operation: review.kind})
+        else if (storageReview) start(review.kind, {approved: true, revision: review.batch.revision})
+        else start("apply", {approved: true, software, kind: review.kind, package: review.pkg, routes: review.routes,
                              installed: review.installed, path: review.path})
     }
     function cancel() {
@@ -191,7 +258,9 @@ QtObject {
         case "apply": return tr("Review the prompt in Foot. Close the terminal when DNF5 finishes.", "پیام را در Foot بررسی کنید. پس از پایان DNF5 پایانه را ببندید.")
         case "updates": case "details": return tr("Reading Fedora metadata…", "در حال خواندن فراداده‌های فدورا…")
         case "local": return tr("Verifying the RPM signature…", "در حال بررسی امضای بسته…")
-        case "choose": return tr("Choose a local RPM…", "یک بستهٔ محلی انتخاب کنید…")
+        case "inspect": return tr("Checking file and calculating SHA-256…", "در حال بررسی فایل و محاسبهٔ SHA-256…")
+        case "install": return tr("Preparing your copy. Follow any installer prompts and close Foot when finished.", "در حال آماده‌سازی رونوشت. مراحل نصب را دنبال کنید و در پایان Foot را ببندید.")
+        case "choose": return request.installer ? tr("Choose a local installer…", "فایل نصب را انتخاب کنید…") : tr("Choose a local RPM…", "یک بستهٔ محلی انتخاب کنید…")
         default: return tr("Working…", "در حال انجام…")
         }
     }
@@ -203,7 +272,19 @@ QtObject {
             : tr("No usable cache. Turn off low-data mode to fetch metadata.", "حافظهٔ محلی آماده نیست. برای دریافت فراداده حالت کم‌مصرف را خاموش کنید.")
         case "metadata": return tr("Cannot read the package details. Check the Fedora version and package architecture.", "خواندن مشخصات بسته ممکن نیست. نسخهٔ فدورا و معماری بسته را بررسی کنید.")
         case "signature": return tr("Signature rejected. Use a binary RPM signed by a trusted key.", "امضا پذیرفته نشد. یک بسته با امضای مورد اعتماد انتخاب کنید.")
-        case "path": return tr("Choose a regular .rpm file up to 1 GiB, without symbolic links.", "یک فایل معمولی ‎.rpm تا ۱ گیبی‌بایت و بدون پیوند نمادین انتخاب کنید.")
+        case "path": return software ? tr("Use a local file, without symbolic links. Limit: 1 GiB for RPMs, 4 GiB otherwise.", "فایل محلی بدون پیوند نمادین انتخاب کنید. سقف RPM یک و سایر فایل‌ها چهار گیبی‌بایت است.")
+            : tr("Choose a regular .rpm file up to 1 GiB, without symbolic links.", "یک فایل معمولی ‎.rpm تا ۱ گیبی‌بایت و بدون پیوند نمادین انتخاب کنید.")
+        case "fedora": return tr("RPM review requires Fedora 45 x86-64 and DNF5.", "برای بررسی RPM به فدورا ۴۵ و DNF5 نیاز است.")
+        case "fileDrop": return tr("Drop one local file at a time.", "هر بار یک فایل محلی رها کنید.")
+        case "format": return tr("Unknown or damaged installer. Check the format and the download.", "قالب نصب ناشناخته یا خراب است. فایل دریافت‌شده را بررسی کنید.")
+        case "architecture": return tr("This processor or package architecture is unsupported.", "معماری این بسته پشتیبانی نمی‌شود.")
+        case "duplicate": return tr("This copy already exists. Look in My apps.", "این رونوشت در برنامه‌های من وجود دارد.")
+        case "library": return tr("Check the managed files and menu entry. Korsi leaves edited entries alone.", "فایل‌ها و میان‌بر برنامه را بررسی کنید. ورودی ویرایش‌شده تغییر نمی‌کند.")
+        case "softwareBusy": return tr("Another library operation is running.", "درخواست دیگری در حال انجام است.")
+        case "runtimeMissing": return tr("A required tool is missing. Check the Install page.", "ابزار مورد نیاز را در صفحهٔ نصب بررسی کنید.")
+        case "ubuntu": return tr("Cannot verify the korsi-ubuntu box. Check Podman, Distrobox and the Ubuntu image.", "محیط korsi-ubuntu تأیید نشد. پادمن، دیستروباکس و تصویر اوبونتو را بررسی کنید.")
+        case "debReader": return tr("This DEB needs Python with Zstandard or dpkg-deb to read its metadata.", "برای خواندن این بسته به پایتون با پشتیبانی Zstandard یا dpkg-deb نیاز است.")
+        case "wine": return tr("Wine returned an error. Check compatibility and the Wine environment in My apps.", "واین با خطا بسته شد. سازگاری برنامه و محیط واین را بررسی کنید.")
         case "portal": return tr("File chooser unavailable. Enter the full path.", "انتخابگر در دسترس نیست. مسیر کامل را وارد کنید.")
         case "name": case "missing": return tr("No matching Fedora package. Check the exact name and case.", "بسته‌ای یافت نشد. نام دقیق و بزرگی حروف را بررسی کنید.")
         case "repository": return tr("Cannot load Fedora metadata. Check the connection or try Fedora defaults.", "دریافت فراداده ممکن نیست. اتصال یا آینهٔ پیش‌فرض را بررسی کنید.")
@@ -211,7 +292,7 @@ QtObject {
         case "changed": return tr("The package or source changed. Review it again.", "بسته یا منبع تغییر کرده است. دوباره بررسی کنید.")
         case "conflict": return tr("Preferences changed elsewhere. Reload to continue.", "تنظیمات جای دیگری تغییر کرده است. دوباره بارگیری کنید.")
         case "preferences": return tr("Cannot read settings.json. The original file is untouched.", "خواندن settings.json ممکن نیست. فایل اصلی تغییر نکرده است.")
-        case "cancelled": return tr("Review closed. Check DNF5 before retrying.", "بازبینی بسته شد. پیش از تلاش دوباره DNF5 را بررسی کنید.")
+        case "cancelled": return tr("Installer closed. Check the result before retrying.", "نصب‌کننده بسته شد. پیش از تلاش دوباره نتیجه را بررسی کنید.")
         case "storage": return tr("Cache changed or inaccessible. Scan again and check permissions.", "حافظهٔ نهان تغییر کرده یا در دسترس نیست. دوباره بررسی کنید.")
         case "busy": return tr("Another mirror operation is running.", "درخواست دیگری برای آینه‌ها در حال اجراست.")
         default: return tr("Action unavailable. Check the tools and try again.", "این کار ممکن نیست. ابزارها را بررسی و دوباره تلاش کنید.")

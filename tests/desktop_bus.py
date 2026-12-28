@@ -91,8 +91,14 @@ class Request(dbus.service.Object):
 
 class Chooser(dbus.service.Object):
     def choose(self, sender, options, save):
-        pattern = '*.rpm' if options['filters'][0][0] == 'RPM' else '*.json'
-        assert options['filters'][0][1] == [(0, pattern)]
+        if options['filters'][0][0] == 'Installers':
+            import fnmatch
+            patterns = options['filters'][0][1]
+            for ext in ('RPM', 'AppImage', 'deb', 'exe', 'MsI', 'flatpakref'):
+                assert any(kind == 0 and fnmatch.fnmatch('file.' + ext, p) for kind, p in patterns)
+        else:
+            pattern = '*.rpm' if options['filters'][0][0] == 'RPM' else '*.json'
+            assert options['filters'][0][1] == [(0, pattern)]
         if save:
             assert options['current_name'] == 'korsi-design.json'
         path = f"{DESKTOP}/request/{sender[1:].replace('.', '_')}/{options['handle_token']}"

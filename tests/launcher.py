@@ -90,6 +90,11 @@ def check(home):
         for view in ('setup', 'essentials', 'mirrors', 'network', 'apps', 'storage', 'updates'):
             assert launch(view, host='qt')[:5] == [str(private), '-p', str(root / 'essentials.qml'), str(packaged), view]
         assert launch('essentials', '--safe-mode')[-2:] == ['essentials', '1']
+        for args in [('software',), ('install', 'test file.deb'), ('software', 'test.AppImage')]:
+            assert launch(*args)[:5] == [str(private), '-p', str(root / 'software.qml'), str(packaged), 'software']
+        assert launch('software', '--safe-mode')[-2:] == ['software', '1']
+        launch('software', 'https://example.org/test.exe', code=2)
+        launch('install', 'a', 'b', code=2)
         launch('essentials', '--safe-mode', 'extra', code=2)
         launch('essentials', '--safe-mode', 'status', code=2)
         env['KORSI_SAFE'] = '1'
