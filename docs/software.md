@@ -1,6 +1,6 @@
 # 0.5 · Korsi Software
 
-**0.5.0-dev.3** checks installed RPM versions before opening the terminal. The installer and the [Essentials tools](essentials.md) share this check, your preferences and your applied Lahaf theme. Open **Korsi Software** from the application menu, search in the nested launcher or run `./korsi software` in a source checkout. [راهنمای فارسی](essentials-fa.md)
+**0.5.0-dev.4** adds [dependency estimates](#estimate-total) to Software and [Essentials](essentials.md). They share version checks, preferences and your applied Lahaf theme. Open **Korsi Software** from the application menu, search in the nested launcher or run `./korsi software` in a source checkout. [راهنمای فارسی](essentials-fa.md)
 
 [![The Software window showing each supported format and its requirements](images/software.webp)](images/software.webp)
 
@@ -33,9 +33,15 @@ Use **Ctrl+1** through **Ctrl+6** for Install, Catalog, My apps, Updates, Mirror
 
 On Fedora 45, select a row such as **Windows · EXE / MSI → Find wine**. Software fills in `wine`. “No matches in the offline catalog” refers only to the 12 bundled suggestions. Select [**Check exact package name**](images/software-query.webp) to look up the package. This can fetch a large repository index. With low-data mode on, only the local cache is used and online installation stays disabled.
 
-[![Review of the wine package showing an 11.6 KiB download and a warning that dependencies cost extra](images/software-cost.webp)](images/software-cost.webp)
+### Estimate total
 
-**Check the total before answering Y.** Here the `wine` RPM contains no installed files of its own. It asks for the packages that supply Wine. Our [minimal Fedora 45 system](testing.md#download-estimates-with-dependencies) needed **189 RPMs and a 452.8 MiB download**. DNF5 rounded that to 453 MiB in its summary. Read your system’s summary in Foot and answer **N** to stop.
+In a Fedora package or update review, press **Tab** from **Cancel**, then **Space** on **Estimate total**. Korsi asks DNF5 to use the local index. This step works in low-data mode and needs no password, download or installation. **Esc** during the calculation stops it and keeps the review open. Press **Esc** again to leave the review.
+
+[![Wine: 11.6 KiB for the selected package, 189 RPMs totaling 453 MiB and 2 GiB of extra disk space with dependencies](images/software-estimate.webp)](images/software-estimate.webp)
+
+**This RPM** shows the selected package alone. The [earlier review](images/software-cost.webp) shows why this matters: `wine` contains no installed files of its own. It asks for the packages that supply Wine. Our [minimal Fedora 45 system](testing.md#download-estimates-with-dependencies) needed **189 RPMs and a 452.8 MiB download**. DNF5 rounded that to 453 MiB in its summary. Previously downloaded RPMs can reduce the transfer. The disk figure is the net change after replacing old versions. Allow extra space for downloads and temporary files.
+
+If you see [no estimate](images/software-estimate-missing.webp), you can still cancel. The cache may be incomplete or the transaction may have an unfamiliar format. Check the package again when you have a connection. If the package changed, start a new review. **Continue to DNF5** is a separate choice. Read the final figures in Foot and answer **N** to stop. Repository metadata can change between the estimate and installation.
 
 ### Check the total offline
 

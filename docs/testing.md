@@ -272,7 +272,7 @@ On headless Sway we opened a [Fuzzel package review](images/essentials-review.we
 
 ### Download estimates with dependencies
 
-How much data does the **whole** install need? In the pinned Fedora 45 release, `wine` is an 11,885-byte package that pulls in other packages. Its own installed file size is zero. With dependencies, the plan for our minimal desktop came to **452.8 MiB of RPMs**. The review window shows one package. Check the full DNF5 summary before proceeding, especially on a metered connection.
+How much data does the **whole** install need? In the pinned Fedora 45 release, `wine` is an 11,885-byte package that pulls in other packages. Its own installed file size is zero. With dependencies, the plan for our minimal desktop came to **452.8 MiB of RPMs**. The initial review shows one package. Use [Estimate total](software.md#estimate-total) for the rest. Check the full DNF5 summary before proceeding, especially on a metered connection.
 
 We used the [installer dependency solver](../iso/image_inputs.py) with the pinned `primary` and `filelists` indexes and checked the starting set against the 492-package Fedora lock. Each row starts from that same set, with weak dependencies disabled. We counted only additional packages. `foot` and `fuzzel` were already present. Distrobox pulled in Podman on this system. The last row counts shared dependencies once.
 
@@ -302,6 +302,20 @@ The fourteen single-package requests for missing tools gave the same totals when
 | All four optional tools together | 235 | 488.1 | 2,180.3 |
 
 These are estimates from release metadata. The table excludes updates, repository metadata, Ubuntu images and APT packages, Windows applications and Wine prefixes, Flatpak apps and runtimes, and filesystem overhead. Cached RPMs and existing packages can reduce the download. Other desktop configurations and newer repositories may give different results. We kept the optional tools outside the base image.
+
+### Estimates in the review window
+
+We ran the dev.4 Software and Essentials source on the installed dev.3 runtime under private Sway. The test used UID 1000, Fedora 45 DNF5 5.4.6.0, the pinned base index, one local Korsi update, and a read-only copy of a 494-package RPM database. The fixture had no network interface beyond loopback. These figures describe that installation.
+
+| Selection | Incoming RPMs | Rounded size | Net disk change |
+| --- | ---: | ---: | ---: |
+| [Mousepad](images/essentials-estimate.webp) | 12 | 3 MiB | +13 MiB |
+| [Wine](images/software-estimate.webp) | 189 | 453 MiB | +2 GiB |
+| [Korsi release 1 → 2](images/essentials-estimate-update.webp) | 1 | 4 MiB | 0 B |
+
+An isolated HTTPS test used Fedora defaults for the base and a selected mirror for updates. All four estimates (catalog and selected update, with low-data mode off and on) used cached metadata. The server received no extra requests. An empty cache produced no estimate in either mode. No temporary Metalink, repository edit or RPM download remained.
+
+Fourteen Wayland reviews covered both languages, both connectivity settings, keyboard navigation, accessibility announcements and a separate confirmation step. The result scrolls into view at 398 × 380 in [English](images/software-estimate-small.webp) and [Persian](images/software-estimate-small-fa.webp). Stopping a calculation preserved the review. No terminal opened, no RPM was fetched and the preferences and RPM database stayed unchanged. The dev.4 suite passed 129 Qt checks on Qt 6.9.3, 38 Rust tests, 21 installer tests, 29 Essentials tests and 13 Software tests.
 
 ### Source and package checks
 
@@ -666,11 +680,11 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.5.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
+`./tools/build.sh --source` creates `build/korsi-0.5.0-dev.4.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source
-sha256sum build/korsi-0.5.0-dev.3.tar.gz > build/source.sha256
+sha256sum build/korsi-0.5.0-dev.4.tar.gz > build/source.sha256
 ./tools/build.sh --source
 sha256sum --check build/source.sha256
 ```

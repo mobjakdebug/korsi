@@ -20,7 +20,7 @@ QtObject {
     readonly property bool writable: ready && !info.safe
     readonly property string date: [Apps.dateLabel(info.jalali, fa), info.date ? "\u2066" + info.date + "\u2069" : ""].filter(Boolean).join("  ·  ")
     property string pending: ""
-    readonly property bool canStop: ["connection", "test", "details", "updates", "local", "scan", "inspect", "library"].includes(pending)
+    readonly property bool canStop: ["connection", "test", "details", "updates", "estimate", "local", "scan", "inspect", "library"].includes(pending)
     property bool stopping: false
     property var request: ({})
     property string error: ""
@@ -59,12 +59,15 @@ QtObject {
         const runtime = ["exe", "msi"].includes(kind) ? "wine" : kind
         return !!info.runtimes && !!info.runtimes[runtime]
     }
+    readonly property bool packageChange: !!review && !!review.pkg
+        && (review.change === "upgrade" ? !!(review.installed || []).length
+            : review.kind !== "upgrade" && review.change === "install" && !(review.installed || []).length)
+        && !(review.installed || []).includes(review.pkg.version)
+    readonly property bool estimable: fedora && packageChange && ["install", "upgrade"].includes(review.kind)
     readonly property bool canConfirm: !!review && !pending && ready && !limited
         && (fileReview ? (review.kind === "remove" || available(review.file.kind)) && (!needsData || !prefs.offline)
             : storageReview ? backend : !!info.canApply && (review.kind === "local" || !prefs.offline)
-            && (review.change === "upgrade" ? !!(review.installed || []).length
-                : review.kind !== "upgrade" && review.change === "install" && !(review.installed || []).length)
-            && !(review.installed || []).includes(review.pkg.version))
+            && packageChange)
     signal run(string action, var data)
     signal stopRead()
     signal dismissChooser()
@@ -127,6 +130,11 @@ QtObject {
         if (pending || (action !== "state" && !ready)) return
         if (action === "test" && prefs.offline) return
         if (["details", "local", "updates", "apply"].includes(action) && !fedora) return
+        if (action === "estimate") {
+            if (!estimable) return
+            data = {kind: review.kind, package: review.pkg, routes: review.routes, installed: review.installed}
+            review = Object.assign({}, review, {estimate: null})
+        }
         if (["hold", "restore", "purge", "apply", "install", "manage"].includes(action) && (!canConfirm || data.approved !== true)) return
         if (action === "scan" && !backend) return
         if (action === "save" && !writable) return
@@ -159,8 +167,12 @@ QtObject {
         }
         if (!result || result.error) {
             error = result && result.error || "unavailable"
+            if (action === "estimate" && ["cache", "timeout", "estimate", "unavailable"].includes(error)) {
+                error = "estimate"
+                return
+            }
             if (["hold", "restore", "purge", "scan"].includes(action)) storage = null
-            if (action === "apply") updates = null
+            if (action === "apply" || action === "estimate") updates = null
             if (["install", "manage", "library"].includes(action)) library = null
             review = null
             if (error === "conflict" || error === "preferences") ready = false
@@ -211,6 +223,11 @@ QtObject {
                       installed: result.installed, change: result.change, routes: result.routes, path: request.path}
             break
         case "updates": updates = result; break
+        case "estimate":
+            if (!Number.isSafeInteger(result.count) || result.count <= 0 || !Number.isSafeInteger(result.bytes)
+                || result.bytes <= 0 || !Number.isSafeInteger(result.disk)) error = "estimate"
+            else review = Object.assign({}, review, {estimate: result})
+            break
         case "apply":
             updates = null
             if (result.runtimes) info = Object.assign({}, info, {runtimes: result.runtimes})
@@ -255,7 +272,7 @@ QtObject {
         if (pending === "choose") dismissChooser()
         else if (canStop && !stopping) { stopping = true; stopRead() }
         else if (pending) return
-        else if (review) review = null
+        else if (review) { review = null; error = ""; notice = "" }
         else close()
     }
     readonly property string working: {
@@ -265,6 +282,7 @@ QtObject {
         case "test": return tr("Comparing Fedora metadata…", "در حال مقایسهٔ فراداده‌های فدورا…")
         case "apply": return tr("Review the prompt in Foot. Close the terminal when DNF5 finishes.", "پیام را در Foot بررسی کنید. پس از پایان DNF5 پایانه را ببندید.")
         case "updates": case "details": return tr("Reading Fedora metadata…", "در حال خواندن فراداده‌های فدورا…")
+        case "estimate": return tr("Checking dependencies from the cache…", "در حال بررسی پیش‌نیازها از حافظهٔ محلی…")
         case "local": return tr("Verifying the RPM signature…", "در حال بررسی امضای بسته…")
         case "inspect": return tr("Checking file and calculating SHA-256…", "در حال بررسی فایل و محاسبهٔ SHA-256…")
         case "install": return tr("Preparing your copy. Follow any installer prompts and close Foot when finished.", "در حال آماده‌سازی رونوشت. مراحل نصب را دنبال کنید و در پایان Foot را ببندید.")
@@ -279,6 +297,7 @@ QtObject {
         case "cache": return info.safe ? tr("No usable cache. Safe mode cannot refresh metadata.", "حافظهٔ محلی آماده نیست. در حالت امن نمی‌توان فراداده را تازه کرد.")
             : tr("No usable cache. Turn off low-data mode to fetch metadata.", "حافظهٔ محلی آماده نیست. برای دریافت فراداده حالت کم‌مصرف را خاموش کنید.")
         case "metadata": return tr("Cannot read the package details. Check the Fedora version and package architecture.", "خواندن مشخصات بسته ممکن نیست. نسخهٔ فدورا و معماری بسته را بررسی کنید.")
+        case "estimate": return tr("No estimate available from the cache. Check DNF5’s final totals before installing.", "برآورد از حافظهٔ محلی ممکن نیست. پیش از نصب، حجم کل را در DNF5 بررسی کنید.")
         case "signature": return tr("Signature rejected. Use a binary RPM signed by a trusted key.", "امضا پذیرفته نشد. یک بسته با امضای مورد اعتماد انتخاب کنید.")
         case "path": return software ? tr("Use a local file, without symbolic links. Limit: 1 GiB for RPMs, 4 GiB otherwise.", "فایل محلی بدون پیوند نمادین انتخاب کنید. سقف RPM یک و سایر فایل‌ها چهار گیبی‌بایت است.")
             : tr("Choose a regular .rpm file up to 1 GiB, without symbolic links.", "یک فایل معمولی ‎.rpm تا ۱ گیبی‌بایت و بدون پیوند نمادین انتخاب کنید.")

@@ -42,6 +42,8 @@ Item {
             tools.complete({file})
             tryVerify(() => control("cancel-review").activeFocus)
             verify(control("file-digest").text.includes(file.sha256))
+            verify(!tools.estimable)
+            tools.start("estimate"); verify(!tools.pending)
         }
         function test_picker_drop_and_rpm() {
             for (const list of [[], ["file:///one", "file:///two"], ["https://example.org/a.exe"],
@@ -82,10 +84,40 @@ Item {
                 verify(control("package-action").text.includes(language === "en" ? "newer" : "جدیدتری"))
                 if (language === "fa") verify(control("installed-versions").text.includes("\u20660.5.0~dev.1-1.fc45\u2069"))
                 verify(!control("confirm-review").enabled)
+                verify(!control("estimate-total").visible)
                 tools.confirm(); verify(!tools.pending)
                 verify(control("cancel-review").Accessible.description.includes("DNF5"))
                 keyClick(Qt.Key_Space); verify(!tools.review)
             }
+            compare(calls.count, 2)
+        }
+        function test_missing_wine_estimate_does_not_authorize_or_drop_an_installer() {
+            const pkg = {name: "wine", arch: "x86_64", version: "11.0-3.fc44", repo: "fedora", download: 11885, size: 0}
+            const routes = {fedora: "auto", updates: "auto"}
+            const path = "/home/example/نمونه.exe"
+            tools.installer = path
+            tools.info = Object.assign({}, stateData, {runtimes: {}})
+            control("format-wine").click()
+            compare(control("catalog-search").text, "wine")
+            control("custom-package").click()
+            compare(tools.request.name, "wine")
+            tools.complete({package: pkg, routes, installed: [], change: "install"})
+            tryVerify(() => control("cancel-review").activeFocus)
+            keyClick(Qt.Key_Tab); keyClick(Qt.Key_Space)
+            compare(tools.pending, "estimate")
+            compare(tools.request, {prefs, kind: "install", package: pkg, routes, installed: []})
+            verify(!tools.acceptDrop(["file:///tmp/another.rpm"]))
+            tools.confirm(); compare(calls.count, 2)
+            tools.complete({count: 189, bytes: 475004928, disk: 2147483648})
+            const result = control("estimate-result")
+            tryVerify(() => control("estimate-total").visualFocus)
+            verify(result.visible && result.text.includes("189 packages") && result.text.includes("453 MiB"))
+            verify(!tools.available("exe") && tools.canConfirm)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => control("nav-apps").activeFocus)
+            compare(control("catalog-search").text, "wine")
+            tools.go("install")
+            compare(control("installer-path").text, path)
             compare(calls.count, 2)
         }
         function test_image_add_open_remove() {

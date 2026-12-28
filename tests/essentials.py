@@ -18,6 +18,17 @@ import mirrors
 import packages
 
 
+def proposal(summary=' Installing:    12 packages', *, code=1, total='3 MiB', download='3 MiB',
+             space='13 MiB extra will be used', added='13 MiB', removed='0 B'):
+    # DNF5 5.4.6.0 sends the table and the totals to different streams.
+    stdout = f'Package  Arch  Version  Repository  Size\n...\n\nTransaction Summary:\n{summary}\n\n'
+    stderr = ('Updating and loading repositories:\nRepositories loaded.\n'
+              f'Total size of inbound packages is {total}. Need to download {download}.\n'
+              f'After this operation, {space} (install {added}, remove {removed}).\n'
+              'Operation aborted by the user.\n')
+    return sp.CompletedProcess([], code, stdout, stderr)
+
+
 class Essentials(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
@@ -243,6 +254,131 @@ class Essentials(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'name'):
                 packages.checked_name(bad)
 
+    def test_estimates_count_incoming_packages_and_use_totals_before_cache_savings(self):
+        parsed = packages.proposal(proposal(download='0 B'), 'install')
+        self.assertEqual(parsed, {'count': 12, 'bytes': 3 * 1024**2, 'disk': 13 * 1024**2})
+        mixed = proposal(' Installing:   3 packages\n Upgrading:    1 package\n Replacing:    1 package',
+                         total='75 KiB', download='1 KiB', space='512 B will be freed', added='8 KiB', removed='9 KiB')
+        self.assertEqual(packages.proposal(mixed, 'upgrade'), {'count': 4, 'bytes': 75 * 1024, 'disk': -512})
+        wine = proposal(' Installing:   189 packages', total='453 MiB', space='2 GiB extra will be used', added='2 GiB')
+        self.assertEqual(packages.proposal(wine, 'install'), {'count': 189, 'bytes': 453 * 1024**2, 'disk': 2 * 1024**3})
+
+    def test_unknown_truncated_or_failed_proposals_never_report_a_number(self):
+        good = proposal()
+        for invalid in (proposal(code=0), proposal(code=2), proposal(''), proposal(' Changing reason:   1 package'),
+                        proposal(' Installing:  0 packages'), proposal(' Installing:  1 package\n Installing:  2 packages'),
+                        proposal(' Upgrading:   3 packages'), proposal(' Installing:  1 package\n Removing:  1 package'),
+                        proposal(' Installing:  1 package\n Downgrading:  1 package'), proposal(total='3 MB'),
+                        proposal(total='3.5 MiB'), proposal(total='0 B'), proposal(download='NaN B'),
+                        proposal(total='99999999999 GiB'), proposal(space='unknown'), proposal(download='4 MiB'),
+                        proposal(total='9999 TiB'), sp.CompletedProcess([], 1, good.stdout, 'Warning\n' + good.stderr),
+                        sp.CompletedProcess([], 1, '', 'Cache-only enabled but no cache for repository "fedora"\n'),
+                        sp.CompletedProcess([], 1, good.stdout, good.stderr.split('Operation aborted')[0]),
+                        sp.CompletedProcess([], 1, good.stdout, good.stderr + 'Error\n'),
+                        sp.CompletedProcess([], 1, good.stdout, good.stderr * 2),
+                        sp.CompletedProcess([], 1, good.stdout * 2, good.stderr),
+                        sp.CompletedProcess([], 1, 'X' * 4194304 + good.stdout, good.stderr)):
+            with self.assertRaisesRegex(ValueError, 'estimate'):
+                packages.proposal(invalid, 'install')
+        with self.assertRaisesRegex(ValueError, 'estimate'):
+            packages.proposal(good, 'upgrade')
+
+    def test_estimate_always_uses_reviewed_cache_and_cannot_open_a_terminal(self):
+        selected = dict(self.package, version='1:1.28.0-1.fc45')
+        body = dict(kind='install', package=selected, installed=[], routes=dict(self.routes, fedora='iut'))
+        settings = dict(self.prefs, mirror='iut')
+        cached = dict(body, routes=dict.fromkeys(mirrors.PATHS, 'cache'))
+        self.run_cmd.side_effect = [proposal(), proposal()]
+        with patch('os.geteuid', return_value=1000), patch('packages.installed', return_value=[]), \
+                patch('packages.query', side_effect=[[selected], ValueError('cache'), [selected]]) as query, \
+                patch('mirrors.bounded', side_effect=AssertionError('mirror probe')):
+            for request, low in [(body, False), (cached, True)]:
+                result = packages.request('estimate', request, dict(settings, offline=low))
+                self.assertEqual(result['count'], 12)
+                args, name = query.call_args.args
+                self.assertEqual(name, 'foot')
+                self.assertTrue(query.call_args.kwargs['offline'])
+                self.assertIn('--cacheonly', args)
+                self.assertIn('--no-plugins', args)
+                self.assertIn('--setopt=*.countme=False', args)
+                self.assertIn('--setopt=fedora.metalink=' + (self.home / 'korsi-mirrors/fedora.xml').as_uri(), args)
+                self.assertFalse(any(arg.startswith('--setopt=updates.') for arg in args))
+                self.assertFalse({'--refresh', '-y', '--assumeyes', '--nogpgcheck', packages.FOOT, packages.SUDO} & set(args))
+                cmd = self.run_cmd.call_args
+                self.assertEqual(cmd.args[0], [*args, '--assumeno', 'install', '--no-allow-downgrade', '--',
+                                               'foot-1:1.28.0-1.fc45.x86_64'])
+                self.assertEqual(cmd.args[0][0], packages.DNF)
+                self.assertEqual(cmd.kwargs['stdin'], sp.DEVNULL)
+                self.assertEqual(cmd.kwargs['env']['LC_ALL'], 'C.UTF-8')
+                self.assertLessEqual(cmd.kwargs['timeout'], 105)
+                self.assertFalse((self.home / 'korsi-mirrors').exists())
+        self.assertEqual(self.run_cmd.call_count, 2)
+        self.net.assert_not_called()
+
+    def test_estimate_selected_update_rechecks_the_installed_snapshot(self):
+        body = dict(kind='upgrade', package=self.package, installed=['1.27-1'], routes=self.routes)
+        self.run_cmd.side_effect = [proposal(' Upgrading:   1 package\n Replacing:   1 package',
+                                             total='410 KiB', download='410 KiB', space='0 B extra will be used',
+                                             added='887 KiB', removed='887 KiB')]
+        with patch('os.geteuid', return_value=1000), patch('packages.query', return_value=[self.package]) as query, \
+                patch('packages.installed', return_value=body['installed']), patch('packages.read', return_value='1'):
+            self.assertEqual(packages.request('estimate', body, self.prefs), {'count': 1, 'bytes': 410 * 1024, 'disk': 0})
+            self.assertEqual(query.call_args.args, (packages.options([], True), None))
+            self.assertEqual(self.run_cmd.call_args.args[0][-4:], ['--assumeno', 'upgrade', '--', 'foot-1.28.0-1.fc45.x86_64'])
+        self.run_cmd.assert_called_once()
+
+    def test_estimate_rejects_stale_reviews_local_files_and_approval(self):
+        body = dict(kind='install', prefs=self.prefs, package=self.package, installed=[], routes=self.routes)
+        with patch('os.geteuid', return_value=0), self.assertRaisesRegex(ValueError, 'request'):
+            packages.request('estimate', body, self.prefs)
+        with patch('os.geteuid', return_value=1000), patch('bridge.fedora', return_value=True), \
+                patch('packages.query', return_value=[self.package]) as query, patch('packages.installed', return_value=[]):
+            for expected, change in [('request', {'kind': 'local'}), ('request', {'approved': True}),
+                                     ('request', {'kind': 'remove'}), ('conflict', {'prefs': dict(self.prefs, offline=True)}),
+                                     ('changed', {'installed': ['1']}), ('changed', {'kind': 'upgrade'}),
+                                     ('changed', {'routes': dict(self.routes, updates='iut')}),
+                                     ('changed', {'routes': dict(self.routes, another='auto')}),
+                                     ('changed', {'routes': {}}), ('changed', {'routes': None}),
+                                     ('changed', {'package': dict(self.package, download=1)}),
+                                     ('changed', {'package': dict(self.package, version='1')}),
+                                     ('name', {'package': dict(self.package, name='/tmp/file.rpm')})]:
+                with self.assertRaisesRegex(ValueError, expected):
+                    bridge.execute('estimate', dict(body, **change))
+            query.side_effect = ValueError('cache')
+            with self.assertRaisesRegex(ValueError, 'cache'):
+                bridge.execute('estimate', body)
+        self.run_cmd.assert_not_called()
+        self.net.assert_not_called()
+        self.assertFalse(bridge.directory().exists())
+
+    def test_estimate_invalidated_during_resolution_by_install_or_preferences_change(self):
+        body = dict(kind='install', prefs=self.prefs, package=self.package, installed=[], routes=self.routes)
+        self.run_cmd.side_effect = [proposal(), proposal()]
+        with patch('os.geteuid', return_value=1000), patch('bridge.fedora', return_value=True), \
+                patch('packages.query', return_value=[self.package]), \
+                patch('packages.installed', side_effect=[[], [self.package['version']], [], []]):
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                bridge.execute('estimate', body)
+            with patch('bridge.load', side_effect=[self.prefs, dict(self.prefs, offline=True)]), \
+                    self.assertRaisesRegex(ValueError, 'conflict'):
+                bridge.execute('estimate', body)
+        self.assertEqual(self.run_cmd.call_count, 2)
+
+    def test_safe_mode_estimate_is_read_only_and_never_loads_preferences(self):
+        os.environ['KORSI_SAFE'] = '1'
+        body = dict(kind='install', prefs=dict(self.prefs, offline=True), package=self.package,
+                    installed=[], routes=dict.fromkeys(mirrors.PATHS, 'cache'))
+        self.run_cmd.side_effect = [proposal()]
+        with patch('os.geteuid', return_value=1000), patch('bridge.fedora', return_value=True), \
+                patch('bridge.load', side_effect=AssertionError('safe mode read preferences')), \
+                patch('packages.query', return_value=[self.package]), patch('packages.installed', return_value=[]):
+            self.assertEqual(bridge.execute('estimate', body)['count'], 12)
+            with self.assertRaisesRegex(ValueError, 'restricted'):
+                bridge.execute('apply', dict(body, approved=True))
+        self.run_cmd.assert_called_once()
+        self.net.assert_not_called()
+        self.assertFalse(bridge.directory().exists())
+
     def test_selected_update_and_final_terminal_prompt(self):
         body = {'kind': 'upgrade', 'approved': True, 'package': self.package, 'routes': self.routes,
                 'installed': ['1.27.0-1.fc45']}
@@ -421,14 +557,19 @@ def stalled(action, body):
         reader = "import os,time,pathlib; (pathlib.Path.home()/'reader').write_text(str(os.getpid())); time.sleep(10)"
         packages.read([sys.executable, '-IB', '-c', reader], 'repository', 12)
 bridge.execute = stalled
-bridge.main(['updates'])
+bridge.main([sys.argv[1]])
 '''
+        for action in ('updates', 'estimate'):
+            with self.subTest(action=action):
+                self.stop_read(fixture, action)
+
+    def stop_read(self, fixture, action):
         with tempfile.TemporaryDirectory() as work:
             home = Path(work).resolve()
             pid = home / 'reader'
             xml = home / 'korsi-mirrors/fedora.xml'
             env = dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(home))
-            with sp.Popen([sys.executable, '-IB', '-c', fixture], cwd=ROOT / 'essentials', env=env) as worker:
+            with sp.Popen([sys.executable, '-IB', '-c', fixture, action], cwd=ROOT / 'essentials', env=env) as worker:
                 try:
                     until = time.monotonic() + 5
                     while worker.poll() is None and time.monotonic() < until:

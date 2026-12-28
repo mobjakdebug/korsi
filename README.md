@@ -20,7 +20,7 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: [0.5 · Upgrades and recovery](docs/roadmap.md#upgrades-and-compatibility)** (`0.5.0-dev.3`). Korsi Software and [Essentials](docs/essentials.md) block older RPMs before the terminal opens. Open Korsi windows now keep drafts and reviews in place when an update replaces their QML files. See [what survived a rollback](docs/testing.md#signed-upgrades-and-rollback). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
+**In development: [0.5 · Download estimates](docs/software.md#estimate-total)** (`0.5.0-dev.4`). Software and Essentials can show the size of an install or update with dependencies, even in low-data mode. They also block older RPMs before the terminal opens. See [what survived a rollback](docs/testing.md#signed-upgrades-and-rollback). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
 The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [1.65 GiB lab image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3 and predates Essentials. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
 
@@ -332,7 +332,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml), [Essentials](ess
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.5.0-dev.3.tar.gz
+./tools/build.sh --source  # build/korsi-0.5.0-dev.4.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)

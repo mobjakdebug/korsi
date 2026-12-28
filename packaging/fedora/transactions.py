@@ -104,7 +104,12 @@ def main():
                 '--', 'python3', '-IBu', '/run/check.py', 'query'], check=True)
         # Expose the same disposable seed writable only via --installroot.
         sp.run([*sandbox, '--uid', '0', '--gid', '0', '--cap-add', 'CAP_SYS_CHROOT', '--cap-add', 'CAP_DAC_OVERRIDE',
-                *checks, '--bind', root, '/mnt', '--', 'python3', '-IBu', '/run/check.py', 'transactions',
+                 *checks, '--bind', root, '/mnt', '--', 'python3', '-IBu', '/run/check.py', 'transactions',
+                 *(['--desktop'] if args.desktop else [])], check=True)
+        # Give the estimate its own empty user cache, the final RPM database
+        # read-only, and no writable --installroot or privileged helper.
+        sp.run([*sandbox, '--uid', '1000', '--gid', '1000', *checks,
+                '--', 'python3', '-IBu', '/run/check.py', 'estimate',
                 *(['--desktop'] if args.desktop else [])], check=True)
         if args.desktop:
             graphical(sandbox, common, root)

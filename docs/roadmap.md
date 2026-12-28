@@ -2,9 +2,20 @@
 
 **Aurora** is the codename for Korsi Linux 1.0. Fedora 45 on x86-64 UEFI remains the distribution target. You can try Korsi in a window or a nested Wayland session while keeping your existing desktop and login choices.
 
+## 0.6 · Software catalog
+
+Open Software and find an app without supplying a link, installer or exact package name. Keep the catalog small and useful before the first network connection.
+
+| Step | Goal | Acceptance check |
+| --- | --- | --- |
+| 1 · Discover | Start with a visual bilingual catalog of apps, tools and languages. Keep the file installer as a separate option. | Reach Python and Rust from the first window. Test keyboard, RTL and a compact display. |
+| 2 · Browse | Include the Fedora 45 package names for x86-64 and noarch. Load current versions and descriptions from the selected Fedora mirrors. | Search the full index offline, page through results and verify coverage against the pinned release. |
+| 3 · Install | Resolve dependencies in the same DNF5 transaction. Offer optional compatibility tools from inside Software. | Review a required tool without losing the installer. Confirm once for the native package transaction and verify cancellation. |
+| 4 · Keep it light | Limit results in the window and avoid a permanent service. | Measure search time, storage and transfer cost. Test cache failure, stale results and low-data mode. |
+
 ## 0.5 · Korsi Essentials
 
-**Development build: `0.5.0-dev.3`.** [Korsi Software](software.md) and [Korsi Essentials](../README.md#korsi-essentials) check RPM version ordering during review and again before authorization. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The first two builds introduced [Essentials](essentials.md) and the [Software installer](software.md#delivery-plan).
+**Development build: `0.5.0-dev.4`.** [Korsi Software](software.md) and [Korsi Essentials](../README.md#korsi-essentials) can estimate dependencies before asking for authorization. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The first two builds introduced [Essentials](essentials.md) and the [Software installer](software.md#delivery-plan). The [third](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.3) added upgrade safeguards.
 
 | In this source build | Further validation |
 | --- | --- |
@@ -27,13 +38,13 @@
 
 Keep the [workstation checks](testing.md#workstation-validation) open. System network profiles and broader desktop translation remain planned separately.
 
-### Next · Download estimates in the review window
+### Download estimates in the review window
 
-The [Wine example](software.md#check-the-total-offline) illustrates the gap between a package and its dependencies: an 11.6 KiB package required 452.8 MiB of RPMs on the test desktop. The next step is an optional estimate in Software and Essentials.
+The [Wine example](software.md#estimate-total) illustrates the gap between a package and its dependencies: an 11.6 KiB package required 452.8 MiB of RPMs on the test desktop. [Validation results](testing.md#estimates-in-the-review-window)
 
-1. Ask DNF5 to resolve the reviewed version from the local cache as the current user. Never refresh a mirror, open Foot or install anything to calculate an estimate.
-2. Show the estimated package count and total size in English and Persian, including in low-data mode. Explain when a trustworthy estimate is unavailable. Keep installation a separate confirmation.
-3. Check cancellation, stale reviews, missing caches, limited connectivity and keyboard access. Compare the result with DNF5 for a small program, a large runtime and a selected update. Verify unchanged packages and preferences.
+- [x] Ask DNF5 to resolve the reviewed version from the local cache as the current user, without refreshing a mirror or opening Foot.
+- [x] Show incoming packages, rounded RPM sizes and net disk use in English and Persian, including in low-data mode. Keep installation separate.
+- [x] Check cancellation, stale reviews, missing caches, limited connectivity and keyboard access. Compare Mousepad, Wine and a selected update with DNF5.
 
 ## 0.4 · Daily use
 

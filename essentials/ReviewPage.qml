@@ -4,9 +4,11 @@ import "../forma" as F
 Column {
     id: root
     required property Tools tools
+    signal showEstimate(Item result)
     readonly property var review: tools.review || ({})
     readonly property string kind: review.kind || ""
     readonly property var pkg: review.pkg || ({})
+    readonly property var estimate: review.estimate || null
     readonly property var batch: review.batch || ({files: [], bytes: 0})
     readonly property bool local: kind === "local"
     readonly property bool storage: !!review.batch
@@ -73,22 +75,70 @@ Column {
         }
         Column {
             visible: !root.storage; width: parent.width; spacing: 12
+            onPositioningComplete: if (total.visible) Qt.callLater(total.reveal)
             Copy { text: root.tools.versionLabel([root.pkg.version, root.pkg.arch, root.pkg.repo].filter(Boolean).join("   ·   ")); color: F.Style.accent; size: 16 }
             Copy {
                 objectName: "installed-versions"
                 visible: !!root.review.installed && !!root.review.installed.length
                 text: root.tools.tr("Installed: ", "نصب‌شده: ") + root.tools.versionLabel((root.review.installed || []).join(", "))
             }
-            Copy { text: root.tools.tr("Download: ", "بارگیری: ") + root.tools.bytes(root.pkg.download || 0) + root.tools.tr("    ·    Installed size: ", "    ·    حجم پس از نصب: ") + root.tools.bytes(root.pkg.size || 0); color: F.Style.text }
+            Copy {
+                text: (root.tools.estimable ? root.tools.tr("This RPM: ", "فقط این بسته: ") : root.tools.tr("Download: ", "بارگیری: "))
+                    + root.tools.bytes(root.pkg.download || 0) + root.tools.tr("    ·    Installed size: ", "    ·    حجم پس از نصب: ") + root.tools.bytes(root.pkg.size || 0)
+                color: F.Style.text
+            }
             Copy { visible: !root.local; text: root.tools.routeText(root.review.routes) }
             Copy { visible: root.local; text: root.tools.tr("Verified with the system RPM trust store. No repository downloads.", "امضای بسته با کلیدهای سیستم تأیید شد. چیزی از مخازن بارگیری نمی‌شود."); color: F.Style.accent }
             Copy { visible: root.local; text: root.tools.fileLabel(root.review.path || ""); font.family: F.Style.mono; wrapMode: Text.WrapAnywhere }
             Copy { visible: root.local; text: "SHA-256  " + (root.pkg.sha256 || ""); font.family: F.Style.mono; size: 12 }
+            F.Action {
+                id: calculate
+                property bool keyboardFocus: false
+                readonly property string explanation: root.tools.tr("Check dependencies using cached metadata. No downloads or installation.", "پیش‌نیازها را با اطلاعات محلی بررسی کنید. چیزی بارگیری یا نصب نمی‌شود.")
+                objectName: "estimate-total"; symbol: "calculator"
+                visible: root.tools.estimable
+                anchors.left: parent.left
+                text: root.tools.tr("Estimate total", "برآورد حجم کل")
+                Accessible.description: total.summary || explanation
+                onClicked: {
+                    keyboardFocus = visualFocus
+                    root.tools.start("estimate")
+                }
+                // Qt restores focus after the pane is enabled, but loses
+                // the keyboard focus ring while it waits for DNF5.
+                onActiveFocusChanged: if (activeFocus && keyboardFocus) {
+                    keyboardFocus = false
+                    focusReason = Qt.TabFocusReason
+                }
+            }
+            Copy {
+                id: total
+                objectName: "estimate-result"; visible: !!root.estimate
+                color: F.Style.accent; size: 15; weight: Font.DemiBold
+                readonly property string summary: {
+                    const plan = root.estimate
+                    if (!plan) return ""
+                    const count = root.tools.num(plan.count) + root.tools.tr(plan.count === 1 ? " package" : " packages", " بسته")
+                    const space = root.tools.bytes(Math.abs(plan.disk)) + (plan.disk < 0
+                        ? root.tools.tr(" freed", " فضای آزادشده") : root.tools.tr(" extra disk space", " فضای اضافی روی دیسک"))
+                    return root.tools.tr("With dependencies: ", "با پیش‌نیازها: ") + count + "   ·   "
+                        + root.tools.bytes(plan.bytes) + root.tools.tr(" of RPMs", " در مجموع") + "   ·   " + space
+                }
+                text: width < 620 ? summary.split("   ·   ").join("\n") : summary
+                Accessible.name: summary
+                onSummaryChanged: if (summary) total.Accessible.announce(summary)
+                function reveal() {
+                    if (visible) root.showEstimate(total)
+                }
+            }
             Copy {
                 visible: !root.local
-                text: root.tools.prefs.offline
-                    ? root.tools.tr("Cached details may be out of date. The download size is an estimate for this package alone. Nothing was downloaded.", "جزئیات ذخیره‌شده ممکن است قدیمی باشد. حجم بارگیری فقط برای این بسته برآورد شده است. چیزی بارگیری نشد.")
-                    : root.tools.tr("Sizes cover this package only. DNF5 shows dependencies and totals before installation. Repository metadata may also be downloaded.", "اندازه‌ها فقط برای این بسته هستند. پیش‌نیازها و حجم کل را DNF5 پیش از نصب نشان می‌دهد. فرادادهٔ مخزن هم ممکن است بارگیری شود.")
+                text: root.estimate
+                    ? root.tools.tr("Rounded from cached metadata. Previously downloaded packages may reduce the total. Check the final figures in DNF5.", "برآورد بر پایهٔ اطلاعات محلی است. بسته‌هایی که قبلاً دریافت کرده‌اید ممکن است حجم بارگیری را کم کنند. حجم نهایی را در DNF5 بررسی کنید.")
+                    : root.tools.estimable ? calculate.explanation
+                    : root.tools.prefs.offline
+                        ? root.tools.tr("Cached details may be out of date. The download size is an estimate for this package alone. Nothing was downloaded.", "جزئیات ذخیره‌شده ممکن است قدیمی باشد. حجم بارگیری فقط برای این بسته برآورد شده است. چیزی بارگیری نشد.")
+                        : root.tools.tr("Sizes cover this package only. DNF5 shows dependencies and totals before installation. Repository metadata may also be downloaded.", "اندازه‌ها فقط برای این بسته هستند. پیش‌نیازها و حجم کل را DNF5 پیش از نصب نشان می‌دهد. فرادادهٔ مخزن هم ممکن است بارگیری شود.")
             }
         }
     }

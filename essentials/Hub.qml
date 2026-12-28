@@ -122,9 +122,9 @@ FocusScope {
             objectName: "close-hub"
             anchors { right: parent.right; rightMargin: main.pad; verticalCenter: heading.verticalCenter }
             symbol: "x"; flat: true; hintBelow: true
-            hint: root.tools.review ? root.tools.tr("Cancel review", "لغو بازبینی")
-                : root.tools.pending === "choose" ? root.tools.tr("Cancel file selection", "لغو انتخاب فایل")
+            hint: root.tools.pending === "choose" ? root.tools.tr("Cancel file selection", "لغو انتخاب فایل")
                 : root.tools.canStop ? root.tools.tr("Cancel check", "لغو بررسی")
+                : root.tools.review ? root.tools.tr("Cancel review", "لغو بازبینی")
                 : root.tools.tr("Close", "بستن")
             enabled: !root.tools.pending || root.tools.pending === "choose" || (root.tools.canStop && !root.tools.stopping)
             onClicked: root.tools.cancel()
@@ -199,7 +199,7 @@ FocusScope {
     Component { id: apps; AppsPage { tools: root.tools } }
     Component { id: updates; UpdatesPage { tools: root.tools } }
     Component { id: storage; StoragePage { tools: root.tools } }
-    Component { id: summary; ReviewPage { tools: root.tools } }
+    Component { id: summary; ReviewPage { tools: root.tools; onShowEstimate: result => pane.reveal(result) } }
     Component { id: install; InstallPage { tools: root.tools } }
     Component { id: library; LibraryPage { tools: root.tools } }
     Component { id: fileSummary; FileReview { tools: root.tools } }

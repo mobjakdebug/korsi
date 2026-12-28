@@ -168,7 +168,7 @@ def execute(action, body):
         if action in ('install', 'manage') and body.get('prefs') != prefs:
             raise ValueError('conflict')
         return software.request(action, body, prefs)
-    if action not in ('details', 'local', 'updates', 'apply'):
+    if action not in ('details', 'local', 'updates', 'estimate', 'apply'):
         raise ValueError('request')
     if not fedora():
         raise ValueError('fedora')
@@ -177,6 +177,8 @@ def execute(action, body):
     if action == 'apply' and not packages.can_apply():
         raise ValueError('restricted' if packages.restricted() else 'terminal')
     result = packages.request(action, body, prefs)
+    if action == 'estimate' and not safe and prefs != load():
+        raise ValueError('conflict')
     if action == 'apply' and body.get('software'):
         import software
         result['runtimes'] = software.capabilities()
@@ -197,7 +199,7 @@ def main(args):
         # and routing() can remove temporary Metalinks before we exit.
         raise SystemExit(0)
 
-    if args[0] in ('connection', 'test', 'details', 'updates', 'local', 'inspect', 'library'):
+    if args[0] in ('connection', 'test', 'details', 'updates', 'estimate', 'local', 'inspect', 'library'):
         signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGALRM, expired)
     # A final package transaction belongs to DNF. Never time it out mid-write.

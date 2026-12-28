@@ -2,7 +2,7 @@
 
 **Goal:** On a fresh Fedora 45 desktop, a Persian or English speaker can choose a working download source, install a tool, check for updates and reclaim space. Each action should explain what will change, how much it costs and how to back out. The tools should take no CPU time when closed.
 
-Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.5.0-dev.3** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.5.0-dev.4** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
 
 [Quick start](../README.md#korsi-essentials) · [راهنمای فارسی](essentials-fa.md) · [Testing evidence](testing.md#essentials-validation) · [Package builds](../packaging/README.md)
 
@@ -40,7 +40,7 @@ Opening a package or checking updates can fetch a large index. With low-data mod
 
 **Example:** [This cached update](images/essentials-update.webp) shows `0.5.0~dev.3-1.fc45` installed and `0.5.0~dev.3-2.fc45` available in a test repository. The 3.9 MiB figure estimates the package download. Reading this screen transferred no package data. **Continue to DNF5** stays disabled for a repository update in low-data mode.
 
-Check the total in Foot, especially for a new program. For example, the Thunar RPM alone was about 2 MiB. On the minimal Fedora test desktop, Thunar and its dependencies needed [19.7 MiB of packages](testing.md#download-estimates-with-dependencies). If you have the standard Fedora repository metadata cached, you can also [preview a download in a terminal without sudo](software.md#check-the-total-offline).
+Select **Estimate total** in the review to include dependencies. In the [same update](images/essentials-estimate-update.webp) DNF5 rounded the download to 4 MiB and reported zero net disk change. In the [Mousepad example](images/essentials-estimate.webp) it found 12 packages totaling 3 MiB. Previously downloaded packages may reduce the transfer. **Esc** stops a calculation and leaves the review open. [What the figures include](software.md#estimate-total) · [Terminal example without sudo](software.md#check-the-total-offline)
 
 Press **Esc** to stop a slow check, including an index download or mirror test. Any data already transferred still counts toward your allowance. After continuing to Foot, use DNF5’s own confirmation prompt. Storage changes also run to completion once confirmed.
 
@@ -77,4 +77,4 @@ These status commands print JSON. Review any paths and filenames before sharing 
 
 ## Follow-up
 
-The second build added [Korsi Software](software.md), including optional per-user Flatpak references. The third adds [RPM downgrade protection and recovery checks](testing.md#signed-upgrades-and-rollback). Broader desktop translation, system network profiles and physical validation remain open. A stable release still needs the [distribution and hardware checks](roadmap.md#remaining-gates-toward-10).
+The second build added [Korsi Software](software.md), including optional per-user Flatpak references. The third added [RPM downgrade protection and recovery checks](testing.md#signed-upgrades-and-rollback), and the fourth added dependency estimates. Broader desktop translation, system network profiles and physical validation remain open. A stable release still needs the [distribution and hardware checks](roadmap.md#remaining-gates-toward-10).

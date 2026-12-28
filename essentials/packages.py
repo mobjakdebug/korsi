@@ -86,9 +86,14 @@ def query(args, name=None, refresh=False, offline=False):
 def catalog(prefs, overrides, name):
     if not prefs['offline']:
         return query(options(overrides, False), name, refresh=name is None)
-    for choice in mirrors.cache_choices(prefs['mirror']):
+    return cached_catalog(prefs['mirror'], name)[1]
+
+
+def cached_catalog(mirror, name):
+    for choice in mirrors.cache_choices(mirror):
+        args = options(choice, True)
         try:
-            return query(options(choice, True), name, offline=True)
+            return args, query(args, name, offline=True)
         except ValueError as exc:
             if str(exc) != 'cache':
                 raise
@@ -227,6 +232,11 @@ def review(row):
     return {'package': row, 'installed': current, 'change': change(row['version'], current)}
 
 
+def package_spec(row):
+    # Call only after matching the complete reviewed record against DNF5.
+    return f"{row['name']}-{row['version']}.{row['arch']}"
+
+
 def transaction_command(args, operation, target):
     if operation not in ('install', 'upgrade'):
         raise ValueError('request')
@@ -246,7 +256,7 @@ def confirm(args, operation, target):
         raise ValueError('cancelled')
 
 
-def transaction(args, kind, target, selected, reviewed):
+def reviewed_operation(kind, selected, reviewed):
     # The same operation could now update a different installed version, or
     # an install could have become an upgrade while the review was open.
     current = installed(selected)
@@ -259,6 +269,11 @@ def transaction(args, kind, target, selected, reviewed):
         raise ValueError('downgrade')
     if operation == 'installed':
         raise ValueError('changed')
+    return operation
+
+
+def transaction(args, kind, target, selected, reviewed):
+    operation = reviewed_operation(kind, selected, reviewed)
     confirm(args, operation, target)
     # A closed terminal is not proof of an install. Only claim presence if
     # the exact version we reviewed is now in the system RPM database.
@@ -268,8 +283,88 @@ def transaction(args, kind, target, selected, reviewed):
         return {'present': False}
 
 
+def proposal(result, operation):
+    # DNF5 on Fedora 45 has no JSON output for transactions. Require the
+    # complete C-locale summary AND the expected refusal. An error also exits 1.
+    if result.returncode != 1 or len(result.stdout) + len(result.stderr) > 4 * 1024 * 1024:
+        raise ValueError('estimate')
+    parts = result.stdout.rstrip().split('\nTransaction Summary:\n')
+    if len(parts) != 2:
+        raise ValueError('estimate')
+    counts = {}
+    for line in parts[1].splitlines():
+        item = re.fullmatch(r' +(Installing|Upgrading|Replacing): +([1-9][0-9]{0,5}) packages?', line)
+        if not item or item[1] in counts:
+            raise ValueError('estimate')
+        counts[item[1]] = int(item[2])
+    if {'install': 'Installing', 'upgrade': 'Upgrading'}.get(operation) not in counts:
+        raise ValueError('estimate')
+    size = r'[0-9]{1,4} (?:B|KiB|MiB|GiB|TiB)'
+    totals = re.fullmatch(
+        r'Updating and loading repositories:\nRepositories loaded\.\n'
+        rf'Total size of inbound packages is (?P<inbound>{size})\. Need to download (?P<download>{size})\.\n'
+        rf'After this operation, (?P<disk>{size}) (?P<change>extra will be used|will be freed) '
+        rf'\(install {size}, remove {size}\)\.\nOperation aborted by the user\.\n?', result.stderr)
+    if not totals:
+        raise ValueError('estimate')
+
+    def amount(key):
+        value, unit = totals[key].split()
+        if int(value) > 1024:
+            raise ValueError('estimate')
+        return int(value) * 1024 ** ('B', 'KiB', 'MiB', 'GiB', 'TiB').index(unit)
+
+    # The user and root caches can differ. Quote all incoming RPMs before
+    # cache savings, and exclude outgoing versions from the package count.
+    inbound, disk = amount('inbound'), amount('disk')
+    if not inbound or amount('download') > inbound:
+        raise ValueError('estimate')
+    return {'count': counts.get('Installing', 0) + counts.get('Upgrading', 0), 'bytes': inbound,
+            'disk': -disk if totals['change'] == 'will be freed' else disk}
+
+
+def estimate(body, prefs):
+    kind, selected = body['kind'], body['package']
+    if not os.geteuid() or kind not in ('install', 'upgrade') or 'approved' in body:
+        raise ValueError('request')
+    name = checked_name(selected['name'])
+    lookup = name if kind == 'install' else None
+    routes = body['routes']
+    if not isinstance(routes, dict) or routes.keys() != mirrors.PATHS.keys():
+        raise ValueError('changed')
+    if prefs['offline']:
+        if routes != dict.fromkeys(mirrors.PATHS, 'cache'):
+            raise ValueError('changed')
+        args, rows = cached_catalog(prefs['mirror'], lookup)
+    else:
+        # Reconstruct only the reviewed Metalink URIs. Never probe a mirror
+        # or recreate a Metalink to estimate a transaction, even when online.
+        overrides = []
+        for repo in mirrors.PATHS:
+            if routes[repo] == 'auto':
+                continue
+            if routes[repo] != prefs['mirror']:
+                raise ValueError('changed')
+            overrides.extend(mirrors.override(repo, mirrors.runtime_folder() / (repo + '.xml')))
+        args = options(overrides, True)
+        rows = query(args, lookup, offline=True)
+    if selected not in rows:
+        raise ValueError('changed')
+    operation = reviewed_operation(kind, selected, body['installed'])
+    cmd = transaction_command([*args, '--assumeno'], operation, package_spec(selected))
+    result = sp.run(cmd, stdin=sp.DEVNULL, capture_output=True, text=True, timeout=90,
+                    env=dict(os.environ, LC_ALL='C.UTF-8'))
+    # Building a solver cache can take a while. Discard the proposal if a
+    # different transaction has since changed the selected package.
+    if installed(selected) != body['installed']:
+        raise ValueError('changed')
+    return proposal(result, operation)
+
+
 def request(action, body, prefs):
     offline = prefs['offline']
+    if action == 'estimate':
+        return estimate(body, prefs)
     if action == 'local':
         return review(inspect_rpm(body['path']))
     if action == 'apply':
@@ -306,5 +401,4 @@ def request(action, body, prefs):
         candidates = query(args, selected['name'] if kind == 'install' else None)
         if selected not in candidates:
             raise ValueError('changed')
-        target = f"{selected['name']}-{selected['version']}.{selected['arch']}"
-        return transaction(args, kind, target, selected, body.get('installed'))
+        return transaction(args, kind, package_spec(selected), selected, body.get('installed'))

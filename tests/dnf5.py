@@ -66,6 +66,47 @@ def query():
     print('Mixed routing, digest rejection, temporary override cleanup and reset passed.')
 
 
+def estimate():
+    assert os.geteuid() == 1000 and not (TARGET / 'usr').exists()
+    desktop = '--desktop' in sys.argv
+    before = sp.check_output(['rpm', '-qa'])
+    options = packages.options
+    offline = dict(PREFS, offline=True)
+    with patch.object(packages, 'options', lambda *args: [*options(*args), *OPTIONS]):
+        action = 'updates' if desktop else 'details'
+        try:
+            packages.request(action, {'name': 'korsi'}, offline)
+        except ValueError as exc:
+            assert str(exc) == 'cache', exc
+        else:
+            raise AssertionError('Unexpected data in a fresh cache')
+        result = packages.request(action, {'name': 'korsi'}, PREFS)
+        expected = (LAB / 'updates/app2.rpm').stat().st_size
+        if desktop:
+            package, = result['updates']
+            assert result['changes'] == ['upgrade']
+            body = dict(kind='upgrade', package=package, installed=result['installed']['korsi.x86_64'])
+        else:
+            assert result['change'] == 'install' and result['installed'] == []
+            body = dict(kind='install', package=result['package'], installed=[])
+            expected += (LAB / 'fedora/runtime.rpm').stat().st_size
+        assert body['package']['name'] == 'korsi' and body['package']['version'].endswith('-2.fc45')
+        proposal = packages.request('estimate', dict(body, routes=result['routes']), PREFS)
+        assert proposal['count'] == (1 if desktop else 2), proposal
+        assert abs(proposal['bytes'] - expected) <= 512 * 1024, proposal
+        cached = packages.request(action, {'name': 'korsi'}, offline)
+        assert cached == dict(result, routes=dict.fromkeys(mirrors.PATHS, 'cache'))
+        assert packages.request('estimate', dict(body, routes=cached['routes']), offline) == proposal
+        try:
+            packages.request('estimate', dict(body, routes=cached['routes'], installed=['stale']), offline)
+        except ValueError as exc:
+            assert str(exc) == 'changed', exc
+        else:
+            raise AssertionError('Estimated against a stale review')
+    assert sp.check_output(['rpm', '-qa']) == before and not list(Path.home().rglob('*.rpm'))
+    print('KORSI_ESTIMATE_PASS', body['kind'], proposal, 'cold cache refused, inventory unchanged')
+
+
 def managed_copy():
     # Use an inert Type 2 header fixture. The recovery test must never launch
     # a program, including while 0.4 has no Software entry point.
@@ -362,4 +403,4 @@ def transactions():
 
 if __name__ == '__main__':
     Path.home().mkdir(mode=0o700)
-    {'query': query, 'transactions': transactions}[sys.argv[1]]()
+    {'query': query, 'transactions': transactions, 'estimate': estimate}[sys.argv[1]]()
