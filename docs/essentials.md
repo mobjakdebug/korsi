@@ -2,7 +2,7 @@
 
 **Goal:** On a fresh Fedora 45 desktop, a Persian or English speaker can choose a working download source, install a tool, check for updates and reclaim space. Each action should explain what will change, how much it costs and how to back out. The tools should take no CPU time when closed.
 
-This is the working plan for **0.5.0-dev.1**. [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+This is the delivery checklist for the **0.5.0-dev.1 source pre-release**. [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
 
 [Quick start](../README.md#korsi-essentials) · [راهنمای فارسی](essentials-fa.md) · [Testing evidence](testing.md#essentials-validation) · [Package builds](../packaging/README.md)
 
@@ -15,7 +15,7 @@ This is the working plan for **0.5.0-dev.1**. [0.4 · Daily use](roadmap.md#04--
 | 3 | Storage | Show actual disk use, preview a narrowly scoped cache cleanup and support recovery. Test changed files, links and unrelated data. | Checked: [disposable thumbnail caches](../core/tests/storage.rs) |
 | 4 | Welcome and language | Provide a first-run checklist, Persian and English navigation, right-to-left layout, a Persian date and low-data choices. Exercise keyboard controls, narrow windows and persistence. | Checked: [Qt navigation](../tests/tst_essentials.qml) and [Persian input](../tests/input.py) |
 | 5 | Speed and size | Keep the tools on demand. Compare launcher work before and after on the same host and measure the added source payload. Record regressions and test conditions. | Checked: [offscreen, nested and idle measurements](testing.md#launcher-comparison) and process cleanup |
-| 6 | Delivery | Verify source and packaging, run the regression suite and document how to use, reproduce and review each feature. Keep any unverified hardware or release gates open. | In progress: first offline RPM built |
+| 6 | Delivery | Verify source and packaging, run the regression suite and document how to use, reproduce and review each feature. Keep any unverified hardware or release gates open. | Checked for the [source pre-release](testing.md#source-and-package-checks). [Binary and workstation gates](roadmap.md#remaining-gates-toward-10) remain open. |
 
 ## Try the tools
 
