@@ -21,6 +21,11 @@ fi
 failures=0
 while [[ -S $NIRI_SOCKET ]]; do
     started=$SECONDS
+    # Until the user has enabled history, start the reader only on demand.
+    unset KORSI_CLIPBOARD_START
+    if [[ -n ${KORSI_CLIPBOARD:-} && -f ${XDG_STATE_HOME:-$HOME/.local/state}/korsi/clipboard/state.json ]]; then
+        export KORSI_CLIPBOARD_START=1
+    fi
     # A clean Qt.quit() requests a restart, too. Only the compositor ending
     # should end this supervision loop. Bound repeated clean exits as well.
     QS_PIPEWIRE_IMMEDIATE_RECONNECT=${QS_PIPEWIRE_IMMEDIATE_RECONNECT:-1} "$KORSI_QS" -p "$KORSI_ROOT/session.qml" || :

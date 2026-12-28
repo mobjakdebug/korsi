@@ -10,6 +10,7 @@ for arg in "$@"; do
         --ime) tools+=(fcitx5 fcitx5-remote) ;;
         --xwayland) tools+=(xwayland-satellite Xwayland xmessage) ;;
         --wayland) tools+=(weston) ;;
+        --clipboard) bash tools/clipboard.sh ;;
     esac
 done
 for tool in "${tools[@]}"; do

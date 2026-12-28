@@ -2012,6 +2012,12 @@ def main(args):
             WINDOW = wayland_host(stack)
             env.pop('DISPLAY')
             env['WAYLAND_DISPLAY'] = 'test-host'
+        if args.clipboard:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import clipboard_session
+            clipboard_session.check(sys.modules[__name__], env, args.services)
+            assert (manual.stat().st_mtime_ns, manual.read_bytes()) == unchanged
+            return
         test_startup(env)
         if args.ime:
             test_input_method(env)
@@ -2044,6 +2050,7 @@ if __name__ == '__main__':
     parser.add_argument('--services', action='store_true', help='Also test audio, Wi-Fi, Bluetooth and battery using private services')
     parser.add_argument('--xwayland', action='store_true', help='Verify X11 client integration via Xwayland Satellite')
     parser.add_argument('--wayland', action='store_true', help='Run Niri inside a private Weston display')
+    parser.add_argument('--clipboard', action='store_true', help='Only check Super+V with a private PySide6 Wayland client')
     parser.add_argument('--capture', type=Path, help='Save PNGs of the disposable Niri output here')
     options = parser.parse_args()
     HOME = Path(os.environ['XDG_RUNTIME_DIR'])

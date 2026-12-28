@@ -15,7 +15,7 @@ from image_inputs import (ARCH, DEFAULT_CACHE, HERE, REPO_LOCK, SETTINGS, cached
                           netinst, parse_lock)
 from inputs import FINGERPRINT, RELEASE, check, digest, key, require
 
-VERSION = '0.6.0-dev.2'
+VERSION = '0.6.0-dev.3'
 EPOCH = 1798329600
 LABEL = 'KORSI-45-X86_64'
 DISK_GUID = '1d6b670b-3eaa-4a6a-a42d-6c6bf1278368'
@@ -189,10 +189,21 @@ def build_efi(tree, scratch):
     return fat
 
 
+def installer_media(cache, previous):
+    if previous is None:
+        return netinst(cache)
+    # Only reuse the Fedora files from the known lab image made with this
+    # exact netinst. Never import its RPMs, keys, boot configuration or repo.
+    spec = SETTINGS['previous_media']
+    require(spec['netinst'] == SETTINGS['netinst']['sha256'], 'Lab image uses a different netinst')
+    check(previous, spec)
+    return previous
+
+
 def assemble(cache, args):
     for tool in TOOLS:
         require(shutil.which(tool), f'Install {tool} to build the ISO')
-    media = netinst(cache)
+    media = installer_media(cache, args.previous_media)
     args.out.mkdir(parents=True)
     with tempfile.TemporaryDirectory(dir=args.out, prefix='.korsi-image-') as work:
         scratch = Path(work).resolve()
@@ -221,6 +232,8 @@ def assemble(cache, args):
                 'fedora_iso': SETTINGS['netinst']['sha256'], 'fedora_packages': SETTINGS['lock'],
                 'korsi_key': fingerprint, 'korsi_packages': private,
                 'inventory': digest(tree / 'packages.txt'), 'iso': digest(pending)}
+        if args.previous_media:
+            info['boot_files_from'] = SETTINGS['previous_media']['sha256']
         (args.out / 'buildinfo.json').write_text(json.dumps(info, sort_keys=True, indent=2) + '\n')
         shutil.copyfile(tree / 'packages.txt', args.out / 'packages.txt')
         shutil.copyfile(scratch / 'packages.tsv', args.out / 'packages.tsv')
@@ -236,6 +249,7 @@ def assemble(cache, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
+    parser.add_argument('--previous-media', type=Path, help='reuse only the Fedora boot files in the pinned 0.4 lab ISO')
     parser.add_argument('--signed', type=Path, required=True, help='output of build.py sign-test')
     parser.add_argument('--app', type=Path, required=True, help='reproduced unsigned app RPM, release 1')
     parser.add_argument('--runtime', type=Path, required=True, help='reproduced unsigned runtime RPM')

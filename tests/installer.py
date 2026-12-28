@@ -42,6 +42,46 @@ class InstallerTest(unittest.TestCase):
         resolve.assert_called_once_with(self.work, False)
         parse.assert_called_once_with(b'fixture')
 
+    def test_previous_image_is_pinned_to_the_original_netinst(self):
+        media = self.work / 'previous.iso'
+        media.write_bytes(b'lab')
+        with patch.object(image, 'netinst', return_value='fresh') as fresh:
+            self.assertEqual(image.installer_media(self.work, None), 'fresh')
+            fresh.assert_called_once_with(self.work)
+            with self.assertRaisesRegex(ValueError, 'invalid input'):
+                image.installer_media(self.work, media)
+            spec = {'sha256': hashlib.sha256(b'lab').hexdigest(), 'bytes': 3,
+                    'netinst': image.SETTINGS['netinst']['sha256']}
+            with patch.dict(image.SETTINGS, previous_media=spec):
+                self.assertEqual(image.installer_media(self.work, media), media)
+                media.write_bytes(b'bad')
+                with self.assertRaisesRegex(ValueError, 'invalid input'):
+                    image.installer_media(self.work, media)
+                spec['netinst'] = 'other'
+                with self.assertRaisesRegex(ValueError, 'different netinst'):
+                    image.installer_media(self.work, media)
+
+    def test_menu_stops_without_selecting_an_entry(self):
+        log = self.work / 'menu.serial.log'
+        log.write_bytes(installer.SERIAL_ENTRY)
+        proc = Mock(spec=sp.Popen, **{'poll.return_value': None, 'wait.return_value': 0})
+        order = []
+
+        @contextmanager
+        def qmp(work):
+            def command(name, **args):
+                order.append(name)
+                if name == 'screendump':
+                    self.assertEqual(Path(args['filename']), work / 'menu.ppm')
+                if name == 'query-blockstats':
+                    return qemu_stats(counters())
+            yield command
+
+        with patch.object(installer, 'qmp', qmp), patch('sys.stdout', new=StringIO()):
+            installer.menu_only(self.work, proc, log, timeout=1)
+        self.assertEqual(order, ['stop', 'query-blockstats', 'screendump', 'quit'])
+        self.assertFalse((self.work / 'install.passed').exists())
+
     def test_packages_only_fetch_key_and_verify_retained_lock_offline(self):
         with patch.object(image_inputs, 'netinst', side_effect=AssertionError('unexpected ISO access')), \
                 patch.object(image_inputs, 'resolve', return_value=b'fixture') as resolve, \

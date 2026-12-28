@@ -24,6 +24,7 @@ Item {
         {name: "Displays", action: "displays", keywords: "monitor output scale resolution", symbol: "monitor"},
         {name: "Overview", action: "overview", keywords: "windows workspaces", symbol: "columns-2"},
         {name: "Calendar", action: "calendar", keywords: "date today", symbol: "calendar"},
+        {name: "Clipboard and emoji", action: "clipboard", keywords: "super+v history paste copy symbols pins کلیپ‌بورد ایموجی کپی نماد", symbol: "copy"},
         {name: "Notifications", action: "notifications", keywords: "history messages", symbol: "bell"},
         ...(Live.tray ? [{name: "System tray", action: "tray", keywords: "background apps status", symbol: "grid-2x2"}] : []),
         {name: "Notes", action: "notes", keywords: "scratchpad", symbol: "sticky-note"},

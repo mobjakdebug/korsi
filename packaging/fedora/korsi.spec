@@ -1,20 +1,21 @@
 # Local development RPM. The original Korsi source has no project-wide
 # distribution license yet. See THIRD_PARTY.md for the bundled material.
-%global upstream_version 0.6.0-dev.2
+%global upstream_version 0.6.0-dev.3
 %global private_dir %{_libexecdir}/korsi
 %global debug_package %{nil}
 
 Name:           korsi
-Version:        0.6.0~dev.2
+Version:        0.6.0~dev.3
 Release:        %{?korsi_test_release}%{!?korsi_test_release:1}%{?dist}
 Summary:        Korsi Software, Essentials, Lahaf Studio and the desktop preview
-License:        LicenseRef-Korsi-local-test AND OFL-1.1 AND GPL-3.0-only AND CC-BY-4.0 AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0
+License:        LicenseRef-Korsi-local-test AND OFL-1.1 AND GPL-3.0-only AND CC-BY-4.0 AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0 AND HPND-sell-variant
 URL:            https://github.com/mobjakdebug/korsi
 Source0:        korsi-%{upstream_version}.tar.gz
 Source1:        korsi-crates-%{upstream_version}.tar.gz
 ExclusiveArch:  x86_64
 
 BuildRequires:  cargo rust gcc binutils desktop-file-utils diffutils tar gzip redhat-rpm-config
+BuildRequires:  gcc-c++ pkgconf-pkg-config qt6-qtbase-devel wayland-devel wayland-protocols-devel
 Requires:       korsi-quickshell%{?_isa} = 0.3.2
 Requires:       bash coreutils glib2 fontconfig shared-mime-info
 Requires:       qt6-qtimageformats qt6-qtsvg
@@ -49,7 +50,8 @@ export RUSTFLAGS="-C linker=/usr/bin/gcc -C link-arg=-fuse-ld=bfd --remap-path-p
 %install
 dst=%{buildroot}%{private_dir}
 install -d "$dst"/{session,tools} %{buildroot}%{_bindir}
-install -m 755 korsi target/release/korsi-core "$dst"
+install -m 755 korsi target/release/korsi-core target/release/korsi-clipboard "$dst"
+cp %{_datadir}/wayland-protocols/staging/ext-data-control/ext-data-control-v1.xml .
 ln -s ../libexec/korsi/korsi %{buildroot}%{_bindir}/korsi
 install -m 644 Preview.qml shell.qml session.qml essentials.qml software.qml UtilityHost.qml "$dst"
 cp -a apps assets essentials forma lahaf settings shell themes "$dst"
@@ -75,6 +77,7 @@ done
 %check
 export CARGO_HOME="$PWD/.cargo-home" CARGO_NET_OFFLINE=true
 export RUSTFLAGS="-C linker=/usr/bin/gcc -C link-arg=-fuse-ld=bfd --remap-path-prefix=$PWD=/usr/src/korsi"
+bash tools/clipboard.sh --test
 cargo test --locked --offline --release
 desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Preview.desktop
 desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Essentials.desktop
@@ -87,7 +90,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Software.de
 
 %files
 %doc README.md
-%license THIRD_PARTY.md crate-notices
+%license THIRD_PARTY.md crate-notices ext-data-control-v1.xml
 %dir %{private_dir}
 %{private_dir}/apps/
 %{private_dir}/assets/
@@ -105,6 +108,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Software.de
 %{private_dir}/Preview.qml
 %{private_dir}/korsi
 %{private_dir}/korsi-core
+%{private_dir}/korsi-clipboard
 %{private_dir}/package-release
 %{private_dir}/session.qml
 %{private_dir}/shell.qml
@@ -117,6 +121,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Software.de
 %{_datadir}/icons/hicolor/scalable/apps/org.korsi.Software.svg
 
 %changelog
+* Mon Dec 28 2026 Korsi development <192719139+mobjakdebug@users.noreply.github.com> - 0.6.0~dev.3-1
+- Add an opt-in Super+V history, persistent pins and offline emoji in nested Niri.
+
 * Mon Dec 28 2026 Korsi development <192719139+mobjakdebug@users.noreply.github.com> - 0.6.0~dev.2-1
 - Select the newest Fedora build across architectures in the catalog and package reviews.
 

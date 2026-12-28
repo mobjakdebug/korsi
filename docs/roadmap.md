@@ -4,7 +4,7 @@
 
 ## 0.6 · Software catalog
 
-**Development build: `0.6.0-dev.2`.** [Software](software.md#browse-fedora) opens on the catalog. Find an app without supplying a link, installer or exact package name. [Illustrated Persian guide](essentials-fa.md) · [Validation and measurements](testing.md#fedora-software-catalog)
+**Development build: `0.6.0-dev.3`.** Try [Clipboard and emoji](clipboard.md) with **Super+V** in the nested desktop. [Software](software.md#browse-fedora) opens on the offline catalog. [Illustrated Persian guides](essentials-fa.md) · [Validation and measurements](testing.md#fedora-software-catalog)
 
 | Step | Delivered | Verification |
 | --- | --- | --- |
@@ -15,6 +15,14 @@
 | 5 · Version selection | Compare RPM versions when a package changes architecture between release and updates. | [Independent snapshot check](testing.md#version-selection) matched all 68,642 records after correcting two older builds. |
 
 Next: measure first launch and search on a low-memory workstation, test fresh and stale mirrors from Iranian networks, and repeat setup under normal workstation authentication. Keep broader application compatibility and the [physical desktop checks](testing.md#workstation-validation) open before Aurora.
+
+### Clipboard and test images
+
+- [x] **Super+V** opens [text and image history](images/live-clipboard-history.webp), pins, [offline emoji](images/live-clipboard-fa.webp) and symbols. Keep recording opt-in, retain only pinned copies across restarts and provide pause and clear controls. [English](clipboard.md) · [فارسی](clipboard-fa.md)
+- [x] Check [copy and paste](testing.md#clipboard-history) across real nested clients and fresh sessions, including image pixels, marked-sensitive offers, simulated lock and sleep, safe mode and Persian half-space.
+- [x] Add a [short UEFI menu check](../iso/README.md#test-installation-on-disposable-disks) for local builds and allow reuse of verified Fedora boot files from the original lab image.
+- [ ] Test more applications, real host shortcuts, screen readers and physical suspend. Complete a disposable offline installation and first boot, and check recovery before distributing a test image.
+- [ ] Before a public pre-1.0 ISO, decide the project license, collect corresponding sources and notices, review firmware and Fedora trademarks, and replace disposable signing keys with a release process.
 
 ## 0.5 · Korsi Essentials
 
@@ -107,6 +115,6 @@ Before declaring 0.4 ready, record [workstation results](testing.md#workstation-
 
 The [offline installer experiment](../iso/README.md) uses Fedora's Anaconda and Niri. The [desktop trials](testing.md#optional-desktop-workflows) cover both application menus, [dragging a picture into the viewer](images/trial-drop.webp) and [six wallpaper thumbnails](images/trial-wallpapers.webp). Thunar copied files across filesystems, undid a move and offered **Copy Here** after a rapid right-button drag. Ctrl-drag moved the file in the lab, so we recommend Ctrl+C and Ctrl+V for copying. Thunar, Ristretto and Tumbler stay optional. Together they would add 65 RPMs and 84.6 MiB of logical files to the pinned package set.
 
-The source now preserves keyboard selection after an unchanged launcher refresh. The installer test image was built before that fix. The [timing](testing.md#nested-timing-observations) and [idle resource readings](testing.md#nested-idle-measurements) cover nested processes with software graphics. Whole-system and workstation measurements remain separate checks.
+The source preserves keyboard selection after an unchanged launcher refresh. The original 0.4 installer image was built before that fix. The [timing](testing.md#nested-timing-observations) and [idle resource readings](testing.md#nested-idle-measurements) cover nested processes with software graphics. Whole-system and workstation measurements remain separate checks.
 
 Keep the desktop usable offline, without telemetry, advertising, mandatory accounts or bundled AI. Require explicit user action for system changes. No milestone should silently install software, replace another desktop or perform disk maintenance.

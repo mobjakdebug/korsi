@@ -2,7 +2,7 @@
 
 Run these commands from the repository root. The checks use disposable configuration paths. There is no requirement to replace your session or change real device settings.
 
-[Fedora software catalog](#fedora-software-catalog) · [Software validation](#software-validation) · [Upgrades and rollback](#signed-upgrades-and-rollback) · [Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
+[Clipboard history](#clipboard-history) · [Fedora software catalog](#fedora-software-catalog) · [Software validation](#software-validation) · [Upgrades and rollback](#signed-upgrades-and-rollback) · [Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
 
 ## Routine checks
 
@@ -20,6 +20,7 @@ Run these commands from the repository root. The checks use disposable configura
 | --- | --- |
 | [`tst_assets.qml`](../tests/tst_assets.qml) | Identity and app imagery, all 24 wallpaper files and sizes, palette and accent contrast |
 | [`tst_forma.qml`](../tests/tst_forma.qml) | Font loading and pointer/keyboard control interaction |
+| [`tst_clipboard.qml`](../tests/tst_clipboard.qml) | Consent, text and image previews, search, pinning, deletion, pause, clear confirmation, RTL, compact sizing, high contrast, selection and stale replies |
 | [`tst_models.qml`](../tests/tst_models.qml) | Catalog, strict JSON, schema migration, grouped edits, bounded history, widget fitting, library limits, rollback, measurement lifecycle, notifications, tasks and calculator grammar |
 | [`tst_desktop.qml`](../tests/tst_desktop.qml) | Preview comparison, dragging, keyboard alternatives, returning to open profile editors, Settings search and conflicts, history, measurement, modal focus, launcher, apps, notes, workspaces, dock positions and compact Studio |
 | [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, gestures, bar and dock, launcher position and focus, catalog refresh during selection, recent documents, notification and device focus, Settings and Studio confirmations, audio preference and hotplug, portal handoff, session actions, lock hints, interrupted scale changes, keyboard navigation and screen removal |
@@ -36,6 +37,22 @@ Run these commands from the repository root. The checks use disposable configura
 | [`tests/installer.py`](../tests/installer.py) | Package inventory, optional app costs, GRUB confirmation flags, Kickstart checksums and key selection, serial markers, disk write and discard counters, rejection order, offline boot, guest clock, file-backed RAM, shared Btrfs storage and Linux resource counters |
 
 For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. Use a physical workstation for hardware measurements.
+
+## Clipboard history
+
+The [Super+V guide](clipboard.md) describes what the picker stores. For a source checkout, use the [native build requirements](clipboard.md#building-from-source) and [nested session dependencies](#nested-niri-session). The separate clipboard flow needs PySide6 with Qt Widgets and Wayland. It uses `.venv/bin/python` when available; set `KORSI_TEST_PYSIDE` to choose another interpreter. Add `--services` for the private login fixture.
+
+```sh
+./tools/clipboard.sh --test
+./tools/session-check.sh --clipboard
+./tools/session-check.sh --clipboard --services --capture build/clipboard
+.venv/bin/python tools/screenshots.py --clipboard build/clipboard
+```
+
+- The [native test](../tests/clipboard_history.cpp) uses a temporary state directory without a display. It checks opt-in, duplicate promotion, pin and byte limits, restarts, whitespace, invalid text, oversized inputs, PNG, JPEG, WebP when available, clearing, exclusive ownership, failed saves, replacement files, permissions, links and damaged JSON. The minimal Fedora builder lacks the WebP plugin. The Qt 6.9.3 development installation exercised all three formats.
+- The [Wayland test](../tests/clipboard_session.py) uses synthetic copies, isolated XDG directories, Niri 26.04 and Quickshell 0.3.2. A [separate Qt app](../tests/clipboard_client.py) offers text, a 512 × 288 picture and a password-marked copy, then exits. A new instance receives **Ctrl+V**. We checked text and all RGBA pixels, both shortcuts, launcher access, the rocket emoji and U+200C. The seven screenshots show the disposable nested display cropped around the panel.
+- Pre-consent, marked-sensitive and paused copies stayed out of search. The state file and directory had modes `0600` and `0700`. Safe mode pasted an emoji and left the file byte-identical. A new session restored the preference and both pins, discarded an unpinned copy and removed the saved text on request. Simulated `LockedHint` and `PrepareForSleep` events dismissed the panel and excluded new copies until wake. These are virtual service checks. Verify host keyboard grabs, real lock and suspend behavior, screen readers and additional apps on a workstation.
+- The Qt suite also exercises a 398 × 464 host, Persian navigation and a change of selection while pinning. In Essentials, a separate expanded file-list test could send Page Down before the layout caught up. The test now waits for expansion and window polish before measuring the round trip. Twelve focused repeats passed on Qt 6.9.3.
 
 ## Fedora software catalog
 
@@ -521,6 +538,7 @@ Development machines can supply local tools under `build/qt/bin/` and `build/way
 | `--audio` | PipeWire, `pw-metadata`, `wpctl` and the Quickshell PipeWire module. A private server provides two null sinks for speakers and headphones. Temporary stand-ins record brightness and power requests, deny changes, return malformed data and simulate a stalled utility. |
 | `--services` | Includes `--audio`. Add the Networking, Bluetooth, UPower and SystemTray modules, Python D-Bus, PyGObject and python-dbusmock. `KORSI_DBUS_PYTHON` selects the fixture interpreter. Tests private activation, login and portal integration, radio changes, battery state and service loss. When `/usr/bin/nmcli` is installed, it also checks Connection against the private bus. A [StatusNotifier client](../tests/tray.py) exercises the tray and its nested menu. |
 | `--xwayland` | Xwayland, Xwayland Satellite (tested with 0.8.3) and `xmessage`. Checks that the X11 window appears inside Niri. |
+| `--clipboard` | Run the dedicated [clipboard test](#clipboard-history) instead of the general session flow. Optionally combine with `--services` and `--capture DIR`. |
 | `--capture DIR` | Save PNGs from the nested Wayland output, including the last visible state on failure. Choose a directory under `build/`. |
 
 The default Qt Quick renderer for this test is software. `KORSI_TEST_RENDERER=opengl` selects the OpenGL path using Mesa software rendering. Neither mode measures graphics hardware performance.
@@ -780,13 +798,15 @@ python3 -m venv .venv
 
 `readme_art.py` builds the README banner from the folded K, Inter, the Fold wallpaper and the Studio window in `docs/images/lahaf.webp`. It also builds the two wallpaper strips for light and dark color schemes. Run it again after refreshing the screenshots or artwork. If Studio’s default size or position changes, adjust the crop in `banner()`.
 
+To regenerate the picker, save [`@twemoji/svg` 15.0.0](https://registry.npmjs.org/@twemoji/svg/-/svg-15.0.0.tgz) as `build/svg-15.0.0.tgz`, then run `.venv/bin/python tools/emoji.py build/svg-15.0.0.tgz`. The script verifies the pinned SHA-512 before reading the SVGs in [picker order](../shell/models/Characters.js). CairoSVG 2.9.1 and Pillow 13.0.0 reproduced the 148,692-byte sheet and [package license](../assets/emoji/LICENSE) byte for byte. See [artwork credit](../THIRD_PARTY.md#bundled-icons).
+
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.6.0-dev.2.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
+`./tools/build.sh --source` creates `build/korsi-0.6.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, clipboard helper source, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helpers for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source
-sha256sum build/korsi-0.6.0-dev.2.tar.gz > build/source.sha256
+sha256sum build/korsi-0.6.0-dev.3.tar.gz > build/source.sha256
 ./tools/build.sh --source
 sha256sum --check build/source.sha256
 ```

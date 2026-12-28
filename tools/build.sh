@@ -6,7 +6,9 @@ cd -- "$(dirname -- "$0")/.."
 export LC_ALL=C
 ./tools/catalog.sh --check
 case ${1:-release} in
-    release) exec cargo build --release --locked ;;
+    release)
+        bash tools/clipboard.sh --if-available
+        exec cargo build --release --locked ;;
     --source) ;;
     *) echo 'Usage: ./tools/build.sh [--source]' >&2; exit 2 ;;
 esac
@@ -19,6 +21,7 @@ files=(
     essentials.qml software.qml UtilityHost.qml essentials/*.{qml,js,py} essentials/fedora45.txt.gz
     session/*.qml session/host/*.qml session/*.{sh,py} session/bin/korsi-panel session/niri.kdl
     core/Cargo.toml core/{src,tests}/*.rs
+    clipboard/*.{cpp,h} assets/emoji/{twemoji.webp,LICENSE}
     {apps,forma,lahaf,settings,shell,shell/components,shell/host,shell/models,shell/panels}/*.qml
     {forma,lahaf,settings,shell/models}/qmldir shell/models/*.js themes/{aurora.json,Catalog.js}
     assets/brand/*.{ico,svg,txt} assets/fonts/*.{ttf,txt} assets/shadow.png
@@ -28,7 +31,7 @@ files=(
     iso/{grub.cfg,image.py,image_inputs.py,inputs.json,kickstart.ks,measure.py,media.txt,vm_test.py}
     packaging/fedora/{*.spec,*.desktop,*.py,*.sh,inputs.json,cloud-packages.txt}
     docs/*.md docs/images/*.webp
-    tests/*.{qml,py,rs} tools/*.{sh,py} tools/requirements-art.txt
+    tests/*.{qml,py,rs,cpp} tools/*.{sh,py} tools/requirements-art.txt
 )
 for file in "${files[@]}"; do
     [[ -f $file && ! -L $file ]] || { echo "Expected a source file: $file" >&2; exit 1; }

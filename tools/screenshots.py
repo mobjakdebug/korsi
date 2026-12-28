@@ -77,17 +77,23 @@ class Preview:
         print(path.relative_to(ROOT))
 
 
-def convert_session(directory):
+def convert_session(directory, clipboard=False):
     names = ['settings', 'edge', 'focus', 'canvas', 'launcher', 'notifications', 'banner', 'fractional',
              'performance', 'shortcuts', 'recovery', 'session', 'displays', 'try-scale',
              'preferences', 'preferences-keyboard', 'preferences-access']
     # This capture needs the private two-output server and an AT-SPI client.
     if (directory / 'preferred-sound.png').is_file():
         names.append('preferred-sound')
+    if clipboard:
+        names = ['clipboard-' + tab for tab in ('start', 'history', 'search', 'pins', 'emoji', 'fa', 'symbols')]
     for name in names:
         image = QImage(str(directory / (name + '.png')))
         if (image.width(), image.height()) != (1280, 800):
             raise RuntimeError(f'Missing or unexpected {name}.png in {directory}')
+        if clipboard:
+            # Include the wallpaper around the 496 × 568 panel. Keep the
+            # labels legible in two-column guides without the rest of Niri.
+            image = image.copy(346, 92, 588, 624)
         path = IMAGES / ('live-' + name + '.webp')
         if not image.save(str(path), 'WEBP', 96):
             raise RuntimeError(f'Could not save {path}')
@@ -96,12 +102,16 @@ def convert_session(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--session', type=Path, metavar='DIR', help='Convert PNGs from tools/session-check.sh --capture DIR')
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument('--session', type=Path, metavar='DIR', help='Convert PNGs from tools/session-check.sh --capture DIR')
+    sources.add_argument('--clipboard', type=Path, metavar='DIR', help='Convert the separate --clipboard captures')
     options = parser.parse_args()
     app = QGuiApplication(['korsi', 'customize'])
     IMAGES.mkdir(parents=True, exist_ok=True)
     if options.session:
         return convert_session(options.session)
+    if options.clipboard:
+        return convert_session(options.clipboard, clipboard=True)
     view = Preview()
     frame = view.find('window-studio')
     if frame.mapRectToScene(frame.boundingRect()).getRect() != (164, 118, 1112, 632):

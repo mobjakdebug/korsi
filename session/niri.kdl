@@ -29,7 +29,9 @@ binds {
     Mod+Q repeat=false { close-window; }
     Mod+F repeat=false { maximize-column; }
     Mod+Shift+F repeat=false { fullscreen-window; }
-    Mod+V repeat=false { toggle-window-floating; }
+    Super+V repeat=false hotkey-overlay-title="Clipboard and emoji" { spawn "korsi-panel" "clipboard"; }
+    Alt+Shift+V repeat=false hotkey-overlay-title="Clipboard (alternate)" { spawn "korsi-panel" "clipboard"; }
+    Alt+V repeat=false { toggle-window-floating; }
     Mod+Left { focus-column-left; }
     Mod+Right { focus-column-right; }
     Mod+Up { focus-workspace-up; }

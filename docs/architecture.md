@@ -1,6 +1,6 @@
 # Korsi Desktop 0.6 architecture
 
-This describes the `0.6.0-dev.2` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
+This describes the `0.6.0-dev.3` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
 
 ## Entry points
 
@@ -13,10 +13,10 @@ This describes the `0.6.0-dev.2` development build. The [roadmap](roadmap.md) li
 | `./korsi essentials` | A separate Quickshell window with six pages | Per-user preferences; short-lived helpers for mirrors, packages and storage |
 | `./korsi software [FILE]` | Separate installer, catalog and app library window | The same preferences and package bridge; optional per-user compatibility tools |
 | `./korsi essentials --safe-mode` | The same window with temporary defaults | Skips saved preferences and design; cache-only package reads, no changes |
-| `./korsi session` | Quickshell layers on nested Niri | Stored design, library and dock, real apps, private notification bus |
+| `./korsi session` | Quickshell layers on nested Niri | Stored design, library and dock, real apps, private notification bus, optional [clipboard history](#clipboard-history) |
 | `./korsi session --devices` | Same Niri session | Adds supported host controls and optional logind integration |
 | `./korsi session --accessibility` | Same Niri session | Connects the shell and nested applications to the local host AT-SPI bus |
-| `./korsi safe-mode` / `./korsi session --safe-mode` | Windowed preview / nested shell | Temporary defaults, in-memory copies, JSON text exchange and temporary pins in Niri |
+| `./korsi safe-mode` / `./korsi session --safe-mode` | Windowed preview / nested shell | Temporary defaults, in-memory copies, JSON text exchange and temporary dock pins in Niri; clipboard history stays off |
 
 Safe mode skips the Korsi stores and process sampler. The nested shell still uses the Rust helper for compositor IPC, temporary KDL, application discovery and launching. Safe mode and `--devices` are mutually exclusive. Applications you start still have their usual permissions and can save their own data.
 
@@ -138,6 +138,16 @@ The dock matches running apps by desktop ID, startup class or ID suffix. Separat
 When the Quickshell SystemTray module is available, [`Tray.qml`](../session/host/Tray.qml) watches StatusNotifier items on the private bus. The tray button appears when an app registers. `Alt+T` opens the tray even when empty. Click a row or press Enter to activate it. Right-click or press Right to open a menu, then Left or Backspace to return to the previous selection. Each page remembers its own row and keeps its menu open while a submenu is visible. Up, Down, Home and End skip separators and disabled entries. Host tray apps stay with their original session.
 
 [`recent.rs`](../core/src/recent.rs) reads `$XDG_DATA_HOME/recently-used.xbel` (usually `~/.local/share/recently-used.xbel`) only when **Recent** is selected. It limits input to 4 MiB, skips private bookmarks, remote URIs, executables, `.desktop` files and symlink entries, and shows up to 12 distinct existing files. It checks membership again before `gio open`. Leaving Recent clears the QML list; Korsi keeps no separate document history.
+
+### Clipboard history
+
+`Super+V`, `Alt+Shift+V` and the launcher open [one panel](../session/ClipboardPanel.qml). It uses Forma, toggles English and Persian locally and searches [offline characters](../shell/models/Characters.js) and short plain-text previews. Selecting a result sets the active clipboard and returns focus. The destination application handles Paste.
+
+1. [ClipboardBridge](../session/host/ClipboardBridge.qml) starts `korsi-clipboard` on first opening, or at shell startup when a state file exists. Safe mode and builds without the helper keep just the character picker via Quickshell’s clipboard setter. There is no system service. The menu works without `--devices`.
+2. The [C++17 helper](../clipboard/main.cpp) uses Qt Core and Gui with a private Wayland connection on the nested display. `ext_data_control_manager_v1` supplies text and image offers on the first seat even when the panel is closed. It ignores primary selection, the initial selection, recognized sensitive hints, Korsi’s own offers and new copies while disabled. A reported lock or sleep cancels the reader and hides the menu. These signals require [host integration](#host-locking-and-sleep).
+3. A new selection supersedes any unfinished read. Nonblocking pipes have a five-second deadline and at most eight concurrent outgoing transfers. The helper prefers PNG, JPEG or WebP to a text alternative. It checks dimensions before decoding, retains PNG or converts a still to PNG and creates a thumbnail no larger than 96 × 72. Text is validated as UTF-8 and retained byte for byte. [Limits and supported types](clipboard.md#memory-and-privacy) apply to retained payloads; decode buffers, previews and the active clipboard can use additional memory.
+4. [History](../clipboard/history.h) deduplicates by content and dimensions, keeps stable IDs and evicts old unpinned items first. The private JSON pipes carry actions, IDs and selected characters. Only an open menu receives rows, with a thumbnail or a simplified text preview of up to 512 UTF-16 code units. [Clips](../shell/models/Clips.qml) clears them on close and rejects late replies from earlier openings. Clipboard values stay out of launcher arguments, diagnostics and the shell’s public IPC state.
+5. A single writer owns `$XDG_STATE_HOME/korsi/clipboard/state.json` (default `~/.local/state/korsi/clipboard/state.json`). Version 1 records `enabled` and pins with type, timestamp and base64 payload. **This is unencrypted.** The helper verifies private ownership, permissions, size and structure, uses a writer lock, checks for file changes and commits with `QSaveFile`. A failed save leaves the previous pins intact. A failed pause still stops capture in memory and reports that the preference could not be saved.
 
 ### Korsi Settings
 

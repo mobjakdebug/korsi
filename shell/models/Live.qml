@@ -166,7 +166,7 @@ QtObject {
     function toggle(name, screen = "") {
         if (Designs.browsing && name === "studio") { Designs.cancelBrowse(); return }
         if (asleep || Profiles.busy) return
-        if (!["launcher", "quick", "settings", "notifications", "calendar", "studio", "session", "notes", "tray", "context", "displays"].includes(name)) return
+        if (!["launcher", "clipboard", "quick", "settings", "notifications", "calendar", "studio", "session", "notes", "tray", "context", "displays"].includes(name)) return
         if (Displays.trial) { Displays.decide(false); return }
         if (name === "tray" && !tray) { message("System tray support is unavailable."); return }
         // Moving between Settings and Studio continues editing the same draft.
@@ -181,6 +181,7 @@ QtObject {
     }
 
     onPanelChanged: {
+        if (panel !== "clipboard") Clips.close()
         if (panel === "launcher") refreshApps()
         else recent = false
         if (panel === "displays") {

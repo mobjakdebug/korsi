@@ -1,6 +1,6 @@
 # 0.6 · Korsi Software
 
-**0.6.0-dev.2** opens directly to a bilingual Fedora catalog. Pick an app, language or package. Software and [Essentials](essentials.md) share the catalog, mirror settings, [dependency estimates](#estimate-total) and applied Lahaf theme. [راهنمای فارسی](essentials-fa.md)
+**0.6.0-dev.3** opens directly to a bilingual Fedora catalog. Pick an app, language or package. Software and [Essentials](essentials.md) share the catalog, mirror settings, [dependency estimates](#estimate-total) and applied Lahaf theme. [راهنمای فارسی](essentials-fa.md)
 
 [![Korsi Software showing Discover, the language collection and everyday apps](images/catalog-en.webp)](images/catalog-en.webp)
 

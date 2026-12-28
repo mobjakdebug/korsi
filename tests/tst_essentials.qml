@@ -455,6 +455,10 @@ Item {
             tryVerify(() => control("cancel-review").activeFocus)
             compare(control("batch-list").text, files.join("\n"))
             const pane = control("utility-scroll")
+            // The focused button moves before the column's implicit height
+            // catches up. PageDown must run against the expanded document.
+            tryVerify(() => pane.contentHeight > pane.height * 3)
+            verify(waitForPolish(host.Window.window))
             const initial = pane.contentY
             keyClick(Qt.Key_PageDown)
             verify(pane.contentY > initial)

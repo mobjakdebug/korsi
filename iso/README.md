@@ -1,12 +1,12 @@
 # Offline Fedora 45 installer
 
-This experimental image targets a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials, Software and the optional `korsi session` command. The current examples target **0.6.0-dev.2**. The [recorded ISO and Anaconda tests](../docs/testing.md#fedora-45-rpm-and-installer-validation) cover the earlier **0.4.0-dev.3** image, which predates Essentials and Software. A completed installation and first boot remain unverified.
+This experimental image targets a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials, Software and the optional `korsi session` command with [Super+V](../docs/clipboard.md). The current examples target **0.6.0-dev.3**. The [recorded Anaconda tests](../docs/testing.md#fedora-45-rpm-and-installer-validation) cover the earlier **0.4.0-dev.3** image, which predates Essentials and Software. A completed installation and first boot remain unverified.
 
 **Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
 
 ## Prepare the cache and build offline
 
-From the repository root, use a regular user account. Prepare the two unsigned release-1 RPMs and the release-2 test app using the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds), then sign copies using [`sign-test`](../packaging/README.md#sign-disposable-copies). Use the same cache for the image inputs. The input tool needs Python 3.12+ with `hawkey`, GnuPG and RPM tools. The image builder also needs `rpm2cpio`, `cpio`, `xorriso`, `createrepo_c`, `mkfs.fat` and `mtools`. For package development, use the [offline DNF5 checks](../packaging/README.md#offline-essentials-transactions) to skip the ISO and emulator.
+From the repository root, use a regular user account. Prepare the two unsigned release-1 RPMs using the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds), then sign copies using [`sign-test`](../packaging/README.md#sign-disposable-copies). The release-2 test app is optional for ISO builds. Use the same cache for the image inputs. The input tool needs Python 3.12+ with `hawkey`, GnuPG and RPM tools. The image builder also needs `rpm2cpio`, `cpio`, `xorriso`, `createrepo_c`, `mkfs.fat` and `mtools`. For package development, use the [offline DNF5 checks](../packaging/README.md#offline-essentials-transactions) to skip the ISO and emulator.
 
 The 0.4 lab app RPM was built from source commit `989c40664518debff16b4a105030077cdd5be319`, before the [launcher selection fix](../docs/testing.md#application-menus) and the installer sources were added. To reproduce that unsigned RPM, use the 0.4 builder and spec, make the source archive from that commit with `SOURCE_DATE_EPOCH=1798329600`, then pass it to the RPM builder with `--source`. Its SHA-256 is `058cb2d779ee97c4c56299cea2632b372c313de8b43f415552ec04cc540f62f9`.
 
@@ -18,13 +18,15 @@ python3 -B iso/image_inputs.py --cache "$cache" --fetch
 
 Omit `--fetch` to verify an existing cache without networking. The tool checks the Fedora netinst image against Fedora's signed checksum, resolves the installed package set against the [pinned release metadata](../packaging/fedora/inputs.json) with weak dependencies disabled, and verifies RPM signatures and digests. The [installer pins](inputs.json) record the netinst image, the requested packages and the SHA-256 of the exact package lock. The ISO uses unmodified Fedora boot and stage2 binaries and includes their notices.
 
+If you retained the original 0.4.0-dev.3 lab ISO, you can avoid downloading the 1.26 GB netinst again. Add `--packages-only` to `image_inputs.py`, then pass `--previous-media /path/to/old.iso` to `image.py`. This option accepts only the exact [pinned lab image](inputs.json) made with this netinst. It reuses ten Fedora files, including the installer runtime, kernel, firmware boot tools and notices. The builder supplies new boot configuration, packages, verification keys and metadata, and records the previous image digest as `boot_files_from`. It never modifies the old ISO.
+
 Build twice with the same tools and **the same signed RPM copies**. Each `sign-test` run generates a fresh key and signatures. Use new output directories.
 
 ```sh
-iso=korsi-0.6.0-dev.2-fedora45-x86_64-uefi-lab.iso
+iso=korsi-0.6.0-dev.3-fedora45-x86_64-uefi-lab.iso
 for run in a b; do
   python3 -B iso/image.py --cache "$cache" --signed "$cache/signed" \
-    --app "$a/korsi-0.6.0~dev.2-1.fc45.x86_64.rpm" \
+    --app "$a/korsi-0.6.0~dev.3-1.fc45.x86_64.rpm" \
     --runtime "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm" \
     "$cache/installer-$run" || exit 1
 done
@@ -53,7 +55,15 @@ The JSON lists each selection's extra RPMs, compressed bytes (`rpm_bytes`) and l
 
 Install QEMU, `qemu-img`, x86-64 OVMF, `sfdisk` and `mke2fs`. Set `OVMF_CODE` and `OVMF_VARS` together if the firmware is installed outside the usual paths. The [VM harness](vm_test.py) uses software emulation and gives the guest two new disks and no network adapter. Use short, new work paths for the local sockets. The 20 GiB target is sparse; the second disk contains a filesystem and a preservation marker.
 
-The GRUB menu is on the firmware console. **Install Korsi on Fedora 45** uses the display. The QEMU harness selects **Install Korsi on Fedora 45 (serial console)** with the virtual keyboard so it can verify Anaconda's output on `ttyS0`.
+For a short boot check, stop at GRUB without choosing an installer entry:
+
+```sh
+python3 -B iso/vm_test.py --memory 1024 menu "$cache/installer-a/$iso" build/korsi-menu
+```
+
+The `menu` command checks for the serial entry, pauses the guest, requires zero writes and discards to both disks, saves `menu.ppm`, shuts QEMU down and checks both disk hashes. It creates no installation pass marker. This check covers firmware and GRUB only. Use a **different new directory** for an installation.
+
+The GRUB menu is on the firmware console. **Install Korsi on Fedora 45** uses the display. For `install` and `reject`, the QEMU harness selects **Install Korsi on Fedora 45 (serial console)** with the virtual keyboard so it can verify Anaconda's output on `ttyS0`.
 
 On a heavily contended software emulation host, run one guest at a time. If Anaconda times out starting its services, retry in a fresh work directory with `--icount` before `install` or `reject`. This switches to single-threaded TCG and an instruction-counted guest clock. `--timeout` sets the wait in host seconds; the default is 3,600. Use the default clock mode for installed guest measurements and record the emulator and host conditions.
 

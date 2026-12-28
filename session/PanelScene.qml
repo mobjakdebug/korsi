@@ -8,7 +8,7 @@ import "../shell/panels" as Panels
 
 FocusScope {
     id: scene
-    readonly property bool centered: Live.editingDesign || ["launcher", "session", "displays", "confirm", "notes"].includes(Live.panel)
+    readonly property bool centered: Live.editingDesign || ["launcher", "clipboard", "session", "displays", "confirm", "notes"].includes(Live.panel)
     readonly property int reserve: Session.barHeight + Session.margin + 8
     readonly property int available: height - reserve - 12
     focus: true
@@ -64,6 +64,7 @@ FocusScope {
             sourceComponent: {
                 switch (Live.panel) {
                 case "launcher": return launcher
+                case "clipboard": return clipboard
                 case "context": return contextMenu
                 case "quick": return quick
                 case "settings": return settings
@@ -81,7 +82,7 @@ FocusScope {
             // Search is a frequent keyboard action. Map at its final size and
             // opacity so the first keystroke never waits for the entrance.
             onLoaded: {
-                if (Live.panel === "launcher") {
+                if (Live.panel === "launcher" || Live.panel === "clipboard") {
                     enter.stop()
                     surface.scale = 1
                     surface.opacity = 1
@@ -113,6 +114,7 @@ FocusScope {
         }
     }
     Component { id: launcher; LiveLauncher {} }
+    Component { id: clipboard; ClipboardPanel {} }
     Component { id: contextMenu; Panels.ContextMenu { nested: true } }
     Component { id: quick; LiveSettings {} }
     Component { id: settings; Preferences.Settings { nested: true } }

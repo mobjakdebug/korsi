@@ -7,6 +7,7 @@
   <a href="docs/essentials-fa.md" lang="fa">راهنمای فارسی</a> ·
   <a href="#try-it-in-lahaf-studio">Lahaf Studio</a> ·
   <a href="#run-the-wayland-shell">Wayland shell</a> ·
+  <a href="#clipboard-and-emoji">Clipboard</a> ·
   <a href="#korsi-settings">Settings</a> ·
   <a href="#session-and-displays">Session &amp; displays</a> ·
   <a href="iso/README.md">Offline installer</a> ·
@@ -20,9 +21,9 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: [0.6 · Software catalog](docs/software.md#browse-fedora)** (`0.6.0-dev.2`). Open Software to browse apps, programming languages and **67,222 Fedora package names** offline. Refresh from your chosen mirrors when you want current versions, descriptions and download sizes. [See the development plan](docs/roadmap.md#06--software-catalog). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
+**New in `0.6.0-dev.3`: [Clipboard and emoji](#clipboard-and-emoji).** Press **Super+V** in the Korsi session to reuse text and images or find an emoji. The [Software catalog](docs/software.md#browse-fedora) also works offline with **67,222 Fedora package names**. [See the development plan](docs/roadmap.md#06--software-catalog). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
-The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [1.65 GiB lab image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3 and predates Essentials. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
+The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [original 1.65 GiB image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3. The updated builder targets 0.6.0-dev.3. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
 
 ## Four layouts
 
@@ -138,6 +139,8 @@ Open a page directly with **Ctrl+1** through **Ctrl+6**, or use **↑** and **�
 
 Use a regular user account inside your existing graphical session. A source checkout needs **Rust 1.89+** with Cargo. The session needs **Niri**, **Quickshell 0.3.2+** with Wayland and Notifications support, Qt’s Wayland plugin, `setsid`, `dbus-run-session`, `dbus-update-activation-environment` and `gio`. The [integration checks](docs/testing.md#nested-niri-session) use Niri 26.04. For X11 apps inside Niri, add Xwayland and [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite).
 
+For clipboard history, install [the Qt and Wayland development packages](docs/clipboard.md#building-from-source) before building. The script detects them automatically. Emoji and symbols also work without the history helper.
+
 ```sh
 ./tools/build.sh          # Cargo downloads dependencies on first use
 ./korsi doctor
@@ -152,6 +155,16 @@ Press **Alt+Space**, type the name of an installed app and press **Enter**. Move
 | Pin with `Ctrl+P`. Open local recent documents with `Ctrl+R`. | Review [banners](docs/images/live-banner.webp), use actions or mute interruptions. |
 
 **What changes on your machine?** Korsi uses a temporary Niri config and its own session bus. Applications run as your user with normal access to your files and may reuse an existing window. **Apply** saves the design shared with the Quickshell preview. Pinning saves favorites separately. Notes and notification history last until the shell closes.
+
+### Clipboard and emoji
+
+Press **Super+V** in `./korsi session`. If your other desktop takes the shortcut, use **Alt+Shift+V** or search for `clipboard` in **Alt+Space**. Choose **Turn on history** once, copy something in a nested app, then return with **Super+V**. Click a row or press **Enter** to put it on the clipboard. Press **Ctrl+V** in your app to paste.
+
+| History · text and images | Emoji · English and Persian search |
+| :---: | :---: |
+| [![Five recent copies including Persian text and a picture](docs/images/live-clipboard-history.webp)](docs/images/live-clipboard-history.webp) | [![Offline emoji grid in the Persian clipboard panel](docs/images/live-clipboard-fa.webp)](docs/images/live-clipboard-fa.webp) |
+
+The menu keeps up to **32 items** in memory. **Ctrl+P** pins a copy across restarts. Pinned content is **unencrypted**. Use **Pause** before copying secrets. All **128 emoji** and **32 symbols**, including the Persian half-space, work offline with history off. [Shortcuts, limits and privacy](docs/clipboard.md) · [راهنمای فارسی](docs/clipboard-fa.md)
 
 ### Korsi Settings
 
@@ -193,6 +206,7 @@ Niri uses <kbd>Alt</kbd> as its modifier when nested. These are the defaults. Yo
 | Shortcut | Action |
 | --- | --- |
 | `Alt+Space` | Search installed apps and desktop actions, or calculate `(14 + 7) × 2` |
+| `Super+V` / `Alt+Shift+V` | Clipboard history, pinned copies, emoji and symbols |
 | `Ctrl+P` / `Ctrl+R` | Pin or unpin the selected app / toggle Recent in the launcher |
 | `Alt+,` | Open Lahaf Studio or return from View desktop |
 | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+S` | Undo, redo or apply the design in Studio or Settings |
@@ -339,7 +353,9 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml), [Essentials](ess
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.6.0-dev.2.tar.gz
+./tools/clipboard.sh --test  # native history and storage, no display needed
+./tools/session-check.sh --clipboard  # copy and paste on a private display
+./tools/build.sh --source  # build/korsi-0.6.0-dev.3.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)

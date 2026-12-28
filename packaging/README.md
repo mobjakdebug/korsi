@@ -4,8 +4,8 @@ These RPMs are for **local x86-64 Fedora 45 development**. Use a disposable gues
 
 | RPM | Purpose |
 | --- | --- |
-| `korsi-0.6.0~dev.2-1.fc45.x86_64.rpm` | Installs the launcher, Rust helper, QML, Essentials bridge, artwork and **Lahaf Studio**, **Korsi Essentials** and **Korsi Software** desktop entries. |
-| `korsi-0.6.0~dev.2-2.fc45.x86_64.rpm` | The same application with a later RPM release number for upgrade and downgrade testing. |
+| `korsi-0.6.0~dev.3-1.fc45.x86_64.rpm` | Installs the launcher, Rust helper, Wayland clipboard helper, QML, Essentials bridge, artwork and **Lahaf Studio**, **Korsi Essentials** and **Korsi Software** desktop entries. |
+| `korsi-0.6.0~dev.3-2.fc45.x86_64.rpm` | The same application with a later RPM release number for upgrade and downgrade testing. |
 | `korsi-quickshell-0.3.2-1.fc45.x86_64.rpm` | Installs the private runtime under `/usr/libexec/korsi/quickshell`. Fedora's `/usr/bin/qs` and its configuration stay in place. |
 
 The Korsi packages own no login session entry or display-manager settings. Niri is optional. Installing Fedora's own `niri` RPM adds its **Niri** login option; `korsi session` explicitly starts a nested session inside your current desktop. Essentials uses Python 3, DNF5 and RPM. Foot and sudo enable interactive transactions on Wayland; `nmcli` supplies optional connection status. See [architecture](../docs/architecture.md#fedora-package-layout) for the launcher and storage behavior.
@@ -69,9 +69,11 @@ a="$cache/build-a"
 b="$cache/release-2"
 python3 -B packaging/fedora/build.py --cache "$cache" sign-test "$cache/signed" \
   "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm" \
-  "$a/korsi-0.6.0~dev.2-1.fc45.x86_64.rpm" \
-  "$b/korsi-0.6.0~dev.2-2.fc45.x86_64.rpm"
+  "$a/korsi-0.6.0~dev.3-1.fc45.x86_64.rpm" \
+  "$b/korsi-0.6.0~dev.3-2.fc45.x86_64.rpm"
 ```
+
+For the installer alone, omit the final release-2 argument. The upgrade tests still need both application versions.
 
 ## Offline Essentials transactions
 
@@ -80,7 +82,7 @@ Use the same unprivileged build account and install `createrepo_c`. With a fresh
 ```sh
 python3 -B iso/image_inputs.py --cache "$cache" --fetch --packages-only
 python3 -B packaging/fedora/transactions.py --cache "$cache" "$cache/signed" \
-  "$a/korsi-0.6.0~dev.2-1.fc45.x86_64.rpm"
+  "$a/korsi-0.6.0~dev.3-1.fc45.x86_64.rpm"
 ```
 
 The [harness](fedora/transactions.py) creates two `file://` repositories, a temporary Fedora filesystem and disconnected Bubblewrap namespaces. The first runs queries as an ordinary user. The second registers the 489 unpacked seed packages in a disposable RPM database, then uses DNF5 to install Foot and its missing dependency, install a signed local RPM, and install, upgrade, downgrade and remove Korsi. It runs without a host root account. The [test client](../tests/dnf5.py) supplies answers to the isolated DNF5 prompt in place of Foot and sudo. It checks signature failures, cancellation, exact versions and preservation of user data and existing configuration. Look for `KORSI_ESSENTIALS_DNF_PASS`. The seed skips system account creation and installation scripts; testing boot and interactive authorization takes a separate environment.
@@ -96,7 +98,7 @@ For the optional desktop check, prepare `guest-existing` and use `--desktop`. It
 ```sh
 python3 -B packaging/fedora/inputs.py --cache "$cache" --fetch guest-existing
 python3 -B packaging/fedora/transactions.py --desktop --cache "$cache" "$cache/signed" \
-  "$a/korsi-0.6.0~dev.2-1.fc45.x86_64.rpm"
+  "$a/korsi-0.6.0~dev.3-1.fc45.x86_64.rpm"
 ```
 
 After removal the harness reinstalls the signed pair. It starts Fedora’s Quickshell with a manual configuration, launches the three installed menu entries and checks an explicit nested Niri session on Sway. The desktop sees the recovered test home, installed files and read-only fixtures. Look for `KORSI_INSTALLED_DESKTOP_PASS`.

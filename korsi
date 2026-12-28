@@ -6,8 +6,10 @@ root=${launcher%/*}
 target=${CARGO_TARGET_DIR:-$root/target}
 if [[ $target != /* ]]; then target=$root/$target; fi
 backend=''
-version=0.6.0-dev.2
+version=0.6.0-dev.3
+clipboard=$target/release/korsi-clipboard
 if [[ -x $root/korsi-core ]]; then
+    clipboard=$root/korsi-clipboard
     backends=("$root/korsi-core")
 else
     backends=("$target/release/korsi-core" "$target/debug/korsi-core")
@@ -77,6 +79,7 @@ x86-64. Storage changes and package installs are off in a default nested session
 The session requires Quickshell 0.3.1+, Niri and korsi-core. --devices enables real
 system controls and host lock requests. Launched applications run as your user.
 Alt+P opens Settings. Alt+D opens Displays. Alt+Shift+S opens Session.
+Super+V or Alt+Shift+V opens Clipboard and emoji. History is opt-in.
 Host locking requires logind.
 --accessibility connects nested apps to the host AT-SPI bus and requires
 Quickshell 0.3.2+. This works independently of --devices.
@@ -268,6 +271,8 @@ if [[ $command_name == session ]]; then
     # Keep the host compositor, its configuration and its session bus untouched.
     unset NIRI_SOCKET NIRI_CONFIG WAYLAND_SOCKET QS_CONFIG_PATH KORSI_BRIGHTNESSCTL KORSI_POWERPROFILESCTL KORSI_GDBUS
     export KORSI_BACKEND="$backend" KORSI_QS="$runtime" KORSI_ROOT="$root" KORSI_DEVICES="$devices" KORSI_SAFE="$safe"
+    unset KORSI_CLIPBOARD KORSI_CLIPBOARD_START
+    if [[ $safe == 0 && -f $clipboard && -x $clipboard ]]; then export KORSI_CLIPBOARD="$clipboard"; fi
     export PATH="$root/session/bin:$PATH" NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY=1
     exec bash "$root/session/run.sh"
 fi
@@ -285,6 +290,11 @@ if [[ $command_name == doctor ]]; then
     done
     if [[ -z $backend ]]; then
         echo "Nested session: build korsi-core $version with ./tools/build.sh."
+    fi
+    if [[ -f $clipboard && -x $clipboard ]]; then
+        printf 'Clipboard history (opt-in): %s\n' "$clipboard"
+    else
+        echo 'Optional clipboard history absent. Build with bash tools/clipboard.sh.'
     fi
     if ! command -v xwayland-satellite >/dev/null || ! command -v Xwayland >/dev/null; then
         echo 'Optional X11 applications in Niri need Xwayland and xwayland-satellite.'

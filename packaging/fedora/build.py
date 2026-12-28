@@ -107,7 +107,9 @@ def build(args):
 
 
 def sign_test(args):
-    packages = [(args.runtime, 'runtime.rpm'), (args.first, 'app1.rpm'), (args.second, 'app2.rpm')]
+    packages = [(args.runtime, 'runtime.rpm'), (args.first, 'app1.rpm')]
+    if args.second:
+        packages.append((args.second, 'app2.rpm'))
     if args.previous:
         packages.append((args.previous, 'previous.rpm'))
     args.out.mkdir(parents=True)
@@ -125,7 +127,8 @@ gpg --batch --armor --export "$id" > local-test.asc
 mkdir "$GNUPGHOME/db"
 verify=(rpmkeys --dbpath "$GNUPGHOME/db" --define '_pkgverify_level all')
 "${verify[@]}" --import local-test.asc
-entries=('runtime.rpm korsi-quickshell 0.3.2-1.fc45' "app1.rpm korsi $KORSI_EVR-1.fc45" "app2.rpm korsi $KORSI_EVR-2.fc45")
+entries=('runtime.rpm korsi-quickshell 0.3.2-1.fc45' "app1.rpm korsi $KORSI_EVR-1.fc45")
+if [[ -f app2.rpm ]]; then entries+=("app2.rpm korsi $KORSI_EVR-2.fc45"); fi
 if [[ -f previous.rpm ]]; then entries+=('previous.rpm korsi 0.4.0~dev.3-1.fc45'); fi
 files=()
 for entry in "${entries[@]}"; do
@@ -157,8 +160,9 @@ def main():
     sign = sub.add_parser('sign-test', help='sign disposable copies for offline testing')
     sign.add_argument('--previous', type=Path, help='include the unsigned 0.4.0-dev.3 release-1 application')
     sign.add_argument('out', type=Path, help='new directory for signed test RPMs')
-    for option in ('runtime', 'first', 'second'):
+    for option in ('runtime', 'first'):
         sign.add_argument(option, type=Path)
+    sign.add_argument('second', type=Path, nargs='?', help='release-2 RPM for upgrade tests; omit for ISO-only builds')
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Run the build tools as a regular user')
     args.cache = args.cache.resolve()

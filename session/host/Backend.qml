@@ -186,6 +186,7 @@ Scope {
         Live.devicesRequested = !profile.safe && Quickshell.env("KORSI_DEVICES") === "1"
     }
     SessionBridge { python: profile.python; services: profile.services; core: root.core }
+    ClipboardBridge {}
     Loader {
         active: Live.devicesRequested
         source: "Devices.qml"

@@ -19,6 +19,7 @@ The Korsi wordmarks and installer lockup use outlined Inter lettering. The geome
 - [Lucide](assets/icons/lucide/): 73 unmodified SVGs from [`lucide-static` 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0). Copyright Lucide Contributors, with portions from Feather by Cole Bemis. See the [ISC notice](assets/icons/lucide/LICENSE) and [Feather MIT notice](assets/icons/lucide/FEATHER-LICENSE). Forma tints these files at display time.
 - [Papirus](assets/icons/papirus/): 50 unmodified 64 px SVG source files from [Papirus Icon Theme, revision `e37bfc3183`](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/tree/e37bfc3183379430e26bf46769c7e8cd715a8c10/Papirus/64x64), by Alexey Varfolomeev and the [Papirus contributors](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/blob/e37bfc3183379430e26bf46769c7e8cd715a8c10/AUTHORS), under the [GNU GPL v3](assets/icons/papirus/LICENSE). The folder icon comes from `places/folder-blue.svg`. All other filenames match the files under `apps/`.
 - [Rust logo with white outline](assets/icons/apps/rust-logo-white-outline.svg), unmodified, from the [Rust Project artwork collection](https://github.com/rust-lang/rust-artwork/tree/7b54b6689dc310db2f301d7bcda847f016bd447c/logo), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Rust logo and Rust and Cargo names are registered trademarks of the Rust Foundation. They identify the language and tools. Korsi is independent of the Rust Project and Rust Foundation.
+- [Twemoji](https://github.com/jdecked/twemoji) graphics by Twitter, Inc. and other contributors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [picker sheet](assets/emoji/twemoji.webp) and screenshots use 128 designs from [`@twemoji/svg` 15.0.0](https://www.npmjs.com/package/@twemoji/svg/v/15.0.0). Korsi [rasterizes the SVGs](tools/emoji.py) at 48 × 48 px and arranges them in a lossless WebP grid. The [MIT notice](assets/emoji/LICENSE) covers Samuel Kopp’s SVG package. The artwork retains the attribution license above.
 
 The [compressed list](essentials/fedora45.txt.gz) contains binary package names from the Fedora Project's Fedora 45 release. [Regenerate or verify it](tools/fedora_catalog.py) from the [pinned repository metadata](packaging/fedora/inputs.json). Package descriptions, versions and RPMs are fetched separately at the user's request.
 
@@ -41,6 +42,37 @@ The Rust workspace pins crate versions in [Cargo.lock](Cargo.lock). The Linux bu
 | Unlicense or MIT | `memchr` |
 
 Artwork regeneration uses NumPy, SciPy, Pillow, CairoSVG and fontTools. Integration checks use external tools including Weston, Sway, wtype, Xvfb, xdotool, Foot, Grim, libnotify, WirePlumber utilities, dbus-python, python-dbusmock, the GTK portal backend, AT-SPI, Fcitx 5, m17n and xmessage. The optional headless test builds inside a separate [Niri 26.04](https://github.com/niri-wm/niri/tree/v26.04) checkout (GPL-3.0-or-later) and links its libraries and dependencies. The Korsi source archive includes no runtime or test binaries.
+
+### Wayland clipboard protocol
+
+The [clipboard helper](clipboard/main.cpp) links to Qt Gui, Qt Core and `libwayland-client`. [Its build](tools/clipboard.sh) uses `wayland-scanner` to generate bindings from the installed [ext-data-control-v1.xml](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/ext-data-control/ext-data-control-v1.xml). The local application RPM ships the XML under `/usr/share/licenses/korsi/`. The protocol notice follows:
+
+```text
+Copyright © 2018 Simon Ser
+Copyright © 2019 Ivan Molodetskikh
+Copyright © 2024 Neal Gompa
+
+Permission to use, copy, modify, distribute, and sell this
+software and its documentation for any purpose is hereby granted
+without fee, provided that the above copyright notice appear in
+all copies and that both that copyright notice and this permission
+notice appear in supporting documentation, and that the name of
+the copyright holders not be used in advertising or publicity
+pertaining to distribution of the software without specific,
+written prior permission.  The copyright holders make no
+representations about the suitability of this software for any
+purpose.  It is provided "as is" without express or implied
+warranty.
+
+THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+```
 
 ## Local Fedora RPMs
 

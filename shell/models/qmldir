@@ -5,3 +5,4 @@ singleton Session 1.0 Session.qml
 singleton Live 1.0 Live.qml
 singleton Displays 1.0 Displays.qml
 singleton Alerts 1.0 Alerts.qml
+singleton Clips 1.0 Clips.qml

@@ -201,20 +201,33 @@ def screenshot(work, path):
         command('screendump', filename=str(path.resolve()))
 
 
-def select_serial(work, proc, log):
+def wait_for_menu(proc, log, timeout=180):
     start = time.monotonic()
-    # OVMF mirrors its firmware console to the emulated serial port. Use its
-    # virtual keyboard to select the entry before GRUB's default boots.
-    while time.monotonic() - start < 180 and proc.poll() is None:
+    # OVMF mirrors its firmware console to the emulated serial port.
+    while time.monotonic() - start < timeout and proc.poll() is None:
         if log.is_file() and SERIAL_ENTRY in log.read_bytes():
-            with qmp(work) as command:
-                for key in ('down', 'ret'):
-                    command('send-key', keys=[{'type': 'qcode', 'data': key}], **{'hold-time': 80})
-                    time.sleep(0.2)
-            print('Selected the serial GRUB entry.', flush=True)
             return
         time.sleep(0.1)
     raise RuntimeError(f'Did not see the GRUB menu on the OVMF console; see {log}')
+
+
+def select_serial(work, proc, log):
+    wait_for_menu(proc, log)
+    with qmp(work) as command:
+        for key in ('down', 'ret'):
+            command('send-key', keys=[{'type': 'qcode', 'data': key}], **{'hold-time': 80})
+            time.sleep(0.2)
+    print('Selected the serial GRUB entry.', flush=True)
+
+
+def menu_only(work, proc, log, timeout):
+    wait_for_menu(proc, log, min(timeout, 180))
+    with qmp(work) as command:
+        command('stop')
+        zero_writes(command)
+        command('screendump', filename=str((work / 'menu.ppm').resolve()))
+        command('quit')
+    require(proc.wait(timeout=10) == 0, 'QEMU failed to stop at GRUB')
 
 
 def corrupt(image, altered):
@@ -312,18 +325,19 @@ def main():
                         help='back guest RAM with a temporary file in the VM work directory')
     actions = parser.add_subparsers(dest='action', required=True)
     install = actions.add_parser('install', help='boot the serial installer with two new disposable disks')
+    menu = actions.add_parser('menu', help='stop at the UEFI GRUB menu, check both disks and save a screenshot')
     altered = actions.add_parser('reject', help='require the serial installer to reject altered media')
     corrupt_media = actions.add_parser('corrupt', help='copy the ISO and change one byte in the app RPM')
     corrupt_media.add_argument('original', type=Path)
     corrupt_media.add_argument('copy', type=Path)
-    for action in (install, altered):
+    for action in (install, altered, menu):
         action.add_argument('image', type=Path)
     shot = actions.add_parser('screenshot', help='save the screen of the running test guest as PPM')
     shot.add_argument('file', type=Path)
     boot = actions.add_parser('boot', help='boot without the ISO')
     boot.add_argument('--with-sampler', action='store_true',
                       help='expose iso/measure.py read-only through QEMU firmware configuration')
-    for action in (install, altered, shot, boot,
+    for action in (install, altered, menu, shot, boot,
                    actions.add_parser('attach', help='open the serial port of the running test guest'),
                    actions.add_parser('check-writes', help='check writes before confirming installation')):
         action.add_argument('work', type=Path)
@@ -340,7 +354,7 @@ def main():
         return screenshot(work, args.file)
     if args.action == 'check-writes':
         return check_before_confirmation(work)
-    image = args.image.resolve(strict=True) if args.action in {'install', 'reject'} else None
+    image = args.image.resolve(strict=True) if args.action in {'install', 'reject', 'menu'} else None
     before = None
     if image:
         require(image.is_file(), 'Use a local ISO file')
@@ -358,6 +372,12 @@ def main():
         if with_sampler:
             print(f'Guest sampler: /sys/firmware/qemu_fw_cfg/by_name/{SAMPLER_ITEM}/raw\n'
                   f'SHA-256: {digest(SAMPLER)}', flush=True)
+        if args.action == 'menu':
+            menu_only(work, proc, log, args.timeout)
+            unchanged(work)
+            require(digest(work / TARGET) == before, 'The target disk changed at GRUB')
+            print('UEFI GRUB menu reached; both disks unchanged. Installation was not started.')
+            return
         if image:
             select_serial(work, proc, log)
         if args.action == 'reject':

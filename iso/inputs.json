@@ -9,6 +9,12 @@
       "sha256": "e65ccec772e2eb51fcc28dcd3908c949f49be3fee30bd428586b6e4d38d5f233"
     }
   },
+  "previous_media": {
+    "name": "korsi-0.4.0-dev.3-fedora45-x86_64-uefi-lab.iso",
+    "bytes": 1768556544,
+    "sha256": "3d1b00414e22666d0a4cf28c09b7749f3864dbc86b3d20061dd66ed98594edf9",
+    "netinst": "42abc36792f91575b2f541db19110cc661864819031e57cd5f5c9ec764ebbddf"
+  },
   "packages": [
     "NetworkManager", "NetworkManager-wifi", "audit", "bash", "bash-completion",
     "btrfs-progs", "coreutils", "cryptsetup", "dbus-broker", "dhcp-client", "dnf5",
