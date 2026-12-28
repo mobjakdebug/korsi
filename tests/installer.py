@@ -61,6 +61,28 @@ class InstallerTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'different netinst'):
                     image.installer_media(self.work, media)
 
+    def test_read_only_media_uses_writable_staging_directories(self):
+        media = self.work / 'lab.iso'
+        tree = self.work / 'staging'
+        tree.mkdir()
+
+        def extract(*args):
+            # xorriso would create missing parents with the ISO's 0555 mode.
+            commands = args[args.index('-extract'):]
+            self.assertEqual(len(commands), 3 * len(image.FEDORA_FILES))
+            for i, name in enumerate(image.FEDORA_FILES):
+                target = tree / name
+                self.assertEqual(commands[i * 3:i * 3 + 3], ('-extract', '/' + name, target))
+                self.assertTrue(target.parent.is_dir())
+                self.assertTrue(target.parent.stat().st_mode & 0o200)
+                target.touch(exist_ok=False)
+
+        with patch.object(image, 'run', side_effect=extract) as run:
+            image.extract_media(media, tree)
+        run.assert_called_once()
+        self.assertFalse((tree / 'EFI/BOOT/grub.cfg').exists())
+        (tree / 'EFI/BOOT/grub.cfg').write_text('new menu')
+
     def test_menu_stops_without_selecting_an_entry(self):
         log = self.work / 'menu.serial.log'
         log.write_bytes(installer.SERIAL_ENTRY)

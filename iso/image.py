@@ -79,7 +79,11 @@ def stage_korsi(signed, originals, tree, scratch):
 def extract_media(media, tree):
     command = ['xorriso', '-abort_on', 'FAILURE', '-osirrox', 'on', '-indev', media]
     for name in FEDORA_FILES:
-        command += ['-extract', '/' + name, tree / name]
+        # The lab ISO has read-only directories. If xorriso creates them it
+        # restores mode 0555, blocking later extracts and the new GRUB files.
+        target = tree / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        command += ['-extract', '/' + name, target]
     run(*command)
 
 

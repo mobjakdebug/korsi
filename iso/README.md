@@ -20,6 +20,8 @@ Omit `--fetch` to verify an existing cache without networking. The tool checks t
 
 If you retained the original 0.4.0-dev.3 lab ISO, you can avoid downloading the 1.26 GB netinst again. Add `--packages-only` to `image_inputs.py`, then pass `--previous-media /path/to/old.iso` to `image.py`. This option accepts only the exact [pinned lab image](inputs.json) made with this netinst. It reuses ten Fedora files, including the installer runtime, kernel, firmware boot tools and notices. The builder supplies new boot configuration, packages, verification keys and metadata, and records the previous image digest as `boot_files_from`. It never modifies the old ISO.
 
+**Using the 0.6.0-dev.3 source archive?** Use the updated [image builder](image.py) from this checkout for `--previous-media`. The archived builder lets `xorriso` copy the older ISO’s read-only directory modes into its staging tree, so extraction can fail with “Permission denied”. The fix creates writable staging directories before extraction. Keep running as a regular user.
+
 Build twice with the same tools and **the same signed RPM copies**. Each `sign-test` run generates a fresh key and signatures. Use new output directories.
 
 ```sh
