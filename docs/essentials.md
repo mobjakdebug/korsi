@@ -2,7 +2,7 @@
 
 **Goal:** On a fresh Fedora 45 desktop, a Persian or English speaker can choose a working download source, install a tool, check for updates and reclaim space. Each action should explain what will change, how much it costs and how to back out. The tools should take no CPU time when closed.
 
-This is the delivery checklist for the **0.5.0-dev.1 source pre-release**. [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.5.0-dev.3** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
 
 [Quick start](../README.md#korsi-essentials) · [راهنمای فارسی](essentials-fa.md) · [Testing evidence](testing.md#essentials-validation) · [Package builds](../packaging/README.md)
 
@@ -12,7 +12,7 @@ This is the delivery checklist for the **0.5.0-dev.1 source pre-release**. [0.4 
 | --- | --- | --- | --- |
 | 1 | Mirrors and connectivity | Compare Iranian and international Fedora sources on demand. Show unavailable or stale sources, retain signature verification, test fallback and return to Fedora defaults. | Checked: four live sources and [offline routing tests](../tests/essentials.py) |
 | 2 | Apps and Updates | Search a small offline catalog, review package details and download sizes, handle a signed local RPM and review selected updates. Require explicit approval. Test installation, cancellation and failure in a disposable environment. | Checked: isolated DNF5 transactions and [review controls](../tests/tst_essentials.qml) |
-| 3 | Storage | Show actual disk use, preview a narrowly scoped cache cleanup and support recovery. Test changed files, links and unrelated data. | Checked: [disposable thumbnail caches](../core/tests/storage.rs) |
+| 3 | Storage | Show actual disk use, preview a narrowly scoped cache cleanup and support recovery. Test changed files, links and unrelated data. | Checked: [disposable thumbnail caches](../core/tests/storage.rs) and [Tumbler regeneration](testing.md#thumbnail-recovery-with-tumbler) |
 | 4 | Welcome and language | Provide a first-run checklist, Persian and English navigation, right-to-left layout, a Persian date and low-data choices. Exercise keyboard controls, narrow windows and persistence. | Checked: [Qt navigation](../tests/tst_essentials.qml) and [Persian input](../tests/input.py) |
 | 5 | Speed and size | Keep the tools on demand. Compare launcher work before and after on the same host and measure the added source payload. Record regressions and test conditions. | Checked: [offscreen, nested and idle measurements](testing.md#launcher-comparison) and process cleanup |
 | 6 | Delivery | Verify source and packaging, run the regression suite and document how to use, reproduce and review each feature. Keep any unverified hardware or release gates open. | Checked for the [source pre-release](testing.md#source-and-package-checks). [Binary and workstation gates](roadmap.md#remaining-gates-toward-10) remain open. |
@@ -38,6 +38,10 @@ Typing a search does not contact a server. **Test mirrors** requests up to 1.5 M
 
 Opening a package or checking updates can fetch a large index. With low-data mode enabled, Korsi reads only cached metadata, which may be stale. If the cache is empty, turn off low-data mode when you have a suitable connection and explicitly request details or updates. Re-enable it for later use. A trusted [local RPM](images/essentials-local.webp) can be installed offline when its dependencies are already present.
 
+**Example:** [This cached update](images/essentials-update.webp) shows `0.5.0~dev.3-1.fc45` installed and `0.5.0~dev.3-2.fc45` available in a test repository. The 3.9 MiB figure estimates the package download. Reading this screen transferred no package data. **Continue to DNF5** stays disabled for a repository update in low-data mode.
+
+Check the total in Foot, especially for a new program. For example, the Thunar RPM alone was about 2 MiB. On the minimal Fedora test desktop, Thunar and its dependencies needed [19.7 MiB of packages](testing.md#download-estimates-with-dependencies). If you have the standard Fedora repository metadata cached, you can also [preview a download in a terminal without sudo](software.md#check-the-total-offline).
+
 Press **Esc** to stop a slow check, including an index download or mirror test. Any data already transferred still counts toward your allowance. After continuing to Foot, use DNF5’s own confirmation prompt. Storage changes also run to completion once confirmed.
 
 ### Review before changing the system
@@ -46,9 +50,13 @@ Use a disposable Fedora 45 x86-64 environment for installation tests. Review the
 
 **Since `0.5.0-dev.3`:** If the same version or a newer one is installed, the catalog and local RPM screens allow review only. A previously downloaded RPM can still be validly signed and out of date. If you need to undo a Korsi test upgrade, see [deliberate rollback](software.md#rolling-back-a-korsi-test-upgrade).
 
-**Continue to DNF5** rechecks your selection and opens Foot on Wayland. `sudo` handles authorization in the terminal. DNF5 lists system changes, including dependencies, and asks for confirmation. Answer **N** to cancel. If you proceed, wait for DNF5 to finish before closing Foot. If the result is uncertain, check the installed version before retrying. In the default nested session and safe mode, installation and Storage changes are disabled.
+**Continue to DNF5** rechecks your selection and opens Foot on Wayland. `sudo` handles authorization in the terminal. DNF5 lists system changes, including dependencies, and asks for confirmation. Answer **N** to cancel. If you proceed, wait for DNF5 to finish before closing Foot. If the result is uncertain, check the installed version before retrying. [See how cancellation and approval worked in the Fedora Cloud guest](testing.md#fedora-cloud-under-uefi). In the default nested session and safe mode, installation and Storage changes are disabled.
 
 ### Diagnostics and recovery
+
+**Storage reports skipped files.** Review the remaining files before trying again. A file manager may have regenerated a thumbnail while its previous copy was in recovery. In [this example](images/essentials-restore.webp), **Restore files** brought back nine thumbnails and kept the two new ones. The two older copies stayed in recovery, taking up 32 KiB. You can leave them there or select **Review deletion** to check the names. Only **Delete permanently** removes those copies. [Recovery rules](../storage/README.md)
+
+**Saving fails even though Home shows free space.** The bars report space on the filesystem. Your account may have a smaller quota. Check your allowance with `quota -s` if available, or ask the system administrator. Keep the original settings file. Moving thumbnails to recovery frees no space, and clearing a separate cache may leave your home quota unchanged. After making space on the right filesystem, check your saved settings and try saving again. [What happened at the quota limit](testing.md#thumbnail-recovery-with-tumbler)
 
 ```sh
 ./korsi essentials status    # Capabilities and saved preferences

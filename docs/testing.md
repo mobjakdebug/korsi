@@ -38,7 +38,9 @@ For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt�
 
 ## Software validation
 
-The `0.5.0-dev.3` checkout passed **125 Qt checks** on Qt 6.9.3, **38 Rust tests**, **13 Software tests**, **22 Essentials tests**, **21 installer tests** and the launcher checks. The tests used temporary homes. No host login session, system package or default app was replaced.
+The `0.5.0-dev.3` implementation passed **125 Qt checks** on Qt 6.9.3 and Fedora 45’s Qt 6.11.2, **38 Rust tests**, **13 Software tests**, **22 Essentials tests**, **21 installer tests** and the launcher checks. The tests used temporary homes. No host login session, system package or default app was replaced.
+
+We repeated the full Qt 6.9.3 suite at 125% scaling with Xvfb and Mesa llvmpipe software OpenGL. On Fedora the eight Software and thirteen Essentials checks also passed at 150%. The first Fedora run reported `QUnifiedTimer::stopAnimationDriver: driver is not running` in the desktop workspace and editor focus test while several other jobs were running. It failed that run. With the same source and warning policy, the focus test passed five consecutive runs and the full suite passed. The cause of the intermittent warning is still open.
 
 On December 28, 2026, the published `0.5.0-dev.2` source passed **122 Qt checks** on both Qt 6.9.3 and Fedora 45’s Qt 6.11.2, **38 Rust release tests**, **12 Software tests**, **18 Essentials tests**, **21 installer tests** and the launcher checks. On Fedora we repeated the six Software and twelve Essentials Qt checks at 150% scale. ShellCheck, QML lint and validation of all three desktop entries passed.
 
@@ -52,18 +54,36 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input tests/t
 | Path | Evidence and limits |
 | --- | --- |
 | Software window | Quickshell 0.3.2 under headless Sway opened the [English](images/software.webp) and [Persian](images/software-fa.webp) windows. GIO launched the source desktop entry with a local file. We cancelled the first review and confirmed the next. A separate GTK portal test selected JSON, RPM and AppImage files. See [dragging from Thunar](#dragging-from-thunar) for file manager integration. |
-| AppImage | We combined an upstream [Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime) (SHA-256 `617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46`) with a local SquashFS test app. Adding it created a [library entry](images/software-library.webp) without executing it. We validated and launched the shortcut through GIO with no FUSE device, verified the app’s output, removed it through the GUI and compared the original bytes. The runtime and fixture are excluded from the source archive. |
+| AppImage | We combined an upstream [Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime) (SHA-256 `617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46`) with a local SquashFS test app. Adding it created a [library entry](images/software-library.webp) without executing it. We validated and launched the shortcut through GIO with no FUSE device, verified the app’s output, removed it through the GUI and compared the original bytes. We also tested [a guest kernel with FUSE](#appimage-with-fuse). The runtime and fixtures are excluded from the source archive. |
 | Wine | In a disconnected Ubuntu 24.04 namespace with Xvfb, Wine 9.0 ran its x86-64 `hostname.exe` and installed a locally built `wixl` MSI through the bridge. We verified separate prefixes and the MSI payload. The test supplied an extracted `wine64` path and logged OLE and missing 32-bit component warnings. See [7-Zip on Fedora Wine](#windows-installers) for the separate third-party tests. |
-| Ubuntu | Real `dpkg-deb` fixtures used gzip, XZ and Zstandard. The built-in reader also handled all three: Fedora 45’s Python 3.15.0 identified `hello` 2.10-3build1 (amd64) in `سلام دنیا.deb` without `dpkg-deb`. An earlier Ubuntu 24.04 namespace test verified offline APT installation against an empty fixture database. That check simulated Podman, Distrobox, Foot and sudo. |
+| Ubuntu | Real `dpkg-deb` fixtures used gzip, XZ and Zstandard. The built-in reader also handled all three: Fedora 45’s Python 3.15.0 identified `hello` 2.10-3build1 (amd64) in `سلام دنیا.deb` without `dpkg-deb`. See [Ubuntu on rootless Podman](#ubuntu-on-rootless-podman) for installation, reuse and removal. |
 | Flatpak and Fedora | [A signed Flatpak test app and runtime](#flatpak-installation-and-cleanup) were installed per user, launched and removed. See [signed upgrades and rollback](#signed-upgrades-and-rollback) for actual RPM transactions. |
-
-**Roadmap follow-up: Storage.** On a separate 1 MiB tmpfs we filled all available blocks with a generated PNG and an unrelated file. With zero bytes free, the release helper moved the PNG to recovery, restored it byte for byte and moved it again. Confirmed deletion freed 16,384 bytes and preserved the unrelated file. We then generated a second thumbnail at the same cache path from a 96-pixel Qt preview of the same wallpaper. Restore reported one collision and kept both copies. Purge removed only the held 128-pixel PNG. The original WebP was unchanged. This isolated Linux check used Qt-generated thumbnails and a virtual filesystem.
 
 ### Dragging from Thunar
 
 We ran Thunar 4.20.10 and Korsi Software under Fedora 45’s Sway 1.12 with a virtual pointer on a private Wayland display. The [English window](images/software-drop.webp) received `سلام دنیا.deb` and the [Persian window](images/software-drop-fa.webp) received `نسخه پیشین.rpm`. Both drops transferred `text/uri-list` with the Wayland copy action. The destination showed the path. Only a separate **Review file** action opened the [package details](images/software-drop-deb.webp). We pressed **Esc** and checked the original bytes, directory listing, default-app configuration and absence of a Foot window.
 
 In a separate Shift-drag trial the drop was cancelled. The source file stayed in place. The [Qt tests](../tests/tst_software.qml) also offer move-only and mixed actions, multiple local URLs and a remote URL. They check that a valid drop requests copy and starts no worker. A physical mouse, other file managers and dragging from a portal remain untested.
+
+### AppImage with FUSE
+
+After the [Fedora Cloud lifecycle](#fedora-cloud-under-uefi), we reinstalled the signed dev.3 application and its runtime. As UID 1000 we added `برنامهٔ نمونه.AppImage` (948,728 bytes), validated the new desktop entry and launched it through GIO. The app reported its own UID, managed path and mount point. `findmnt` identified `fuse.app.AppImage` at exactly `$APPDIR`. The guest used FUSE 3.18.3 with `APPIMAGE_EXTRACT_AND_RUN` unset.
+
+We waited for the mount to disappear from the guest’s mount table, then removed the app through the installed Software bridge. The library was empty, the copy and shortcut were gone, and the original still had SHA-256 `45892867266bdfacf9155d7928895e53fdd5653d94c5b8fadace314a45259d51`. This was a small command-line fixture. The [signed upgrade test](#installed-appimage-across-an-upgrade) used extraction mode.
+
+### Ubuntu on rootless Podman
+
+We used Fedora Cloud Base 45 in a disposable UEFI guest without a network card. The guest had Podman 6.1.3 and Distrobox 1.8.2.5. Podman reported a local, rootless engine. In the first test, the `fedora` user ran the installed dev.2 Software bridge, which opened Foot on a private Sway display. Distrobox created `korsi-ubuntu` and APT installed the reviewed `سلام دنیا.deb` there. We checked the package version with `dpkg-query`, ran `hello` as `fedora` in the shared home, verified `Hello, world!` and removed the package. We repeated the install, launch and removal with the same container ID. The guest powered off cleanly.
+
+**Guard checks in dev.3.** In a fresh guest, we checked a Podman connection override, a separate Distrobox home prefix, an unrelated container named `korsi-ubuntu` and a Distrobox with a custom home. The bridge refused all four before opening Foot. Both pre-existing containers retained their IDs, stopped states and start timestamps. A file in the separate home stayed intact. We then cancelled [the DEB review](images/software-ubuntu.webp) in the installed Software window. No container, temporary copy or terminal remained.
+
+**Approval in dev.3.** We opened the same file again and selected **Continue to Ubuntu** with the keyboard. Foot first showed [Distrobox creation](images/software-ubuntu-create.webp). Closing that terminal started [container setup and APT](images/software-ubuntu-apt.webp). We compared the private copy with the original before closing each terminal. Software kept the same window and returned to Install after the second terminal closed. Quickshell loaded its configuration once. The installed version was `2.10-3build1` and `distrobox enter --name korsi-ubuntu --no-workdir -- hello` printed `Hello, world!`.
+
+**Reuse and removal.** We removed `hello` inside Ubuntu, then submitted the same reviewed file through the installed bridge. Only the APT terminal opened. The container ID matched. We verified the version, user and working directory, ran `hello` again and removed it a second time. Both launches printed `Hello, world!`. After both removals `/usr/bin/hello` was absent inside the box. The dev.3 guest kept all **646 Fedora RPMs** unchanged, with neither `apt` nor `hello` in Fedora’s `/usr/bin`. The original DEB and separate home file stayed intact. Software removed the temporary directories. Distrobox added its own menu entry for the box. The guest powered off cleanly.
+
+Distrobox could not fetch an icon offline. APT reported that `_apt` could not read the private copy and used the container’s root account to read it. The message concerns APT’s file access inside Ubuntu. Distrobox shares the user’s home, so maintainer scripts can still change personal files.
+
+**Inputs and limits.** We verified Canonical’s signed checksum for `ubuntu-noble-oci-amd64-root.tar.gz` (SHA-256 `32bdec01a056b31109105be46d5c3b98f9f5e4b88eed27024b26c8ce10907171`). We substituted a signed local APT repository containing 67 packages for first-run setup, then imported the resulting filesystem under the Ubuntu 24.04 image name. GNU Hello came separately from Ubuntu’s package index (26,006 bytes, SHA-256 `e68cf4365b7aa9c4e2af4af6eee1710d6f967059b7b4af62786e8870d7366333`). This covers one command-line program and a prepared image. Pulling from Docker Hub, downloading dependencies from public mirrors, graphical applications and exporting their launchers need separate checks. The release excludes the image, repository and DEB.
 
 ### Flatpak installation and cleanup
 
@@ -91,7 +111,25 @@ We repeated the whole sequence in one disposable home. All three prefixes remain
 
 ## Signed upgrades and rollback
 
+### Source upgrade and AppImage shortcuts
+
+We extracted the published `0.5.0-dev.2` archive and the [dev.3 implementation](https://github.com/mobjakdebug/korsi/commit/da09f5441e23db9f779dcdd7f4902aaacaf894da) in a disconnected namespace with a temporary home and no FUSE device. From a directory named `کرسی Desktop`, the older launcher added `نمونهٔ من.AppImage` using the official Type 2 runtime and a local test app. We moved each version into that same directory in turn: **dev.2 → dev.3 → dev.2 → dev.3**. All four GIO launches through the original menu entry produced the expected output.
+
+The original installer, managed copy, library record, desktop entry, Persian low-data preferences and `mimeapps.list` retained their contents, inode numbers, ownership, modes and modification times. Removing the managed entry in dev.3 left the installer and preferences in place. [How to update a source installation](software.md#updating-a-source-installation)
+
 ### Reproducing the Software RPM
+
+The [dev.3 implementation commit](https://github.com/mobjakdebug/korsi/commit/da09f5441e23db9f779dcdd7f4902aaacaf894da) has tree `ae56241c132934d2d637059c86f03ebd0ecf63a9`. A clean Git export reproduced the 405-file RPM input archive at `SOURCE_DATE_EPOCH=1798329600`, SHA-256 `08838c53e142a595dfc3811ff0939e4a14bf12c906c0de4dc7634573580b5d02`. We checked all 22 crate checksums against `Cargo.lock` and 1,120 vendored files against their manifests. The [offline builder](../packaging/README.md#offline-rpm-builds) used two jobs and 533 verified Fedora 45 RPMs per root. Both independent builds matched byte for byte. Each build, including a separate release-2 test build, passed all 38 Rust release tests.
+
+| Unsigned dev.3 artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `korsi-0.5.0~dev.3-1.fc45.x86_64.rpm` | 4,084,743 | `513284076ac236aa8f70245f3195324fc5df6b36d61e48197099fb9317503022` |
+| `korsi-0.5.0~dev.3-1.fc45.src.rpm` | 12,168,265 | `a9bf73ecfa4b2885a189bccb9199043c566a8ad3915f1463a0095aee1de53b73` |
+| Application `buildinfo.json` | 769 | `e1801d3e177a92bb1fb307952ada3be914650b4a0e67a0a0debe16cb707179d6` |
+
+The installed payload has 365 entries and 6,134,053 logical bytes. The application RPM grew by **2,486 bytes** from dev.2. Its requirements exclude Podman, Distrobox, Wine and Flatpak. It adds three application entries and icons, with no login entry, system service, default-app configuration or package scriptlets. We compared 260 installed files with the source, allowing Fedora’s Bash interpreter path change in four scripts. All three desktop entries passed `desktop-file-validate`. The icons, packaged README and notices matched, including 44 license files from all 22 crates. The release archive uses timestamp zero and includes the subsequent documentation and screenshots. For the RPM figures above, start from the implementation commit.
+
+#### Previous build for comparison
 
 On December 28, 2026, we compared all 396 files in the [published `v0.5.0-dev.2` source](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.2) with Git tree `9b9e3e0444d5101b042b8ed2bb30255fe5e7c142`. We repacked the same files at the [RPM build timestamp](../packaging/README.md#offline-rpm-builds) and ran two independent offline builds with two jobs each. Each root used 533 verified Fedora 45 RPMs. Both builds passed all 38 Rust release tests. These are the SHA-256 digests **before** adding any disposable signatures.
 
@@ -112,7 +150,11 @@ The `dev.3` bridge now checks installed versions before opening Foot. The [trans
 
 An additional Fedora run checked 3,250 comparisons with mixed results and one full batch of 64 pairs of 256-byte version strings. Review considers both `noarch` and `x86_64` builds of the same package. A successful installation requires the exact requested architecture and version to appear in the RPM database.
 
-We tested the revised source bridge with separately signed copies of the previous 0.4 lab package, both `0.5.0-dev.2` application releases and the unchanged `korsi-quickshell-0.3.2-1` runtime. The [disconnected harness](../packaging/README.md#recovery-and-installed-desktop) supplied answers directly to DNF5. The original ISO and its signatures stayed unchanged.
+Six signed test packages, each containing one text file, exercised this check with RPM 6.1.0 and DNF5 5.4.6.0 in a disposable install root. The installed package went from `noarch` (`1:1.2-1.fc45`) to `x86_64` (`1:1.2^git-1.fc45`) and back to `noarch` (`2:0.1-1.fc45`). Each transaction downloaded zero bytes. The bridge rejected a numerically equivalent `1:1.02`, an earlier epoch with version `9999`, and three saved reviews whose installed versions had changed. We checked the inventory, architecture, file contents and `rpm -V` after each install.
+
+On a private Fedora Wayland display, the [AT-SPI client](../tests/accessibility.py) read the focused **Cancel** button in English and Persian for three signed RPMs. The older and installed versions each exposed the reason for blocking the action, and **Continue to DNF5** was disabled. The newer release enabled the action. Cancelling all six reviews left the RPM inventory and user preferences unchanged and opened no terminal. The first check used the revised Software files over the dev.2 package. We repeated all six reviews with installed dev.3 after adding the missing `DBus-1.0.typelib` from Fedora’s `gobject-introspection` to the test environment. Testing with a screen reader and a physical keyboard is still open.
+
+We tested the revised source bridge twice: first with both application releases of `0.5.0-dev.2`, then with both releases of `0.5.0-dev.3`. Each test used separately signed copies of the previous 0.4 lab package and the unchanged `korsi-quickshell-0.3.2-1` runtime. The [disconnected harness](../packaging/README.md#recovery-and-installed-desktop) supplied answers directly to DNF5. The original ISO and its signatures stayed unchanged.
 
 | Step | Verified result |
 | --- | --- |
@@ -124,9 +166,52 @@ We tested the revised source bridge with separately signed copies of the previou
 
 The AppImage original, managed copy, metadata and shortcut were compared after every subsequent transaction. This recovery test used an inert header fixture. The [separate AppImage launch](#software-validation) used a real Type 2 runtime. While 0.4 is installed the Software launch command is unavailable.
 
+### Recovery from the original 0.4 media
+
+On December 28 we repeated the [isolated package installation](#fedora-45-rpm-and-installer-validation) from the unchanged 0.4 ISO. We mounted the image and installer runtime read-only, ran the Kickstart checks and installed all 494 RPMs into a fresh directory. This test used the original signed 0.4 RPM from the ISO. The new dev.3 packages had a **different disposable signing key**.
+
+1. With just the Fedora and original ISO keys, `rpmkeys` rejected the new package. Even after a **Y** response, DNF5 refused the upgrade at signature verification. Both the installed package and the trusted keys stayed unchanged.
+2. We added the new public key **only inside the temporary installation**, verified all three RPMs and cancelled the first upgrade. We then upgraded from 0.4 to `0.5.0~dev.3-1.fc45` and on to `0.5.0~dev.3-2.fc45`.
+3. We cancelled a downgrade, completed it with the original 0.4 RPM, then returned to dev.3 release 1. All four completed transactions reported **0 B** to download. Each version had the expected menu entries. On dev.3 we also checked Software’s classification of the three packages.
+
+At each step `rpm -V` passed for Korsi and its private runtime. Only the expected version in the 494-package inventory changed. We compared **116 files and links** across the test home, repositories, systemd configuration, session entries and private runtime. The saved designs, Persian low-data preference, dock pins, custom Niri and Quickshell files, personal document and PNG association survived. The session list still contained only `niri.desktop`. This checks package recovery. Partitioning, bootloader installation and first boot remain unverified. The short-lived keys are for isolated testing only.
+
+### Installed AppImage across an upgrade
+
+The signed `0.5.0-dev.2` application added a real Type 2 test image named `یک برنامهٔ آزمایشی.AppImage` to a test user’s menu. GIO launched the managed copy from its shortcut. We upgraded just Korsi to the signed `0.5.0-dev.3` application with repositories disabled. DNF5 reported zero bytes to download. Package verification passed, and GIO launched the same shortcut again with the expected output. The test used extraction mode without `/dev/fuse`.
+
+We compared **24 paths** before and after DNF5, including the installer, managed images, library metadata, shortcuts, default associations, dock pins, designs, Persian low-data settings, manual Sway, Niri and Quickshell configuration, a repository file, two login entries and a personal document. File contents, ownership, modes and modification times matched. Removing the test app from Software deleted its copy and shortcut and kept the original download and the other library entry.
+
 ### Installed desktop after recovery
 
 The optional `--desktop` check added ten verified packages to the 492-RPM Fedora installer set. After recovery and removal we reinstalled the signed pair, mounted the test system read-only with a writable disposable home and started a fresh Wayland session as UID 1000. Fedora Sway 1.12 and system Quickshell 0.2.1 opened the existing manual configuration. GIO opened all three installed desktop entries with private Quickshell 0.3.2. Nested Niri 26.04 reported the saved design and one profile, opened Settings, launched Foot and cleaned up its socket and temporary configuration while outer Sway remained usable. The test reopened preferences, pins, both designs, the signed local package and AppImage entry before and after each phase. The namespace had no FUSE device and logged document portal warnings. It exercised installed files without a boot or a physical display.
+
+We also replaced a private copy of `UtilityHost.qml` twice while a signed update review was waiting for Foot. The namespace denied authorization both times. Each time the same Software window returned to Install, removed the private RPM copy and reported the original installed version. Quickshell logged one configuration load. The [preview checks](#quickshell-preview) cover unsaved Studio edits.
+
+### Updating with Studio and Software open
+
+We ran both installed windows as a regular user on a private Fedora 45 Wayland display. In Studio we changed Eclipse and Fold to **Tide and Depth** without applying the changes. In Software we opened the signed release-2 RPM from Downloads. A separate DNF5 process then upgraded the same disposable installation from dev.3 release 1 to release 2 with repositories disabled. We checked that the on-disk copies of both `shell.qml` and `UtilityHost.qml` had new inode numbers.
+
+[![Lahaf Studio after the upgrade: Tide and Depth selected, Edge layout, two pending changes](images/upgrade-studio.webp)](images/upgrade-studio.webp)
+
+- **Software** kept the original review window. Selecting **Continue to DNF5** announced [that the package or source had changed](images/software-changed.webp) through AT-SPI. No terminal opened and no temporary RPM copy remained. Reviewing the same file again showed [the new version already installed](images/software-installed.webp) with confirmation disabled. We also verified the [Persian announcement](images/software-changed-fa.webp) and [updated review](images/software-installed-fa.webp) using `به‌روزرسانی کرسی.rpm`.
+- **Studio** still showed two edits. The saved profile was unchanged until we pressed **Ctrl+S**. We checked the exported design, selected Orbit, downgraded to release 1 and saved that edit in the original window. `korsi profile restore` recovered Tide and Depth. In both language runs all pixels outside the two clock labels matched before and after the upgrade.
+
+Both transactions reported zero download bytes. We checked the exact RPM inventory and ran `rpm -V` after each. We monitored 16 persistent paths in each language run. The named Canvas profile, pins, preferences, manual configuration, AppImage files and original RPM remained intact. Quickshell logged one configuration load per window. These tests covered replacement of a running dev.3 application with the same private runtime. Closing a process can still lose unsaved work.
+
+**Nested Niri.** In another disposable installation we opened Studio above a running Foot terminal. A separate DNF5 process repeated the signed upgrade and downgrade. The [1536 × 1000 capture after upgrading](images/upgrade-niri.webp) matched the frame before it pixel for pixel. Studio kept both edits and Niri’s generated appearance file stayed unchanged. We saved with **Ctrl+S**, selected Orbit and saved again after the downgrade. The same terminal application received `before`, `upgraded` and `returned` from a virtual keyboard on the private outer display. We verified the same shell process and window, 15 persistent paths, profile recovery and removal of the nested socket and temporary settings on exit. Foot displayed the [known font warning](#application-menus) in this minimal installation.
+
+### Fedora Cloud under UEFI
+
+We verified the [Fedora Cloud Base 45 image](../packaging/fedora/inputs.json) against Fedora’s signed checksum and booted a new disposable disk layer using OVMF, QEMU software emulation, one virtual CPU, 1,536 MiB of RAM and no network adapter. The [guest test](../packaging/fedora/guest-lifecycle.sh) started with the expected 448 packages. It verified Fedora and Korsi packages in separate trust databases, checked the package locks and recorded the original login defaults. Installation from Korsi’s experimental ISO remains a [separate test](#fedora-45-rpm-and-installer-validation).
+
+1. We started Sway and Fedora’s Quickshell using a hand-written configuration. After installing Korsi and its private runtime, we launched Studio, Essentials and Software through their desktop entries. All three launched again after upgrading dev.3 from release 1 to release 2 and after downgrading to release 1.
+2. Removing Korsi and its runtime removed their menu entries. The original Sway and Quickshell configuration still worked. We checked the RPM inventory, session entries, manual configurations, user document, application shortcut and saved Korsi files.
+3. We installed Fedora’s Niri separately and reinstalled Korsi. The nested session opened Settings and a Wayland terminal, then closed without leaving its socket or generated configuration behind. The original Sway session was still available.
+4. With low-data mode enabled, we reviewed a signed local update in **Software**. The [graphical test](../packaging/fedora/guest-graphical.py) used `wtype` on the private Sway display. Choosing **Continue to DNF5** opened Foot 1.28.0. We answered **N** to the DNF5 prompt and checked that the entire package inventory matched. On the second review we answered **Y**. The application upgraded itself to release 2. Both times the same review window stayed open until Foot closed, then returned to Install and cleared the temporary copy. Quickshell logged one configuration load.
+5. We submitted the signed release-1 package to the installed bridge. It returned `downgrade` before opening Foot. The inventory still matched release 2. Package verification and profile comparisons passed before removal. After removing both Korsi packages, the inventory matched the Cloud baseline plus the pinned desktop and test tools. Login defaults and personal files still matched.
+
+The guest used Fedora Cloud’s existing `sudo` policy. No password was supplied and the test made no changes to that policy. A workstation password prompt is still a [manual check](#workstation-validation). A first run with a shorter host timeout ended during cleanup. The full run finished in 4,022 host seconds with a 7,200-second limit, including the [AppImage](#appimage-with-fuse) and [Ubuntu](#ubuntu-on-rootless-podman) checks after the lifecycle test. This is elapsed time under software emulation.
 
 ## Essentials validation
 
@@ -144,6 +229,28 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input tests/t
 - **Persian.** We compared every day from January 1, 1922 through December 31, 2056 with Qt’s `QCalendar.System.Jalali`: all 49,309 dates agreed. Outside that range the UI retains the Gregorian date. We checked [right-to-left navigation](images/essentials-welcome-fa.webp), searching for [فایل](images/essentials-search-fa.webp), alternate Arabic letter forms, Persian half-spaces in filenames and keyboard access down to 398 × 380 logical pixels. The [input tests](../tests/input.py) check that a composition in progress keeps its keystrokes. A separate [nested check](#nested-niri-session) uses Fcitx 5 and reads back the actual text through AT-SPI.
 - **Storage.** The Rust tests cover six disposable cache scenarios. They verify limits of 128 files and 30 days, altered files, unrelated data, hard links, symlinks, permissions, recovery filenames and collisions with regenerated thumbnails. A Quickshell AT-SPI test moved real fixtures to recovery, read the permanent-delete warning with **Cancel** focused, cancelled and restored the originals. The long-review Qt test expands all 128 names, pages down and back up, and leaves with Escape. [Recovery rules](../storage/README.md)
 
+### Thumbnail recovery with Tumbler
+
+On Fedora 45’s Sway 1.12 we ran the installed `0.5.0-dev.3` Storage window with Xfce Tumbler 4.20.2 in a disconnected namespace. Tumbler’s D-Bus service generated normal, large, x-large and xx-large thumbnails for three PNG copies of Korsi wallpapers. One had a Persian filename. We matched each thumbnail’s URI to its source. We aged eleven of the twelve thumbnails by 32 days. The helper ignored the fresh one and unrelated files, refused a stale scan after a timestamp change, then moved and restored all eleven with their original bytes and inodes.
+
+1. We used AT-SPI to [review the 11 files](images/essentials-recovery.webp), moved them to recovery and closed Storage. Tumbler then recreated two of them.
+2. We reopened Storage, cancelled permanent deletion and chose **Restore files**. Storage [restored nine and skipped two](images/essentials-restore.webp). The two regenerated files and their older copies were intact.
+3. We reviewed deletion again and confirmed it for the two held copies. All twelve current thumbnails, the source images and unrelated files survived. We repeated the sequence [in Persian](images/essentials-restore-fa.webp) and checked the focused **Cancel** descriptions for each action.
+
+**Full cache.** The Persian run used a separate 16 MiB tmpfs with **zero bytes available** at the move, relaunch, cancellation and restore steps. We made space temporarily for Tumbler between the two launches. Deleting the two held copies freed 32,768 bytes. The System and Home bars in the screenshots refer to the backing disk; the thumbnail cache was on the separate tmpfs.
+
+**Home quota.** We repeated the Persian sequence with Thunar 4.20.10 open on the Pictures folder. A private 24 MiB tmpfs held the entire test home, including the cache. We set an 8 MiB hard limit for the user. Linux refused an additional 4 KiB allocation with `EDQUOT` while `statvfs` and Korsi still reported 16 MiB available on the filesystem. A preferences save returned `unavailable`. Its original file, metadata and contents stayed intact and no pending file remained. At the quota limit Storage could hold the thumbnails, reopen, cancel deletion and restore nine. Deleting the two held copies freed 32,768 bytes. Saving preferences then succeeded. [How to check your quota](essentials.md#diagnostics-and-recovery)
+
+Both checks used existing recovery directories. Glycin reported that its own nested sandbox was unavailable, so we used only local test pictures. The document portal could not mount its FUSE directory and the namespace lacked a PipeWire server. The tests used local files and direct thumbnail requests on a private D-Bus. Workstation filesystems, per-user inode limits and network home directories need separate checks.
+
+In a separate 1 MiB tmpfs, the release helper moved and restored a Qt-generated thumbnail with zero bytes free. After a second move, confirmed deletion freed 16,384 bytes and preserved an unrelated file. A second 96-pixel preview at the original path also survived deletion of the older 128-pixel copy.
+
+### Interrupted saves at the home quota
+
+Using another temporary home with the same 8 MiB limit, we tried six operations with zero bytes left and again with only 4 KiB left: apply a design, restore the previous design, save a named copy, rename a copy, pin an app and unpin an app. All twelve attempts returned `Disk quota exceeded`. We could still read the active Edge design, the named copies `کرسی۱` and `کرسی۲`, the original pins and the Persian preferences. The saved files, including recovery copies, retained their bytes, inode numbers, permissions and modification times. With space available, applying and restoring a design, creating and removing a copy and changing pins succeeded.
+
+Adding `سلام دنیا.AppImage` failed at five different levels of available space, including enough for the image alone. Each failure left no managed copy, temporary file or shortcut. With room for the copy, metadata and shortcut, the add succeeded and consumed the last available block. The desktop entry passed validation. We removed the managed copy at the limit, reclaimed its space and compared the original download and all other files. Adding the image never launched it. [Recovery advice](software.md#appimage)
+
 ### Mirrors, packages and updates
 
 We ran Fedora 45’s `nmcli` 1.58.1 against a private NetworkManager D-Bus fixture. `./korsi network status` reported full connectivity, a metered network with a sign-in portal and a disconnected device. The fixture recorded no `CheckConnectivity` or Wi-Fi `RequestScan` call. A separate Wayland check substituted a stalled reader for DNF5. **Esc** stopped the reader and allowed a new query. Closing the window stopped the second reader and exited. The Python cancellation test also verifies removal of the temporary Metalink.
@@ -159,9 +266,46 @@ python3 -B iso/image_inputs.py --cache build/fedora45 --packages-only
 
 For the [offline transaction test](../packaging/README.md#offline-essentials-transactions), use disposable signatures and run as a regular user. Bubblewrap gives the harness a private network namespace. The two repositories use `file://`. A first run exposed an issue with cache-only queries after a mixed refresh: DNF5 keys metadata by the Metalink URI. Restoring the same per-repository URIs made those queries succeed without writing XML files or probing the network. The test also rejects an incorrect `repomd.xml` digest and checks cleanup and reset to defaults.
 
+**Low-data mode over loopback HTTPS.** We redirected the five URLs in a test copy of the installed dev.3 mirror module to a local HTTPS server in a namespace with just the loopback interface. The release checksum stayed pinned. The test used Fedora’s DNF5, a temporary certificate and the signed update fixture. An empty cache, a blocked mirror test and a local signed RPM review made zero requests. With network checks enabled, the probes distinguished mismatched metadata, an unavailable reference checksum, a redirect to a sign-in page and an oversized response. They did not follow the redirect. DNF5 used its configured base repository and fetched metadata from the selected updates mirror. Switching back to low-data mode returned the same [available update](images/essentials-update.webp) and package details without more requests. Cancelling a stalled HTTPS check allowed a new query immediately. No RPM was downloaded, no temporary XML remained and the repository files were unchanged.
+
 On headless Sway we opened a [Fuzzel package review](images/essentials-review.webp), cancelled it and verified that Foot stayed closed. Continuing on a second attempt opened Foot, where authorization was unavailable in the unprivileged namespace. Fuzzel remained uninstalled. We exercised cache-only reviews, a [signed local RPM](images/essentials-local.webp), an update with both versions visible, [Storage](images/essentials-storage.webp) and a Persian relaunch. The Fedora namespace lacked `/dev/fuse` and a PipeWire server; the portal logged warnings. The separate GTK and private service tests cover real dialogs, local RPM and JSON selection and Escape cancellation. Successful interactive `sudo` authorization still needs a disposable workstation.
 
+### Download estimates with dependencies
+
+How much data does the **whole** install need? In the pinned Fedora 45 release, `wine` is an 11,885-byte package that pulls in other packages. Its own installed file size is zero. With dependencies, the plan for our minimal desktop came to **452.8 MiB of RPMs**. The review window shows one package. Check the full DNF5 summary before proceeding, especially on a metered connection.
+
+We used the [installer dependency solver](../iso/image_inputs.py) with the pinned `primary` and `filelists` indexes and checked the starting set against the 492-package Fedora lock. Each row starts from that same set, with weak dependencies disabled. We counted only additional packages. `foot` and `fuzzel` were already present. Distrobox pulled in Podman on this system. The last row counts shared dependencies once.
+
+We then checked **18 proposals** with Fedora’s DNF5 5.4.6.0 and `--assumeno` against a copy of the 494-package database with dev.3 installed. The fixture exposed only the pinned release metadata and an empty updates repository. The package counts and whole-MiB download totals agreed. Neither of the two installed tools needed extra packages. The installed Software bridge returned matching versions, architectures, download sizes and installed sizes for the twelve catalog entries and four optional packages, including when we repeated the queries with low-data mode enabled. The RPM inventory stayed unchanged.
+
+The fourteen single-package requests for missing tools gave the same totals when we specified the exact version and architecture. We also used AT-SPI to select **Find wine**, **Find distrobox** and **Find flatpak** in the installed Software window. In English and Persian we followed [the exact-name lookup](images/software-query.webp) to the review and cancelled. With low-data mode on, the focused Cancel button explained the [disabled installation](images/software-cost-fa.webp). With it off, the confirmation button was enabled. All twelve reviews left preferences and the package inventory unchanged. No terminal opened and no RPM was fetched.
+
+**Without system privileges:** With a read-only RPM database and an empty user cache, `dnf5 --cacheonly --assumeno` reported that the Fedora cache was missing. We populated the cache from the local indexes with a single Software package lookup. The [terminal example](software.md#check-the-total-offline) then reported 189 packages and 453 MiB for Wine, followed by the expected cancellation. We repeated all 18 proposals as UID 1000 and checked a signed local Korsi upgrade with repositories disabled. The inventory stayed unchanged and no RPMs appeared in the test home.
+
+| Request | New RPMs | RPMs (MiB) | Logical files (MiB) |
+| --- | ---: | ---: | ---: |
+| `Thunar` | 64 | 19.7 | 83.5 |
+| `ristretto` | 30 | 11.4 | 45.3 |
+| `mousepad` | 12 | 3.0 | 12.7 |
+| `firefox` | 9 | 94.0 | 302.1 |
+| `evince` | 56 | 30.6 | 116.0 |
+| `mpv` | 109 | 61.1 | 147.3 |
+| `tumbler` | 24 | 9.5 | 36.5 |
+| `foot` or `fuzzel` | 0 | 0 | 0 |
+| `gnome-disk-utility` | 41 | 9.0 | 31.8 |
+| `file-roller` | 10 | 10.5 | 42.3 |
+| `git` | 66 | 15.7 | 68.9 |
+| `podman` | 23 | 27.0 | 85.3 |
+| `distrobox` and `podman` | 24 | 27.3 | 85.7 |
+| `wine` | 189 | 452.8 | 2,066.2 |
+| `flatpak` | 31 | 11.0 | 38.1 |
+| All four optional tools together | 235 | 488.1 | 2,180.3 |
+
+These are estimates from release metadata. The table excludes updates, repository metadata, Ubuntu images and APT packages, Windows applications and Wine prefixes, Flatpak apps and runtimes, and filesystem overhead. Cached RPMs and existing packages can reduce the download. Other desktop configurations and newer repositories may give different results. We kept the optional tools outside the base image.
+
 ### Source and package checks
+
+These earlier results cover the first Essentials release. See [Software validation](#software-validation) for the current suite and [signed upgrades and rollback](#signed-upgrades-and-rollback) for the dev.3 packages.
 
 - Fedora 45’s Qt 6.11.2 passed **116 checks**, including **12 Essentials checks** repeated at 150% scale. The host passed **38 Rust tests**, **21 installer tests**, **18 offline Essentials tests**, launcher checks, Clippy, ShellCheck and QML lint. The X11 and Wayland preview checks passed, including recovery of saved designs.
 - The nested Wayland suite covered Xwayland Satellite, private desktop services, the GTK portal, AT-SPI and Persian input. After synchronizing the test with Fcitx’s actual text commit, five consecutive focused runs preserved `کرسی۱` and exercised launcher composition and cancellation. We also verified `فایل` in the nested Essentials search.
@@ -484,6 +628,7 @@ The following checks are **pending**. Use a spare machine or approved test accou
 | Controls | With explicit approval, exercise real hardware controls individually, verify the host state, then restore original values. Check behavior when permissions are unavailable and after hotplug. |
 | Sound | Record the original preference, default, mute and volume. At a safe listening level, try two outputs, check actual playback separately from the displayed preference, unplug and reconnect a headset, then restore the original settings. |
 | Essentials | Test on a disposable Fedora 45 workstation. Compare mirrors on Iranian and international connections. Review the byte cost on metered links, cache-only behavior after reconnecting, real terminal authorization and cancellation. Test a separately mounted thumbnail cache and verify recovery after a new thumbnail appears. |
+| Software | Use trusted installers and a disposable account. Compare the installed version and dependencies with the review. Check cancellation at each prompt, a normal password prompt in Foot, application launch, removal, remaining remotes and files, and original desktop shortcuts and default applications. Record the runtime versions and any permissions the program requested. |
 
 For each result include the Korsi revision, distribution, desktop, Qt, Quickshell and Niri versions, relevant device class, display scale, steps, expected and observed behavior and any recovery needed. Keep untested combinations marked as such.
 

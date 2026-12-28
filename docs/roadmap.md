@@ -9,22 +9,31 @@
 | In this source build | Further validation |
 | --- | --- |
 | [Welcome](images/essentials-welcome.webp), Persian navigation, Jalali dates and low-data mode | Review the [Persian guide](essentials-fa.md) with native speakers using different keyboards and screen readers. |
-| Read-only Connection status and [Iranian and international mirrors](images/essentials-mirrors.webp) with per-repository fallback | Test from Iranian networks, including metered connections, slow links and captive portals. |
-| Offline Apps catalog, exact-name lookups, selected updates and [signed local RPMs](images/essentials-local.webp) | Verify interactive `sudo` authorization and DNF5 cancellation on a disposable Fedora workstation. |
+| Read-only Connection status and [Iranian and international mirrors](images/essentials-mirrors.webp) with [per-repository fallback and offline cache tests](testing.md#mirrors-packages-and-updates) | Test from Iranian networks, including metered connections, slow links and captive portals. |
+| Offline Apps catalog, exact-name lookups, selected updates and [signed local RPMs](images/essentials-local.webp). [Test results](testing.md#download-estimates-with-dependencies) compare individual package sizes with full DNF5 downloads. | [Cancellation and self-upgrade passed in Fedora Cloud](testing.md#fedora-cloud-under-uefi). Verify a password prompt and cancellation under normal workstation `sudo` policy. |
 | [Software](software.md) for RPM, AppImage, DEB, EXE, MSI and Flatpak references | Repeat with public app sources, physical graphics and more applications. [Current coverage](testing.md#software-validation) |
-| [Storage](../storage/README.md) with recoverable batches of old thumbnails, tested on a separate full cache with regenerated images | Repeat with a desktop thumbnailer on a workstation and a quota-limited home. |
+| [Storage](../storage/README.md) with recoverable batches of old thumbnails, [tested with Tumbler, Thunar, a full cache and a user quota](testing.md#thumbnail-recovery-with-tumbler) | Check workstation filesystems, inode limits and network home directories. |
 | [Launcher and package measurements](testing.md#launcher-comparison) | Repeat with physical graphics and installed-system memory and power readings. |
 
 ### Upgrades and compatibility
 
 | Step | Acceptance check | Status |
 | --- | --- | --- |
-| 1 · Rebuild | Build the [published Software source](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.2) in two independent offline Fedora roots. Compare the unsigned RPM, SRPM and build records. | [All three matched](testing.md#signed-upgrades-and-rollback) |
-| 2 · Recover | Upgrade a signed 0.4 package, apply a selected 0.5 update, cancel and then complete a downgrade to 0.4, return to 0.5 offline and remove Korsi. Check profiles, pins, a user shortcut and file associations throughout. | [Passed in a disconnected Fedora root](testing.md#deliberate-recovery-and-accidental-downgrade-prevention) |
-| 3 · Launch | Run the installed desktop entries, existing desktop configuration and nested Niri in a disposable Fedora environment. | [Three apps and both Quickshell runtimes passed](testing.md#installed-desktop-after-recovery) |
-| 4 · Test installers | Record app-by-app results including the actual runtime, prompts, network use and what remains unverified. | [Flatpak](testing.md#flatpak-installation-and-cleanup) and [three 7-Zip installers](testing.md#windows-installers) passed in isolation. Rootless Ubuntu testing is in progress. |
+| 1 · Rebuild | Build the [published Software source](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.2) and the dev.3 implementation twice in independent offline Fedora roots. Compare the unsigned RPM, SRPM and build records. | [All three matched for each version](testing.md#reproducing-the-software-rpm) |
+| 2 · Recover | Upgrade a signed 0.4 package, apply a selected 0.5 update, cancel and then complete a downgrade to 0.4, return to 0.5 offline and remove Korsi. Check profiles, pins, a user shortcut and file associations throughout. | [Passed in a disconnected Fedora root](testing.md#deliberate-recovery-and-accidental-downgrade-prevention). [Original ISO packages](testing.md#recovery-from-the-original-04-media) also passed separate key, upgrade and rollback checks. |
+| 3 · Launch | Run the installed desktop entries, existing desktop configuration and nested Niri. Update while editing a design and reviewing a package. | [Three apps and both Quickshell runtimes passed](testing.md#installed-desktop-after-recovery). [Studio kept the edits and Software refused the stale review](testing.md#updating-with-studio-and-software-open). |
+| 4 · Test installers | Record the runtime, prompts, downloads and removal steps for each application. | [Flatpak](testing.md#flatpak-installation-and-cleanup) and [three 7-Zip installers](testing.md#windows-installers) passed in isolation. [GNU Hello](testing.md#ubuntu-on-rootless-podman) ran and was removed twice in the same rootless Ubuntu container, with the Fedora inventory unchanged. |
+| 5 · Preserve shortcuts | Launch a managed AppImage before and after the update. Check a source rollback and remove the managed copy. | [Source folder swaps](testing.md#source-upgrade-and-appimage-shortcuts) and a [signed RPM upgrade](testing.md#installed-appimage-across-an-upgrade) preserved the shortcut and user data. [FUSE and removal passed in Fedora Cloud](testing.md#appimage-with-fuse). [Quota tests](testing.md#interrupted-saves-at-the-home-quota) left no partial shortcuts. |
 
 Keep the [workstation checks](testing.md#workstation-validation) open. System network profiles and broader desktop translation remain planned separately.
+
+### Next · Download estimates in the review window
+
+The [Wine example](software.md#check-the-total-offline) illustrates the gap between a package and its dependencies: an 11.6 KiB package required 452.8 MiB of RPMs on the test desktop. The next step is an optional estimate in Software and Essentials.
+
+1. Ask DNF5 to resolve the reviewed version from the local cache as the current user. Never refresh a mirror, open Foot or install anything to calculate an estimate.
+2. Show the estimated package count and total size in English and Persian, including in low-data mode. Explain when a trustworthy estimate is unavailable. Keep installation a separate confirmation.
+3. Check cancellation, stale reviews, missing caches, limited connectivity and keyboard access. Compare the result with DNF5 for a small program, a large runtime and a selected update. Verify unchanged packages and preferences.
 
 ## 0.4 · Daily use
 

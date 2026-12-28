@@ -29,15 +29,47 @@ Select [**Review file**](images/software-drop-deb.webp) to see the package name,
 
 Use **Ctrl+1** through **Ctrl+6** for Install, Catalog, My apps, Updates, Mirrors and Connection. **Ctrl+F** searches the offline catalog, including exact Fedora package lookups. **Ctrl+L** switches both utilities between English and Persian. A missing runtime can be looked up by package name on Fedora 45. Installing a runtime is a separate choice.
 
+### Finding a missing tool
+
+On Fedora 45, select a row such as **Windows · EXE / MSI → Find wine**. Software fills in `wine`. “No matches in the offline catalog” refers only to the 12 bundled suggestions. Select [**Check exact package name**](images/software-query.webp) to look up the package. This can fetch a large repository index. With low-data mode on, only the local cache is used and online installation stays disabled.
+
+[![Review of the wine package showing an 11.6 KiB download and a warning that dependencies cost extra](images/software-cost.webp)](images/software-cost.webp)
+
+**Check the total before answering Y.** Here the `wine` RPM contains no installed files of its own. It asks for the packages that supply Wine. Our [minimal Fedora 45 system](testing.md#download-estimates-with-dependencies) needed **189 RPMs and a 452.8 MiB download**. DNF5 rounded that to 453 MiB in its summary. Read your system’s summary in Foot and answer **N** to stop.
+
+### Check the total offline
+
+On Fedora 45, you can preview a Wine installation in a terminal **without sudo**. Run this as your usual user. It needs cached metadata for the standard `fedora` and `updates` repositories. `--cacheonly` keeps the check offline. `--assumeno` declines the transaction.
+
+```sh
+dnf5 --no-plugins --cacheonly --assumeno --setopt=assumeyes=False \
+  --repo=fedora --repo=updates '--setopt=*.skip_if_unavailable=False' \
+  --setopt=install_weak_deps=False install --no-allow-downgrade -- wine
+```
+
+Read **Need to download** and the disk-space line below it. After the summary, “Operation aborted by the user” and exit status 1 are expected. If DNF5 reports a missing cache instead, there is no estimate. A custom mirror can have a separate cache. A later install can use newer metadata and a different package cache, so check the final totals again.
+
+## Updating a source installation
+
+**Keep the same folder path if you added AppImages.** Each menu shortcut records the full path of the Korsi launcher that added it. A symbolic link resolves to the actual folder. Korsi leaves your existing shortcuts alone when you open a second checkout.
+
+1. Save your work, quit Korsi and back up any local edits. In the old folder, run `./korsi --version` and `./korsi software list`. Keep the original installers.
+2. For a Git checkout, update the same checkout after reviewing your changes. For a downloaded release, get the project’s `.tar.gz` and `SHA256SUMS` together from [Releases](https://github.com/mobjakdebug/korsi/releases). Run `sha256sum --check SHA256SUMS` in the download folder. Extract into an empty directory. Rename the old folder to a backup name, then move the new folder to the old folder’s exact location. Keep the backup until you have checked the update.
+3. Run `./korsi --version` and `./korsi software list` again. If you use Storage or the nested session, rebuild the matching helper with `./tools/build.sh`. Try a trusted AppImage from its menu shortcut and check your preferences.
+
+If a shortcut stopped working after moving Korsi, restore the launcher at its original location. To go back, close Korsi and swap the two folders back. This changes the source in use. It leaves your designs, installed applications and their settings in place. [Source upgrade and recovery test](testing.md#source-upgrade-and-appimage-shortcuts)
+
 ## Formats and recovery
 
 ### Fedora RPM
 
 Use an x86-64 or noarch binary RPM up to 1 GiB on Fedora 45. Korsi checks the system trust store and sends the reviewed copy to DNF5 with repositories disabled. Dependencies must already be present. For online installs, use Catalog. Review any requested system changes and authentication in Foot on Wayland. To remove a package, review the proposed transaction with `sudo dnf5 remove PACKAGE`. See [Fedora package details](essentials.md#review-before-changing-the-system).
 
-**Review only** means that this version or a newer one is already installed. Korsi compares versions using RPM’s own rules. If the installed version changes during review, start again. Always read the final DNF5 summary and answer **N** if it proposes any unexpected replacement, removal or downgrade. On earlier builds, selecting an older signed local RPM could start a downgrade after confirmation.
+**Review only** can mean that this version or a newer one is already installed. Korsi compares versions using RPM’s own rules. Always read the final DNF5 summary and answer **N** if it proposes any unexpected replacement, removal or downgrade. On earlier builds, selecting an older signed local RPM could start a downgrade after confirmation.
 
-**Updating Korsi itself:** Save open designs and documents first. Wait for DNF5 to finish and close Foot. Reopen Korsi to load the new interface. Starting with `0.5.0-dev.3`, replacing a QML file no longer automatically reloads the window while you are editing or reviewing a package. An unsaved draft can still be lost if the process stops.
+**“The package or source changed.”** Another window may have installed the update while you were reading the review. Check the file and its source, then choose [**Review file** again](images/software-changed.webp). In [this example](images/software-installed.webp) the installed version now matches the file. Choose **Cancel**. No further installation is needed.
+
+**Updating the Korsi RPM:** Save open designs and documents first. Wait for DNF5 to finish and close Foot. Reopen Korsi to load the new interface. Starting with a running copy of `0.5.0-dev.3`, replacing a QML file no longer automatically reloads the window while you are editing or reviewing a package. [See the open Studio draft after an upgrade](testing.md#updating-with-studio-and-software-open). An unsaved draft can still be lost if the process stops.
 
 | Reviewing a signed 0.4 RPM on a 0.5 system | همان بازبینی به فارسی |
 | :---: | :---: |
@@ -76,9 +108,11 @@ Changing the application RPM does not undo edits to your files or changes made b
 
 ### AppImage
 
-Use an x86-64 Type 2 AppImage with an embedded SquashFS filesystem. **Add to menu** copies the reviewed image without running it. [My apps](images/software-library.webp) offers **Open** and **Remove**. Launching from the desktop shortcut verifies the saved copy, then runs it with your account’s privileges. If `/dev/fuse` is inaccessible, Korsi requests `APPIMAGE_EXTRACT_AND_RUN=1`. Older runtimes may require FUSE. AppImages can access your files and network.
+Use an x86-64 Type 2 AppImage with an embedded SquashFS filesystem. **Add to menu** copies the reviewed image without running it. [My apps](images/software-library.webp) offers **Open** and **Remove**. Launching from the desktop shortcut verifies the saved copy, then runs it with your account’s privileges. The runtime normally [mounts the app with FUSE](testing.md#appimage-with-fuse). If `/dev/fuse` is inaccessible, Korsi requests `APPIMAGE_EXTRACT_AND_RUN=1`. Older runtimes may require FUSE. AppImages can access your files and network.
 
 **Remove** deletes the matching managed copy and its shortcut. It keeps the downloaded file and app settings. An edited shortcut, a different checksum or extra files in the managed directory stop removal. Inspect those files before deciding what to do. The command `./korsi software open ID` accepts the full SHA-256 from `software list` and launches an existing copy.
+
+**If adding a copy fails:** Keep the original. Check **My apps** or `./korsi software list` before trying again. Your account needs room for a second copy, its library record and its shortcut. If the disk appears to have enough space, [check your home quota](essentials.md#diagnostics-and-recovery). After making space, review the same file again. [Tests with an enforced quota](testing.md#interrupted-saves-at-the-home-quota)
 
 ### Ubuntu and Debian DEB
 
@@ -86,15 +120,20 @@ Use `amd64` or `all` packages compatible with Ubuntu 24.04. Software reads the c
 
 You need **Distrobox**, **local rootless Podman**, **Foot** and Wayland. Software creates or reuses the `korsi-ubuntu` box with `docker.io/library/ubuntu:24.04` and passes the reviewed file to APT there. Initial setup can download hundreds of megabytes and require more disk space. Distrobox shares your home directory. Use trusted packages because their scripts can change your files. A DEB may depend on a different Ubuntu release, system services, drivers or other components unavailable in the box.
 
-Close Foot after the box is created. A second terminal opens for Ubuntu setup and APT. On later installs only the APT terminal is needed. Wait for the result before closing it. If Software cannot verify the box, check `podman info` and `distrobox list`. The built-in route needs a local Distrobox with the expected image and your usual home folder. Keep an unrelated container named `korsi-ubuntu` or a separate home configuration intact and use your own container workflow instead.
+In [this GNU Hello example](images/software-ubuntu.webp), the name in the package is `hello` even though the file is named `سلام دنیا.deb`. Check the package name, version and checksum before selecting **Continue to Ubuntu**. If you choose **Cancel** here, Software leaves the Ubuntu environment alone.
 
-To run a program, export its desktop launcher or remove a package, enter the same box and replace `APP` and `PACKAGE` with the actual application and package names. Review the removal list before agreeing. **Run the last three commands inside the box.**
+1. **First use:** Wait for Distrobox to report [that it created `korsi-ubuntu`](images/software-ubuntu-create.webp). Close that Foot window to continue. In our offline test Distrobox used a generic icon because it could not download one.
+2. **Package installation:** The second terminal shows [Ubuntu setup and APT](images/software-ubuntu-apt.webp). On later installs only the APT terminal is needed. APT sees a private copy named `reviewed.deb`. Read the result before closing Foot. For this example, APT installed `hello` without a further prompt. It warned that `_apt` could not read the private copy, so Ubuntu’s root account read it. Leave your home permissions intact.
+3. **Check the result:** Run `distrobox enter --name korsi-ubuntu --no-workdir -- hello` for this example. The [guest test](testing.md#ubuntu-on-rootless-podman) printed `Hello, world!`. For other packages use the command supplied by the publisher. The command name can differ from the package name.
+
+If Software cannot verify the box, check `podman info` and `distrobox list`. The built-in route needs a local Distrobox with the expected image and your usual home folder. Keep an unrelated container named `korsi-ubuntu` or a separate home configuration intact and use your own container workflow instead.
+
+To manage an installed app, enter the box with `distrobox enter --name korsi-ubuntu`. Choose the command you need **inside Ubuntu**. Replace `APP` and `PACKAGE` with the actual application and package names. Review the removal list before agreeing.
 
 ```sh
-distrobox enter --name korsi-ubuntu
-distrobox-export --app APP
-distrobox-export --app APP --delete
-sudo apt remove PACKAGE
+distrobox-export --app APP           # Add an Ubuntu desktop entry to your menu
+distrobox-export --app APP --delete  # Remove just the exported entry
+sudo apt remove PACKAGE              # Remove the Ubuntu package
 ```
 
 Export and deletion are separate choices. The box remains available for other applications. Korsi does not convert a DEB to an RPM or run APT on Fedora.
