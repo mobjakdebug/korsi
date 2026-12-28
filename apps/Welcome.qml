@@ -57,6 +57,6 @@ Item {
     F.Label {
         visible: root.width > 540
         anchors { right: parent.right; rightMargin: 28; verticalCenter: actions.verticalCenter }
-        text: "0.5 dev · Essentials"; color: F.Style.muted; size: 12; weight: Font.Medium
+        text: "0.6 dev · Software"; color: F.Style.muted; size: 12; weight: Font.Medium
     }
 }

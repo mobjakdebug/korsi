@@ -130,19 +130,22 @@ def package_sack(paths, scratch):
 
 
 def catalog(cache, fetch):
-    """Validate the bundled app IDs using only the pinned primary index."""
+    """Check every release name and every curated ID against the primary index."""
+    import gzip
     import hawkey
-    source = (HERE.parents[1] / 'essentials/Apps.js').read_text(encoding='utf-8')
-    names = re.findall(r'\{id: "([^"]+)", name:', source)
-    require(len(names) == len(set(names)) == 12, 'Expected twelve distinct offline catalog IDs')
+    folder = HERE.parents[1] / 'essentials'
+    source = (folder / 'Apps.js').read_text(encoding='utf-8')
+    cards, _ = json.JSONDecoder().raw_decode(source.partition('const apps = ')[2])
+    names = [row[1] for row in cards]
+    require(len(names) == len(set(names)) == 62, 'Expected 62 distinct catalog IDs')
+    bundled = gzip.decompress((folder / 'fedora45.txt.gz').read_bytes()).decode('ascii').splitlines()
     paths = metadata(cache, fetch, primary_only=True)
     with tempfile.TemporaryDirectory() as scratch:
         sack = package_sack(paths, scratch)
-        for name in names:
-            matches = list(hawkey.Query(sack).filter(name=name, arch=[ARCH, 'noarch']))
-            require(len(matches) == 1, f'Expected one Fedora {RELEASE} package for {name}')
-            print(matches[0])
-    print(f'Verified {len(names)} catalog entries against the Fedora {RELEASE} release index.')
+        available = {p.name for p in hawkey.Query(sack).filter(arch=[ARCH, 'noarch'])}
+    require(bundled == sorted(available, key=lambda n: (n.lower(), n)), 'Offline names differ from Fedora')
+    require(set(names) <= available, f'Missing Fedora packages: {sorted(set(names) - available)}')
+    print(f'Verified {len(names)} curated entries and {len(bundled)} names against the Fedora {RELEASE} release index.')
 
 
 def resolve(paths, scratch, targets):

@@ -7,11 +7,11 @@ Column {
     required property Tools tools
     spacing: 14
     readonly property var formats: [
-        {id: "rpm", name: "RPM", symbol: "layers", pkg: "foot", detail: tools.tr("Signed Fedora package · DNF5, sudo and Foot on Wayland", "بستهٔ امضاشدهٔ فدورا · DNF5، sudo و Foot در ویلند")},
-        {id: "appimage", name: "AppImage", symbol: "app-window", pkg: "", detail: tools.tr("Type 2 · Add a copy to your application menu", "نوع ۲ · افزودن یک رونوشت به فهرست برنامه‌ها")},
-        {id: "deb", name: "Ubuntu · DEB", symbol: "grid-2x2", pkg: "distrobox", detail: tools.tr("Ubuntu 24.04 · Distrobox, Podman and Foot on Wayland", "اوبونتو ۲۴٫۰۴ · دیستروباکس، پادمن و Foot در ویلند")},
-        {id: "wine", name: "Windows · EXE / MSI", symbol: "monitor", pkg: "wine", detail: tools.tr("Wine · A separate environment for each installer", "واین · یک محیط جدا برای هر نصب‌کننده")},
-        {id: "flatpakref", name: "Flatpak · .flatpakref", symbol: "shapes", pkg: "flatpak", detail: tools.tr("Per-user installation · Flatpak and Foot on Wayland", "نصب برای کاربر فعلی · فلت‌پک و Foot در ویلند")}
+        {id: "rpm", name: "RPM", symbol: "layers", detail: tools.tr("Signed Fedora package · DNF5, sudo and Foot on Wayland", "بستهٔ امضاشدهٔ فدورا · DNF5، sudo و Foot در ویلند")},
+        {id: "appimage", name: "AppImage", symbol: "app-window", detail: tools.tr("Type 2 · Add a copy to your application menu", "نوع ۲ · افزودن یک رونوشت به فهرست برنامه‌ها")},
+        {id: "deb", name: "Ubuntu · DEB", symbol: "grid-2x2", detail: tools.tr("Ubuntu 24.04 · Distrobox, Podman and Foot on Wayland", "اوبونتو ۲۴٫۰۴ · دیستروباکس، پادمن و Foot در ویلند")},
+        {id: "wine", name: "Windows · EXE / MSI", symbol: "monitor", detail: tools.tr("Wine · A separate environment for each installer", "واین · یک محیط جدا برای هر نصب‌کننده")},
+        {id: "flatpakref", name: "Flatpak · .flatpakref", symbol: "shapes", detail: tools.tr("Per-user installation · Flatpak and Foot on Wayland", "نصب برای کاربر فعلی · فلت‌پک و Foot در ویلند")}
     ]
     Card {
         spacing: 13
@@ -61,7 +61,7 @@ Column {
     Copy {
         text: root.tools.limited ? root.tools.tr("Review only in this session.", "در این نشست فقط بازبینی ممکن است.")
             : root.tools.prefs.offline ? root.tools.tr("Low-data mode: RPM and AppImage only. Other installers may download files.", "حالت کم‌مصرف: فقط RPM و AppImage. نصب‌کننده‌های دیگر ممکن است فایل بارگیری کنند.")
-            : root.tools.tr("Optional tools stay off your system until you choose them. Select a missing tool to find it in the catalog.", "ابزارهای اختیاری تنها با انتخاب شما نصب می‌شوند. برای جست‌وجو در فهرست، ابزار مورد نیاز را انتخاب کنید.")
+            : root.tools.tr("Choose a format to review its missing tools together. Fedora may download a large index. Your installer stays here.", "قالب را انتخاب کنید تا ابزارهای لازم را با هم بررسی کنید. فدورا ممکن است فهرست بزرگی دریافت کند. مسیر فایل شما حفظ می‌شود.")
     }
     Column {
         width: parent.width; spacing: 5
@@ -71,13 +71,13 @@ Column {
                 id: tile
                 required property var modelData
                 readonly property bool ready: root.tools.available(modelData.id)
-                readonly property bool canFind: !ready && !!modelData.pkg && root.tools.fedora
+                readonly property bool canFind: !ready && !!root.tools.toolFor(modelData.id) && root.tools.fedora && !root.tools.limited
                 objectName: "format-" + modelData.id
                 width: parent.width; height: Math.max(58, labels.implicitHeight + 16); corners: 10
                 text: modelData.name; idle: F.Style.panel; highlight: F.Style.surface
                 Accessible.description: modelData.detail + " · " + stateText.text
                 onClicked: {
-                    if (canFind) { root.tools.filter = modelData.pkg; root.tools.go("apps") }
+                    if (canFind) root.tools.setupTool(modelData.id)
                     else { path.forceActiveFocus(); root.tools.notice = modelData.detail }
                 }
                 F.Icon {
@@ -97,7 +97,7 @@ Column {
                     visible: labels.width > 310
                     anchors { right: parent.right; rightMargin: 15; top: labels.top }
                     size: 12; color: tile.ready ? F.Style.accent : F.Style.muted
-                    text: tile.ready ? root.tools.tr("Available", "آماده") : tile.canFind ? root.tools.tr("Find ", "یافتن ") + tile.modelData.pkg : root.tools.tr("Needs setup", "نیاز به راه‌اندازی")
+                    text: tile.ready ? root.tools.tr("Available", "آماده") : tile.canFind ? root.tools.tr("Review setup", "بررسی ابزارها") : root.tools.tr("Needs setup", "نیاز به راه‌اندازی")
                 }
             }
         }

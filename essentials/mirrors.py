@@ -36,7 +36,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def fetch(url, limit):
-    req = Request(url, headers={'User-Agent': 'Korsi-Essentials/0.5', 'Accept-Encoding': 'identity'})
+    req = Request(url, headers={'User-Agent': 'Korsi-Essentials/0.6', 'Accept-Encoding': 'identity'})
     with build_opener(NoRedirect).open(req, timeout=5) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:

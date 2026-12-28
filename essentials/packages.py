@@ -19,6 +19,7 @@ QUERY = '%{name}\t%{arch}\t%{evr}\t%{repoid}\t%{downloadsize}\t%{installsize}\n'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9+._-]{0,127}')
 VERSION = re.compile(r'[A-Za-z0-9+._:~^-]{1,256}')
 ARCHES = ('x86_64', 'noarch')
+UBUNTU_TOOLS = ('distrobox', 'podman')
 MAX_LOCAL = 1024 ** 3
 
 
@@ -65,7 +66,8 @@ def query(args, name=None, refresh=False, offline=False):
     if refresh and not offline and '--refresh' not in args:
         cmd.append('--refresh')
     cmd += ['repoquery', '--latest-limit=1', '--arch=x86_64,noarch', '--qf', QUERY]
-    cmd += ['--', checked_name(name)] if name is not None else ['--upgrades']
+    names = UBUNTU_TOOLS if name == UBUNTU_TOOLS else (checked_name(name),) if name is not None else ()
+    cmd += ['--', *names] if names else ['--upgrades']
     rows = []
     for line in read(cmd, 'cache' if offline else 'repository').splitlines():
         fields = line.split('\t')
@@ -75,10 +77,10 @@ def query(args, name=None, refresh=False, offline=False):
         if (arch not in ARCHES or repo not in ('fedora', 'updates') or not VERSION.fullmatch(evr)
                 or not download.isdecimal() or not installed.isdecimal()):
             raise ValueError('metadata')
-        if name is None or name == pkg:
+        if not names or pkg in names:
             rows.append({'name': checked_name(pkg), 'arch': arch, 'version': evr, 'repo': repo,
                          'download': int(download), 'size': int(installed)})
-    if name is not None and not rows:
+    if names and set(names) != {row['name'] for row in rows}:
         raise ValueError('missing')
     return sorted(rows, key=lambda row: (row['name'].lower(), row['arch'], row['repo']))
 
@@ -241,7 +243,8 @@ def transaction_command(args, operation, target):
     if operation not in ('install', 'upgrade'):
         raise ValueError('request')
     flags = ['--no-allow-downgrade'] if operation == 'install' else []
-    return [*args, operation, *flags, '--', target]
+    targets = target if isinstance(target, tuple) else (target,)
+    return [*args, operation, *flags, '--', *targets]
 
 
 def confirm(args, operation, target):
@@ -272,13 +275,16 @@ def reviewed_operation(kind, selected, reviewed):
     return operation
 
 
-def transaction(args, kind, target, selected, reviewed):
+def transaction(args, kind, target, selected, reviewed, companion=None):
     operation = reviewed_operation(kind, selected, reviewed)
+    if companion:
+        reviewed_operation('install', companion, [])
     confirm(args, operation, target)
     # A closed terminal is not proof of an install. Only claim presence if
     # the exact version we reviewed is now in the system RPM database.
     try:
-        return {'present': selected['version'] in installed(selected, exact=True)}
+        return {'present': selected['version'] in installed(selected, exact=True)
+                and (not companion or companion['version'] in installed(companion, exact=True))}
     except (OSError, ValueError, sp.TimeoutExpired):
         return {'present': False}
 
@@ -323,12 +329,30 @@ def proposal(result, operation):
             'disk': -disk if totals['change'] == 'will be freed' else disk}
 
 
+def lookup_for(body):
+    name = checked_name(body['package']['name'])
+    if body.get('companion') is not None:
+        if (body['kind'] != 'install' or body['installed'] != []
+                or (name, body['companion']['name']) != UBUNTU_TOOLS):
+            raise ValueError('request')
+        return UBUNTU_TOOLS
+    return name if body['kind'] == 'install' else None
+
+
+def reviewed_target(body, rows):
+    selected, companion = body['package'], body.get('companion')
+    if selected not in rows or (companion is not None and companion not in rows):
+        raise ValueError('changed')
+    if companion is None:
+        return package_spec(selected)
+    return package_spec(selected), package_spec(companion)
+
+
 def estimate(body, prefs):
     kind, selected = body['kind'], body['package']
     if not os.geteuid() or kind not in ('install', 'upgrade') or 'approved' in body:
         raise ValueError('request')
-    name = checked_name(selected['name'])
-    lookup = name if kind == 'install' else None
+    lookup = lookup_for(body)
     routes = body['routes']
     if not isinstance(routes, dict) or routes.keys() != mirrors.PATHS.keys():
         raise ValueError('changed')
@@ -348,15 +372,17 @@ def estimate(body, prefs):
             overrides.extend(mirrors.override(repo, mirrors.runtime_folder() / (repo + '.xml')))
         args = options(overrides, True)
         rows = query(args, lookup, offline=True)
-    if selected not in rows:
-        raise ValueError('changed')
+    target = reviewed_target(body, rows)
     operation = reviewed_operation(kind, selected, body['installed'])
-    cmd = transaction_command([*args, '--assumeno'], operation, package_spec(selected))
+    companion = body.get('companion')
+    if companion:
+        reviewed_operation('install', companion, [])
+    cmd = transaction_command([*args, '--assumeno'], operation, target)
     result = sp.run(cmd, stdin=sp.DEVNULL, capture_output=True, text=True, timeout=90,
                     env=dict(os.environ, LC_ALL='C.UTF-8'))
     # Building a solver cache can take a while. Discard the proposal if a
     # different transaction has since changed the selected package.
-    if installed(selected) != body['installed']:
+    if installed(selected) != body['installed'] or (companion and installed(companion)):
         raise ValueError('changed')
     return proposal(result, operation)
 
@@ -372,6 +398,8 @@ def request(action, body, prefs):
             raise ValueError('approval')
         kind, selected = body['kind'], body['package']
         if kind == 'local':
+            if body.get('companion') is not None:
+                raise ValueError('request')
             # Hand DNF a private copy of exactly the reviewed bytes. Check it
             # again with the host trust store. Local mode never fetches deps.
             with tempfile.TemporaryDirectory(prefix='korsi-rpm-') as folder:
@@ -383,9 +411,19 @@ def request(action, body, prefs):
                 return transaction(options([], True, True), 'install', str(dest), selected, body.get('installed'))
         if kind not in ('install', 'upgrade') or offline:
             raise ValueError('offline' if offline else 'request')
-        checked_name(selected['name'])
+        lookup = lookup_for(body)
     with mirrors.routing(prefs['mirror'], offline) as (overrides, routes):
         if action == 'details':
+            # Distrobox also accepts Docker. Korsi uses rootless Podman,
+            # so request both exact packages together on a clean system.
+            if body.get('ubuntu') is True:
+                if body['name'] != 'distrobox':
+                    raise ValueError('request')
+                rows = catalog(prefs, overrides, UBUNTU_TOOLS)
+                box, engine = [next(r for r in rows if r['name'] == name) for name in UBUNTU_TOOLS]
+                if installed(box) or installed(engine):
+                    raise ValueError('changed')
+                return {'package': box, 'companion': engine, 'installed': [], 'change': 'install', 'routes': routes}
             row = catalog(prefs, overrides, checked_name(body['name']))[0]
             return {**review(row), 'routes': routes}
         if action == 'updates':
@@ -398,7 +436,6 @@ def request(action, body, prefs):
         if body['routes'] != routes:
             raise ValueError('changed')
         args = options(overrides, False)
-        candidates = query(args, selected['name'] if kind == 'install' else None)
-        if selected not in candidates:
-            raise ValueError('changed')
-        return transaction(args, kind, package_spec(selected), selected, body.get('installed'))
+        candidates = query(args, lookup)
+        target = reviewed_target(body, candidates)
+        return transaction(args, kind, target, selected, body.get('installed'), body.get('companion'))

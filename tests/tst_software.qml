@@ -98,8 +98,7 @@ Item {
             tools.installer = path
             tools.info = Object.assign({}, stateData, {runtimes: {}})
             control("format-wine").click()
-            compare(control("catalog-search").text, "wine")
-            control("custom-package").click()
+            compare(tools.pending, "details")
             compare(tools.request.name, "wine")
             tools.complete({package: pkg, routes, installed: [], change: "install"})
             tryVerify(() => control("cancel-review").activeFocus)
@@ -114,9 +113,7 @@ Item {
             verify(result.visible && result.text.includes("189 packages") && result.text.includes("453 MiB"))
             verify(!tools.available("exe") && tools.canConfirm)
             keyClick(Qt.Key_Escape)
-            tryVerify(() => control("nav-apps").activeFocus)
-            compare(control("catalog-search").text, "wine")
-            tools.go("install")
+            tryVerify(() => control("nav-install").activeFocus)
             compare(control("installer-path").text, path)
             compare(calls.count, 2)
         }
@@ -140,6 +137,95 @@ Item {
             tools.confirm(); compare(tools.pending, "manage"); compare(tools.request.operation, "remove")
             tools.complete({items: [], skipped: 0}); compare(tools.library.items.length, 0)
         }
+        function test_curated_development_and_rtl_navigation() {
+            tools.go("apps")
+            verify(control("app-firefox").visible && control("developer-collection").visible)
+            control("developer-collection").click()
+            verify(control("app-python3").activeFocus)
+            keyClick(Qt.Key_Right); verify(control("app-rust").activeFocus)
+            keyClick(Qt.Key_Down); verify(control("app-nodejs").activeFocus)
+            tools.prefs = Object.assign({}, prefs, {language: "fa"})
+            keyClick(Qt.Key_Left); verify(control("app-java-25-openjdk-devel").activeFocus)
+            host.width = 398; host.height = 380
+            tools.filter = "پايتون"; wait(0)
+            verify(control("app-python3").visible && control("app-python3-pip").visible)
+            verify(control("app-python3-pip").y > control("app-python3").y)
+            compare(calls.count, 0)
+            control("app-python3").click(); compare(tools.pending, "details")
+            compare(tools.request.name, "python3"); verify(!tools.request.approved)
+        }
+        function test_package_paging_keyboard_late_results_and_review() {
+            tools.go("apps"); control("category-all").click()
+            const first = tools.searchKey
+            const index = {total: 25, date: "2026-12-28"}
+            const rows = Array.from({length: 24}, (_, i) => ({id: "lib" + i}))
+            tools.receivePage(first, {index, count: 25, rows})
+            verify(control("catalog-search").activeFocus)
+            keyClick(Qt.Key_Down); verify(control("package-lib0").activeFocus)
+            keyClick(Qt.Key_PageDown); compare(tools.packageOffset, 24)
+            verify(control("catalog-search").activeFocus)
+            tools.receivePage(first, {index, count: 25, rows}); compare(tools.hits, null)
+            const row = {id: "lib24", version: "1.0-1", arch: "noarch", repo: "updates", bytes: 2048, summary: "Example"}
+            tools.receivePage(tools.searchKey, {index, count: 25, rows: [row]})
+            verify(control("package-lib24").Accessible.description.includes("2 KiB"))
+            keyClick(Qt.Key_PageUp); compare(tools.packageOffset, 0)
+            tools.filter = "foo"; const stale = tools.searchKey
+            tools.filter = "lib24"; tools.receivePage(stale, {index, count: 0, rows: []})
+            compare(tools.hits, null)
+            tools.receivePage(tools.searchKey, {index, count: 1, rows: [row]})
+            verify(!control("custom-package").visible)
+            compare(calls.count, 0)
+            keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
+            compare(tools.pending, "details"); compare(tools.request, {prefs, name: "lib24"})
+            tools.complete({error: "missing"}); compare(tools.review, null)
+            compare(tools.filter, "lib24")
+        }
+        function test_catalog_refresh_cancel_stale_search_and_safe_mode() {
+            tools.go("apps"); tools.filter = "new-pkg"
+            const first = tools.searchKey
+            tools.receivePage(first, {index: {total: 67222}, count: 0, rows: []})
+            verify(control("custom-package").visible)
+            control("refresh-catalog").click(); compare(tools.pending, "refresh")
+            verify(tools.canStop); tools.cancel(); tools.complete({index: {total: 1}})
+            compare(tools.catalog.total, 67222); compare(tools.searchKey, first)
+            const routes = {fedora: "cache", updates: "cache"}
+            tools.prefs = Object.assign({}, prefs, {offline: true})
+            compare(control("refresh-catalog").text, "Read cache")
+            control("refresh-catalog").click(); verify(tools.request.prefs.offline)
+            tools.complete({index: {total: 67223, routes}})
+            verify(tools.notice.includes("Local cache")); verify(tools.searchKey !== first)
+            tools.receivePage(first, {index: {total: 1}, count: 0, rows: []})
+            compare(tools.catalog.total, 67223); compare(tools.hits, null)
+            tools.info = Object.assign({}, stateData, {safe: true, restricted: true})
+            verify(!control("refresh-catalog").visible)
+            tools.start("refresh"); compare(calls.count, 2)
+            tools.info = Object.assign({}, stateData, {fedora: false})
+            tools.filter = "rust"; control("app-rust").click()
+            compare(calls.count, 2); verify(tools.notice.includes("rust"))
+        }
+        function test_ubuntu_setup_both_tools_and_fresh_file_review() {
+            const file = Object.assign({}, image, {name: "سلام.deb", kind: "deb"})
+            const box = {name: "distrobox", arch: "noarch", version: "1-2", repo: "fedora"}
+            const engine = {name: "podman", arch: "x86_64", version: "5-3", repo: "updates"}
+            tools.info = Object.assign({}, stateData, {runtimes: {}})
+            inspect(file); verify(!tools.canConfirm && control("setup-runtime").visible)
+            const path = tools.installer
+            control("setup-runtime").click(); compare(tools.review, null)
+            compare(tools.request, {prefs, name: "distrobox", ubuntu: true})
+            tools.complete({package: box, companion: engine, routes: {fedora: "auto", updates: "auto"}, installed: [], change: "install"})
+            verify(control("cancel-review").Accessible.description.includes("distrobox + podman"))
+            control("estimate-total").click(); compare(tools.request.companion, engine)
+            verify(!tools.request.approved); tools.complete({count: 24, bytes: 28311552, disk: 90177536})
+            tools.confirm(); compare(tools.pending, "apply"); compare(tools.request.companion, engine)
+            verify(!tools.request.path && !tools.request.file)
+            tools.complete({present: true, runtimes: {deb: true, podman: true, distrobox: true}})
+            compare(tools.page, "install"); compare(tools.installer, path); compare(calls.count, 4)
+            verify(!tools.canConfirm && tools.available("deb"))
+            control("review-installer").click(); compare(tools.pending, "inspect")
+            tools.complete({file}); verify(tools.canConfirm && !control("setup-runtime").visible)
+            tools.cancel(); tools.info = Object.assign({}, stateData, {runtimes: {distrobox: true}})
+            control("format-deb").click(); compare(tools.request, {prefs, name: "podman", ubuntu: false})
+        }
         function test_compatibility_gates() {
             for (const kind of ["msi", "exe", "deb", "flatpakref"]) {
                 const file = Object.assign({}, image, {kind, name: "Demo." + kind})
@@ -159,8 +245,8 @@ Item {
         }
         function test_catalog_and_narrow_rtl() {
             tools.info = Object.assign({}, stateData, {runtimes: {}})
-            control("format-wine").click(); compare(tools.page, "apps")
-            compare(control("catalog-search").text, "wine"); verify(control("custom-package").visible)
+            keyClick(Qt.Key_1, Qt.ControlModifier); compare(tools.page, "apps")
+            tools.filter = "wine"; compare(control("catalog-search").text, "wine"); verify(control("app-wine").visible)
             compare(calls.count, 0); keyClick(Qt.Key_3, Qt.ControlModifier)
             compare(tools.pending, "library"); tools.complete({items: [], skipped: 0})
             tools.go("install"); host.width = 398; host.height = 380

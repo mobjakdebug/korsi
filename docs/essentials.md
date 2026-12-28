@@ -1,8 +1,8 @@
-# 0.5 · Korsi Essentials
+# 0.6 · Korsi Essentials
 
 **Goal:** On a fresh Fedora 45 desktop, a Persian or English speaker can choose a working download source, install a tool, check for updates and reclaim space. Each action should explain what will change, how much it costs and how to back out. The tools should take no CPU time when closed.
 
-Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.5.0-dev.4** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.6.0-dev.1** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
 
 [Quick start](../README.md#korsi-essentials) · [راهنمای فارسی](essentials-fa.md) · [Testing evidence](testing.md#essentials-validation) · [Package builds](../packaging/README.md)
 
@@ -11,7 +11,7 @@ Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.5.0-dev.4** and
 | Order | Deliverable | Acceptance check | Status |
 | --- | --- | --- | --- |
 | 1 | Mirrors and connectivity | Compare Iranian and international Fedora sources on demand. Show unavailable or stale sources, retain signature verification, test fallback and return to Fedora defaults. | Checked: four live sources and [offline routing tests](../tests/essentials.py) |
-| 2 | Apps and Updates | Search a small offline catalog, review package details and download sizes, handle a signed local RPM and review selected updates. Require explicit approval. Test installation, cancellation and failure in a disposable environment. | Checked: isolated DNF5 transactions and [review controls](../tests/tst_essentials.qml) |
+| 2 | Apps and Updates | Search the offline catalog, review package details and download sizes, handle a signed local RPM and review selected updates. Require explicit approval. Test installation, cancellation and failure in a disposable environment. | Checked: isolated DNF5 transactions and [review controls](../tests/tst_essentials.qml) |
 | 3 | Storage | Show actual disk use, preview a narrowly scoped cache cleanup and support recovery. Test changed files, links and unrelated data. | Checked: [disposable thumbnail caches](../core/tests/storage.rs) and [Tumbler regeneration](testing.md#thumbnail-recovery-with-tumbler) |
 | 4 | Welcome and language | Provide a first-run checklist, Persian and English navigation, right-to-left layout, a Persian date and low-data choices. Exercise keyboard controls, narrow windows and persistence. | Checked: [Qt navigation](../tests/tst_essentials.qml) and [Persian input](../tests/input.py) |
 | 5 | Speed and size | Keep the tools on demand. Compare launcher work before and after on the same host and measure the added source payload. Record regressions and test conditions. | Checked: [offscreen, nested and idle measurements](testing.md#launcher-comparison) and process cleanup |
@@ -31,6 +31,12 @@ Use a regular account with Quickshell 0.3.2+ and Python 3.10+. In a source check
 | `korsi storage` | Ctrl+6 | Scan and [review old thumbnails](../storage/README.md). **Move to recovery** keeps them on disk. Rescan and restore them. Deletion needs a separate review. |
 
 In the sidebar, **↑**, **↓**, **Home** and **End** select a page. **→** enters its controls (**←** in Persian). **F6** returns to the sidebar. **Page Down** and **Page Up** scroll long reviews. Focus starts on **Cancel**. The preview’s `korsi welcome` command remains separate from `korsi setup`.
+
+### Browse the catalog
+
+**Apps → Catalog** shares [Software’s catalog](software.md#browse-fedora). Try **Development** for Python and Rust, **Creative** for Krita and Blender, or **All packages** for all 67,222 Fedora 45 release names offline. **Page Down** and **Page Up** move between pages of 24 packages. **Refresh** adds repository descriptions and versions, including updates. The date shows when this computer built the index. A live package review checks the actual version again.
+
+[![Python and pip cards with versioned packages from Fedora mirrors](images/catalog-en-python.webp)](images/catalog-en-python.webp)
 
 ### On a limited connection
 

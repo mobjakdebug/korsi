@@ -1,14 +1,14 @@
 # Local development RPM. The original Korsi source has no project-wide
 # distribution license yet. See THIRD_PARTY.md for the bundled material.
-%global upstream_version 0.5.0-dev.4
+%global upstream_version 0.6.0-dev.1
 %global private_dir %{_libexecdir}/korsi
 %global debug_package %{nil}
 
 Name:           korsi
-Version:        0.5.0~dev.4
+Version:        0.6.0~dev.1
 Release:        %{?korsi_test_release}%{!?korsi_test_release:1}%{?dist}
 Summary:        Korsi Software, Essentials, Lahaf Studio and the desktop preview
-License:        LicenseRef-Korsi-local-test AND OFL-1.1 AND GPL-3.0-only AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0
+License:        LicenseRef-Korsi-local-test AND OFL-1.1 AND GPL-3.0-only AND CC-BY-4.0 AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0
 URL:            https://github.com/mobjakdebug/korsi
 Source0:        korsi-%{upstream_version}.tar.gz
 Source1:        korsi-crates-%{upstream_version}.tar.gz
@@ -22,7 +22,8 @@ Requires:       python3 dnf5 rpm
 Suggests:       foot sudo NetworkManager
 
 %description
-Open local installers in Korsi Software. Review Fedora packages, select
+Browse Fedora applications and programming languages, or open local
+installers in Korsi Software. Review Fedora packages, select
 mirrors and manage thumbnail caches in Korsi Essentials. Edit a design
 in Lahaf Studio, preview a desktop in a window,
 or start a nested session explicitly if Niri is installed separately. This
@@ -116,6 +117,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.korsi.Software.de
 %{_datadir}/icons/hicolor/scalable/apps/org.korsi.Software.svg
 
 %changelog
+* Mon Dec 28 2026 Korsi development <192719139+mobjakdebug@users.noreply.github.com> - 0.6.0~dev.1-1
+- Browse the Fedora 45 catalog offline and index Fedora mirrors on demand.
+- Review optional tools directly, including Distrobox and Podman together.
+
 * Mon Dec 28 2026 Korsi development <192719139+mobjakdebug@users.noreply.github.com> - 0.5.0~dev.4-1
 - Preview dependency counts, RPM sizes and disk usage using the local DNF5 cache.
 

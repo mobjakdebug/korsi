@@ -571,6 +571,10 @@ Item {
             search.text = "اوبونتو"
             search.accepted()
             compare(request.signalArguments[3][0], ["essentials", "software"])
+            for (const term of ["software catalog", "python", "فروشگاه", "راست"]) {
+                search.text = term
+                compare(search.parent.results[0].utility, "software")
+            }
         }
 
         function test_launcher_keyboard_selection_with_stationary_pointer() {

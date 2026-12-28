@@ -16,7 +16,7 @@ version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' core/Cargo.toml)
 name=korsi-"$version"
 files=(
     .gitignore README.md THIRD_PARTY.md Cargo.{toml,lock} Preview.qml korsi shell.qml session.qml
-    essentials.qml software.qml UtilityHost.qml essentials/*.{qml,js,py}
+    essentials.qml software.qml UtilityHost.qml essentials/*.{qml,js,py} essentials/fedora45.txt.gz
     session/*.qml session/host/*.qml session/*.{sh,py} session/bin/korsi-panel session/niri.kdl
     core/Cargo.toml core/{src,tests}/*.rs
     {apps,forma,lahaf,settings,shell,shell/components,shell/host,shell/models,shell/panels}/*.qml

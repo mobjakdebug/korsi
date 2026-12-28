@@ -64,7 +64,18 @@ Column {
                 : root.format === "deb" ? root.tools.tr("Requires Distrobox, Podman and Foot on Wayland.", "به دیستروباکس، پادمن و Foot در ویلند نیاز است.")
                 : root.format === "flatpakref" ? root.tools.tr("Requires Flatpak and Foot on Wayland.", "به فلت‌پک و Foot در ویلند نیاز است.")
                 : root.format === "appimage" ? root.tools.tr("Requires an x86-64 system.", "به سیستم x86-64 نیاز است.")
-                : root.tools.tr("Install Wine first. Search for wine in Catalog.", "ابتدا واین را نصب کنید. در فهرست wine را جست‌وجو کنید.")
+                : root.tools.tr("Requires Wine to run Windows installers.", "برای اجرای نصب‌کنندهٔ ویندوز به واین نیاز است.")
+        }
+        Copy {
+            visible: setup.visible
+            text: root.tools.tr("Setup checks Fedora metadata and may download a large index. Review the file again after setup.", "راه‌اندازی ممکن است فهرست بزرگی از فدورا دریافت کند. پس از آن فایل را دوباره بررسی کنید.")
+        }
+        F.Action {
+            id: setup
+            objectName: "setup-runtime"; anchors.left: parent.left; symbol: "layers"; primary: true
+            visible: root.review.kind === "install" && root.tools.fedora && !root.tools.limited && !root.tools.prefs.offline && !!root.tools.toolFor(root.format)
+            text: root.tools.tr("Review setup", "بررسی ابزارها")
+            onClicked: root.tools.setupTool(root.format)
         }
     }
     F.Action {

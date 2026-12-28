@@ -1,6 +1,6 @@
 [package]
 name = "korsi-core"
-version = "0.5.0-dev.4"
+version = "0.6.0-dev.1"
 edition = "2024"
 rust-version = "1.89"
 publish = false

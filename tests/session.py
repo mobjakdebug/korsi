@@ -1534,10 +1534,20 @@ def test_accessible_devices(env, access, announced):
 
 def test_essentials_input(access, announced, ime):
     role = access.Atspi.Role
-    panel('alt+space', 'launcher')
-    xdo('type', 'Korsi Apps')
-    key('Return')
-    expect(windows=1, panel='')
+
+    def launch(name):
+        panel('alt+space', 'launcher')
+        if ime:
+            wait_for_input('fcitx-catalog')
+        xdo('type', name)
+        # Wait for the compositor and input method to deliver the full query
+        # before accepting it. Each utility then starts its own Qt process.
+        access.expect('Search the desktop', role.TEXT, f'{name}, 1 of 1')
+        key('Return')
+        wait(lambda: len(niri('windows')) == 1, name + ' window', timeout=25)
+        expect(windows=1, panel='')
+
+    launch('Korsi Apps')
     access.expect('Apps', role.PAGE_TAB, access.navigation)
     key('ctrl+l')
     announced('برای نرم‌افزارها و ابزارهای کرسی ذخیره شد.')
@@ -1545,33 +1555,30 @@ def test_essentials_input(access, announced, ime):
     key('Left')
     key('Tab')
     key('Tab')
-    name = 'جست‌وجو یا نام بستهٔ فدورا'
-    access.expect(name, role.TEXT, 'فهرست آفلاین · ۱۲')
+    name = 'جست‌وجوی برنامه، زبان و بسته'
+    access.expect(name, role.TEXT, 'انتخاب‌های روزمره')
     if ime:
         wait_for_input('fcitx-catalog')
         key('ctrl+space')
         wait(lambda: run('fcitx5-remote', '-n') == 'm17n_fa_isiri', 'Persian catalog input')
-        access.expect(name, role.TEXT, 'فهرست آفلاین · ۱۲')
+        access.expect(name, role.TEXT, 'انتخاب‌های روزمره')
         for symbol in 'thdg':  # فایل on the ISIRI keyboard
             key(symbol)
         wait_for_input('fcitx-catalog', 'فایل')
         key('ctrl+space')
         wait(lambda: run('fcitx5-remote', '-n') == 'keyboard-us', 'Latin input restored')
-        field = access.expect(name, role.TEXT, 'فهرست آفلاین · ۱')
+        field = access.expect(name, role.TEXT, 'نتیجهٔ جست‌وجو  ·  \u2066۳\u2069')
         assert access.Atspi.Text.get_text(field, 0, -1) == 'فایل'
         capture('essentials-persian')
     key('ctrl+w')
     expect(windows=0)
     print('Wayland Essentials AT-SPI, RTL navigation' + (' and Persian Fcitx search' if ime else '') + ' passed.', flush=True)
 
-    panel('alt+space', 'launcher')
-    xdo('type', 'Korsi Software')
-    key('Return')
-    expect(windows=1, panel='')
+    launch('Korsi Software')
     access.expect('صفحه‌های نرم‌افزارهای کرسی', role.PAGE_TAB_LIST, focused=False)
-    access.expect('نصب', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
+    access.expect('فهرست', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
     key('ctrl+f')
-    access.expect(name, role.TEXT, 'فهرست آفلاین · ۱۲')
+    access.expect(name, role.TEXT, 'انتخاب‌های روزمره')
     key('ctrl+w')
     expect(windows=0)
     print('Wayland Software launcher, shared Persian preference and catalog focus passed.', flush=True)

@@ -21,7 +21,7 @@ F.ScrollPane {
             source: F.Style.asset(F.Style.light ? "brand/korsi-dark.svg" : F.Style.contrast ? "brand/korsi-light.svg" : "brand/korsi.svg")
         }
         F.Label { x: 58; text: "Korsi Desktop"; size: 21; weight: Font.DemiBold }
-        F.Label { x: 58; y: 29; text: "Essentials 0.5 dev  ·  Nested Wayland session"; size: 13; color: F.Style.muted }
+        F.Label { x: 58; y: 29; text: "Korsi 0.6 dev  ·  Nested Wayland session"; size: 13; color: F.Style.muted }
         F.Action { anchors.right: parent.right; symbol: "x"; hint: "Close session menu"; flat: true; onClicked: Live.dismiss() }
     }
     Rectangle {

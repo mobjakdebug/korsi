@@ -245,13 +245,13 @@ def handoff(work):
         if page('Catalog'):
             return True
         if page('Install'):
-            keys('-M', 'ctrl', '-k', '2', '-m', 'ctrl')
+            keys('-M', 'ctrl', '-k', '1', '-m', 'ctrl')
         return False
 
     before = inventory()
     with launch(work, 'software-update', 'korsi', 'software', path) as process:
         wait('Software controls enabled', catalog, process)
-        keys('-M', 'ctrl', '-k', '1', '-m', 'ctrl')
+        keys('-M', 'ctrl', '-k', '2', '-m', 'ctrl')
         first = wait('Install page', lambda: page('Install'), process)
         for answer in ('n', 'y'):
             assert not running('dnf5') and not window(app_id='foot')

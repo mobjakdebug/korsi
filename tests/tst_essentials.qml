@@ -202,6 +202,7 @@ Item {
         }
         function test_estimate_uses_review_without_approval_and_requires_separate_confirmation() {
             tools.go("apps")
+            control("category-tools").click()
             tools.start("estimate")
             compare(calls.count, 0)
             control("app-foot").click()
@@ -278,6 +279,7 @@ Item {
             host.width = 398; host.height = 380
             tools.prefs = Object.assign({}, prefs, {language: "fa", offline: true})
             tools.go("apps")
+            control("category-tools").click()
             control("app-foot").click()
             const cached = {fedora: "cache", updates: "cache"}
             tools.complete({package: pkg, routes: cached, installed: [], change: "install"})
@@ -333,6 +335,7 @@ Item {
         }
         function test_older_and_equivalent_catalog_packages_are_review_only() {
             tools.go("apps")
+            control("category-tools").click()
             for (const change of ["older", "installed"]) {
                 control("app-foot").click()
                 const version = change === "older" ? "1.30.0-1.fc45" : "0:" + pkg.version
@@ -387,6 +390,7 @@ Item {
             verify(!tools.canConfirm)
             verify(control("cancel-review").Accessible.description.includes("Low-data mode"))
             tools.cancel(); tools.go("apps")
+            control("category-tools").click()
             control("app-foot").click(); tools.complete({package: pkg, routes, installed: [], change: "install"})
             verify(!tools.canConfirm)
             tools.info = Object.assign({}, stateData, {canApply: false})

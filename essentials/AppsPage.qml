@@ -1,19 +1,14 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "../forma" as F
-import "Apps.js" as Apps
 
 Column {
     id: root
     required property Tools tools
-    readonly property var matches: Apps.matches(tools.filter)
-    readonly property bool exact: /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(tools.filter.trim())
-        && !tools.filter.trim().toLowerCase().endsWith(".rpm")
     spacing: 15
     function focusSearch() {
         tools.localMode = false
-        search.forceActiveFocus(Qt.ShortcutFocusReason)
-        search.selectAll()
+        browser.focusSearch()
     }
     F.Choice {
         visible: !root.tools.software
@@ -27,84 +22,11 @@ Column {
             root.tools.notice = ""
             if (root.tools.ready) root.tools.error = ""
             if (root.tools.localMode) path.forceActiveFocus()
-            else search.forceActiveFocus()
+            else browser.focusSearch()
         }
     }
-    Copy {
-        visible: !root.tools.fedora && root.tools.ready
-        text: root.tools.tr("Offline catalog preview. Package checks and installation need Fedora 45 x86-64 with DNF5.", "پیش‌نمایش فهرست آفلاین. بررسی و نصب بسته به فدورا ۴۵ برای x86-64 و DNF5 نیاز دارد.")
-    }
-    Column {
-        width: parent.width; visible: !root.tools.localMode; spacing: 13
-        Input {
-            id: search
-            objectName: "catalog-search"
-            placeholderText: root.tools.tr(width < 410 ? "Search apps or packages" : "Search apps or enter a Fedora package name", "جست‌وجو یا نام بستهٔ فدورا")
-            clearText: root.tools.tr("Clear search", "پاک کردن جست‌وجو")
-            text: root.tools.filter
-            onTextEdited: root.tools.filter = text
-            // Qt can initially use the placeholder even when a description
-            // was supplied. Publish the live count when the field gains focus.
-            Accessible.description: activeFocus ? count.text : placeholderText
-            Keys.onDownPressed: event => {
-                event.accepted = !composing && !!results.count
-                if (event.accepted) results.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
-            }
-            onAccepted: {
-                if (composing) return
-                if (results.count) results.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
-                else if (custom.visible && custom.enabled) custom.forceActiveFocus(Qt.TabFocusReason)
-            }
-        }
-        Copy {
-            visible: root.tools.fedora
-            text: root.tools.prefs.offline ? root.tools.tr("Package details use the local cache. Turn off low-data mode to install online.", "جزئیات بسته از حافظهٔ محلی خوانده می‌شود. برای نصب اینترنتی حالت کم‌مصرف را خاموش کنید.")
-                : root.tools.tr("Search works offline. Selecting a package asks DNF5 for details and may download a large repository index. You’ll confirm any system change separately.", "جست‌وجو آفلاین است. انتخاب بسته برای دریافت جزئیات ممکن است فهرست بزرگی از مخزن را بارگیری کند. تغییرات سیستم تأیید جداگانه می‌خواهند.")
-        }
-        F.Action {
-            id: custom
-            anchors.left: parent.left
-            objectName: "custom-package"
-            visible: root.exact && !root.matches.some(app => app.id === root.tools.filter.trim()) && root.tools.fedora
-            enabled: root.tools.ready; text: root.tools.tr("Check exact package name", "بررسی نام دقیق بسته")
-            symbol: "search"; onClicked: root.tools.start("details", {name: root.tools.filter.trim()})
-        }
-        Copy {
-            id: count
-            objectName: "catalog-count"
-            text: root.matches.length ? root.tools.tr("Offline catalog · ", "فهرست آفلاین · ") + root.tools.num(root.matches.length)
-                : root.tools.tr("No matches in the offline catalog.", "برنامه‌ای در فهرست آفلاین پیدا نشد.")
-            weight: Font.Medium
-            onTextChanged: if (search.activeFocus && !search.composing) announceResults.restart()
-            Timer {
-                id: announceResults; interval: 200
-                onTriggered: if (search.activeFocus && !search.composing) count.Accessible.announce(count.text)
-            }
-        }
-        Column {
-            width: parent.width; spacing: 6
-            Repeater {
-                id: results
-                model: root.matches
-                Option {
-                    required property var modelData
-                    required property int index
-                    objectName: "app-" + modelData.id; rtl: root.tools.fa
-                    symbol: modelData.icon; text: modelData.name
-                    detail: (root.tools.fa ? modelData.fa : modelData.en) + "  ·  " + modelData.id
-                    Accessible.description: detail + " · " + (root.tools.fedora ? root.tools.tr("Get package details", "دریافت جزئیات بسته") : root.tools.tr("Preview only", "فقط پیش‌نمایش"))
-                    Keys.onUpPressed: {
-                        if (index) results.itemAt(index - 1).forceActiveFocus(Qt.TabFocusReason)
-                        else search.forceActiveFocus()
-                    }
-                    Keys.onDownPressed: if (index + 1 < results.count) results.itemAt(index + 1).forceActiveFocus(Qt.TabFocusReason)
-                    onClicked: {
-                        if (root.tools.fedora) root.tools.start("details", {name: modelData.id})
-                        else root.tools.notice = modelData.name + "  ·  " + root.tools.tr("Fedora package: ", "بستهٔ فدورا: ") + modelData.id
-                    }
-                }
-            }
-        }
+    CatalogPage {
+        id: browser; tools: root.tools; width: parent.width; visible: !root.tools.localMode
     }
     Card {
         visible: root.tools.localMode

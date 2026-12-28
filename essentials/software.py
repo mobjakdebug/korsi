@@ -31,8 +31,9 @@ LIMIT = 4 * 1024 ** 3
 
 def capabilities():
     terminal = bool(os.getenv('WAYLAND_DISPLAY')) and os.access(packages.FOOT, os.X_OK)
+    box, podman = os.access(BOX, os.X_OK), os.access(PODMAN, os.X_OK)
     return {'appimage': platform.machine() == 'x86_64', 'wine': os.access(WINE, os.X_OK),
-            'deb': terminal and os.access(BOX, os.X_OK) and os.access(PODMAN, os.X_OK),
+            'deb': terminal and box and podman, 'distrobox': box, 'podman': podman,
             'flatpakref': terminal and os.access(FLATPAK, os.X_OK)}
 
 

@@ -121,8 +121,8 @@ def essentials(window):
     assert field.objectName() == 'catalog-search', field.objectName()
     info = QAccessible.queryAccessibleInterface(field)
     assert info.role() == QAccessible.Role.EditableText
-    assert info.text(QAccessible.Text.Name) == 'جست‌وجو یا نام بستهٔ فدورا'
-    assert info.text(QAccessible.Text.Description) == 'فهرست آفلاین · ۱۲'
+    assert info.text(QAccessible.Text.Name) == 'جست‌وجو در فدورا'
+    assert info.text(QAccessible.Text.Description) == 'انتخاب‌های روزمره'
     phrase = 'فایل'
     app.sendEvent(field, QInputMethodEvent(phrase, []))
     assert field.property('composing') and not field.property('text')
@@ -138,7 +138,8 @@ def essentials(window):
     commit.setCommitString(phrase)
     app.sendEvent(field, commit)
     assert not field.property('composing') and field.property('text') == phrase
-    assert info.text(QAccessible.Text.Description) == 'فهرست آفلاین · ۱'
+    description = info.text(QAccessible.Text.Description)
+    assert description == 'نتیجهٔ جست‌وجو  ·  \u2066۳\u2069', repr(description)
     key(window, Qt.Key_Down)
     assert window.activeFocusItem().objectName() == 'app-Thunar'
     key(window, Qt.Key_F6)
@@ -168,7 +169,17 @@ import "essentials"
 Window {
     width: 410; height: 470; visible: true
     Hub {
+        id: hub
         anchors.fill: parent
+        // This host has no Quickshell process. The ASCII-only release list
+        // adds no package rows for this Persian query; show the local cards.
+        Connections {
+            target: hub.tools
+            function onSearchKeyChanged() {
+                const key = hub.tools.searchKey
+                if (key) hub.tools.receivePage(key, {index: {total: 67222}, count: 0, rows: []})
+            }
+        }
         Component.onCompleted: {
             tools.prefs = {language: "fa", mirror: "auto", offline: true, finished: false}
             tools.ready = true

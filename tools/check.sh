@@ -12,6 +12,7 @@ esac
 python3 -I tests/launcher.py
 python3 -IB tests/installer.py
 python3 -IB tests/essentials.py
+python3 -IB tests/catalog.py
 python3 -IB tests/software.py
 scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel packaging/fedora/*.sh)
 for script in "${scripts[@]}"; do bash -n "$script"; done

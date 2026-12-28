@@ -4,18 +4,20 @@
 
 ## 0.6 · Software catalog
 
-Open Software and find an app without supplying a link, installer or exact package name. Keep the catalog small and useful before the first network connection.
+**Development build: `0.6.0-dev.1`.** [Software](software.md#browse-fedora) opens on the catalog. Find an app without supplying a link, installer or exact package name. [Illustrated Persian guide](essentials-fa.md) · [Validation and measurements](testing.md#fedora-software-catalog)
 
-| Step | Goal | Acceptance check |
+| Step | Delivered | Verification |
 | --- | --- | --- |
-| 1 · Discover | Start with a visual bilingual catalog of apps, tools and languages. Keep the file installer as a separate option. | Reach Python and Rust from the first window. Test keyboard, RTL and a compact display. |
-| 2 · Browse | Include the Fedora 45 package names for x86-64 and noarch. Load current versions and descriptions from the selected Fedora mirrors. | Search the full index offline, page through results and verify coverage against the pinned release. |
-| 3 · Install | Resolve dependencies in the same DNF5 transaction. Offer optional compatibility tools from inside Software. | Review a required tool without losing the installer. Confirm once for the native package transaction and verify cancellation. |
-| 4 · Keep it light | Limit results in the window and avoid a permanent service. | Measure search time, storage and transfer cost. Test cache failure, stale results and low-data mode. |
+| 1 · Discover | [62 bilingual entries](images/catalog-en.webp), including a [programming collection](images/catalog-en-development.webp). File installation remains available. | Keyboard, [RTL](images/catalog-fa.webp) and [398 × 380](images/catalog-fa-small.webp) on private Wayland. |
+| 2 · Browse | All 67,222 eligible Fedora 45 release names offline. Add descriptions, versions and updates from Fedora mirrors. | [68,642 names](images/catalog-en-all.webp) matched an independent DNF5 query over a release and updates snapshot. |
+| 3 · Install | Resolve required dependencies in the same DNF5 transaction. Offer optional compatibility tools from inside Software. | [Grouped review](images/catalog-ubuntu-estimate.webp), preserved file path, cancellation and fresh approval. |
+| 4 · Keep it light | A 299,399-byte name list, pages of 24 repository rows and a local search process that exits after six idle seconds. | [Cache and transaction tests](../tests/catalog.py), [keyboard and stale reply checks](../tests/tst_software.qml), interrupted HTTPS and low-data operation. |
+
+Next: measure first launch and search on a low-memory workstation, test fresh and stale mirrors from Iranian networks, and repeat setup under normal workstation authentication. Keep broader application compatibility and the [physical desktop checks](testing.md#workstation-validation) open before Aurora.
 
 ## 0.5 · Korsi Essentials
 
-**Development build: `0.5.0-dev.4`.** [Korsi Software](software.md) and [Korsi Essentials](../README.md#korsi-essentials) can estimate dependencies before asking for authorization. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The first two builds introduced [Essentials](essentials.md) and the [Software installer](software.md#delivery-plan). The [third](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.3) added upgrade safeguards.
+**Source milestone complete: [0.5.0-dev.4](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.4).** [Korsi Software](software.md) and [Korsi Essentials](../README.md#korsi-essentials) can estimate dependencies before asking for authorization. Both windows run on demand in English and Persian and share Forma and the existing Quickshell runtime. The first two builds introduced [Essentials](essentials.md) and the [Software installer](software.md#delivery-plan). The [third](https://github.com/mobjakdebug/korsi/releases/tag/v0.5.0-dev.3) added upgrade safeguards.
 
 | In this source build | Further validation |
 | --- | --- |

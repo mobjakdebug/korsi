@@ -6,7 +6,7 @@ root=${launcher%/*}
 target=${CARGO_TARGET_DIR:-$root/target}
 if [[ $target != /* ]]; then target=$root/$target; fi
 backend=''
-version=0.5.0-dev.4
+version=0.6.0-dev.1
 if [[ -x $root/korsi-core ]]; then
     backends=("$root/korsi-core")
 else
@@ -43,11 +43,11 @@ fi
 case "$command_name" in
     --help|-h)
         cat <<'EOF'
-Korsi Desktop 0.5 · Essentials development preview
+Korsi Desktop 0.6 · Software catalog development preview
 
   ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
   ./korsi essentials|setup                        Open Essentials or revisit its setup checklist
-  ./korsi software [FILE]                         Open Korsi Software or review a local installer
+  ./korsi software [FILE]                         Browse Fedora software or review a local installer
   ./korsi install [FILE]                          Open the installer without running the file
   ./korsi software status|list                    Check optional runtimes or list managed entries
   ./korsi software inspect FILE                   Inspect a local installer without launching it
@@ -92,6 +92,7 @@ EOF
         esac
         if (( EUID == 0 )); then echo 'Run Korsi Essentials as your regular user.' >&2; exit 1; fi
         if [[ $command_name == software || $command_name == install ]]; then
+            unset KORSI_INSTALL_FILE
             bridge=$root/essentials/bridge.py
             case "$command_name:$#:${2-}" in
                 software:2:status) exec python3 -IB "$bridge" state '{"software":true}' ;;
@@ -107,7 +108,7 @@ EOF
                     export KORSI_INSTALL_FILE
                     shift ;;
             esac
-            command_name=software
+            if [[ -n ${KORSI_INSTALL_FILE:-} ]]; then command_name=install; fi
         fi
         if [[ $# == 2 && $command_name == essentials && $2 == --safe-mode ]]; then
             shift
@@ -314,7 +315,7 @@ if (( essentials )); then
     }
     export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_ROOT="$root" KORSI_PYTHON
     KORSI_PYTHON=$(command -v python3)
-    if [[ $command_name == software ]]; then exec "$runtime" -p "$root/software.qml"; fi
+    if [[ $command_name == software || $command_name == install ]]; then exec "$runtime" -p "$root/software.qml"; fi
     exec "$runtime" -p "$root/essentials.qml"
 elif [[ $host == qs ]]; then
     export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_SAFE="$safe" KORSI_ROOT="$root"

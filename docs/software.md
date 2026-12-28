@@ -1,21 +1,45 @@
-# 0.5 · Korsi Software
+# 0.6 · Korsi Software
 
-**0.5.0-dev.4** adds [dependency estimates](#estimate-total) to Software and [Essentials](essentials.md). They share version checks, preferences and your applied Lahaf theme. Open **Korsi Software** from the application menu, search in the nested launcher or run `./korsi software` in a source checkout. [راهنمای فارسی](essentials-fa.md)
+**0.6.0-dev.1** opens directly to a bilingual Fedora catalog. Pick an app, language or package. Software and [Essentials](essentials.md) share the catalog, mirror settings, [dependency estimates](#estimate-total) and applied Lahaf theme. [راهنمای فارسی](essentials-fa.md)
 
-[![The Software window showing each supported format and its requirements](images/software.webp)](images/software.webp)
+[![Korsi Software showing Discover, the language collection and everyday apps](images/catalog-en.webp)](images/catalog-en.webp)
 
 ## Try it
 
 Use a regular Linux account, **Quickshell 0.3.2+** and **Python 3.10+**. A desktop file chooser also needs PyGObject and a working desktop portal. In a checkout, keep the launcher at the same path after adding AppImages. Building the Rust helper is optional for Software.
 
 ```sh
-./korsi software                         # Open the Software window
+./korsi software                         # Open Catalog
+./korsi install                          # Open Install
 ./korsi install ~/Downloads/Demo.AppImage # Fill the path without executing it
 ./korsi software inspect ~/Downloads/Demo.AppImage
 ./korsi software status                  # Detect tools and read preferences
 ./korsi software list                    # AppImages and Wine environments
 ./korsi software --safe-mode             # Review only, with saved preferences skipped
 ```
+
+## Browse Fedora
+
+1. Open **Korsi Software** from the application menu or run `./korsi software`. **Discover** shows everyday apps. Choose **Languages & tools** for Python, Rust, Go, Node.js, GCC, OpenJDK, Cargo, pip and editors. Seven categories contain 62 handpicked entries with English and Persian descriptions.
+2. Press **Ctrl+F** and try `python`, `gcc-c++`, `پایتون` or `ویرایش`. Typing searches this computer. App cards appear first. **All packages** lets you browse the full alphabetical list, including libraries and tools. Use **Page Down** and **Page Up** or the arrows beside the package count. Each page shows up to 24 repository rows. A card on page one replaces the matching package row.
+3. **Refresh** on Fedora 45 x86-64 asks DNF5 for the latest available x86-64 and noarch packages from `fedora` and `updates`. Refresh adds descriptions, versions, architectures, repositories and download sizes. The date is the local indexing date. **Mirrors** lets you choose Isfahan University of Technology, 23M, kernel.org, Princeton or Fedora defaults. Korsi checks the base and updates separately and falls back to Fedora for each unverified source.
+4. Select a card or row to [review the actual package](images/catalog-en-rust.webp). Keyboard users can press **↓** from search and **Enter** on a result. Check the version, source and size. **Estimate total** includes dependencies. **Continue to DNF5** opens Foot for system authorization and the final transaction. DNF5 resolves required dependencies together. Read the list and answer **N** to cancel. Already installed and older versions are review-only.
+
+| Development | Search after a refresh |
+| :---: | :---: |
+| [![Python, Rust, Go, Node.js, Java and more in Development](images/catalog-en-development.webp)](images/catalog-en-development.webp) | [![Python and pip cards above the matching Fedora packages](images/catalog-en-python.webp)](images/catalog-en-python.webp) |
+
+### On a limited connection
+
+The **299,399-byte** bundled list contains 67,222 distinct Fedora 45 release package names. It works on first launch, offline and in safe mode. You need Fedora 45 x86-64 and DNF5 for details and installation. Only the names and curated cards ship with the app. The RPMs are downloaded when you authorize installation.
+
+**Refresh** and package details can fetch tens of megabytes of repository metadata. **Esc** stops a check. **Connection → Low-data mode** changes Refresh to **Read cache** and blocks online installation. Read cache can rebuild the catalog from DNF5’s local data, which may be old or missing. A failed refresh keeps the previous index. If a newer package is missing and you know its exact name, use **Check exact package name**. This performs a separate Fedora lookup.
+
+Our [verified snapshot](testing.md#fedora-software-catalog) had [68,642 names](images/catalog-en-all.webp). Counts change as Fedora publishes updates. Repository descriptions use the upstream text. Persian translations cover controls and curated cards. [Persian search](images/catalog-fa-python.webp) · [Small display](images/catalog-fa-small.webp)
+
+Use **Ctrl+1** through **Ctrl+6** for Catalog, Install, My apps, Updates, Mirrors and Connection. **Ctrl+L** switches Software and Essentials between English and Persian. **F6** returns to the sidebar.
+
+## Install a local file
 
 1. Drop one local file, press **Ctrl+O** to browse or enter a full path. The [Fedora desktop entry](../packaging/fedora/org.korsi.Software.desktop) also accepts a file manager’s **Open With** request. If an AppImage appears as a generic executable, choose it inside Software. Korsi leaves your chosen file associations alone.
 2. Select **Review file**. Check the name, location, size and SHA-256 against a checksum from the publisher. **Only RPMs receive signature verification by Korsi.** A matching file format or a SHA-256 calculated locally cannot establish who supplied the file. Decline any unexpected request. **Esc** stops a check or closes a review.
@@ -27,11 +51,11 @@ Use a regular Linux account, **Quickshell 0.3.2+** and **Python 3.10+**. A deskt
 
 Select [**Review file**](images/software-drop-deb.webp) to see the package name, version and checksum. In the example, low-data mode blocks the Ubuntu installation. You can still inspect the file and cancel.
 
-Use **Ctrl+1** through **Ctrl+6** for Install, Catalog, My apps, Updates, Mirrors and Connection. **Ctrl+F** searches the offline catalog, including exact Fedora package lookups. **Ctrl+L** switches both utilities between English and Persian. A missing runtime can be looked up by package name on Fedora 45. Installing a runtime is a separate choice.
-
 ### Finding a missing tool
 
-On Fedora 45, select a row such as **Windows · EXE / MSI → Find wine**. Software fills in `wine`. “No matches in the offline catalog” refers only to the 12 bundled suggestions. Select [**Check exact package name**](images/software-query.webp) to look up the package. This can fetch a large repository index. With low-data mode on, only the local cache is used and online installation stays disabled.
+On Fedora 45, choose **Review setup** in a [file review](images/catalog-runtime.webp) or select the format in [Install](images/catalog-install.webp). Software offers Wine for Windows installers, Flatpak for `.flatpakref`, and [Distrobox and Podman together](images/catalog-ubuntu-estimate.webp) when both are missing for Ubuntu. If you already have one of those two tools, Software asks for the other. Tools are shared across installers. The Ubuntu image, Flatpak runtimes and individual apps can require further downloads.
+
+After setup, **Review file** checks the original selection again. Setting up a tool never runs your installer. If you’re following the [0.5 installer](images/software.webp) or its [manual Wine lookup](images/software-query.webp), the new setup button takes you directly to the package review.
 
 ### Estimate total
 
@@ -85,7 +109,7 @@ Use an x86-64 or noarch binary RPM up to 1 GiB on Fedora 45. Korsi checks the sy
 
 Use a disposable Fedora 45 system with the [signed lab packages](../packaging/README.md#sign-disposable-copies) and the matching test key already trusted there. Keep a snapshot and back up your profile and user data first. Close Korsi windows and quit any nested session. The commands below change the application package system-wide. They require the same private Quickshell runtime and all dependencies to remain installed.
 
-1. Inspect `previous.rpm` (0.4) and `app1.rpm` (0.5) from the same test set. Check the names, architecture, versions and signatures. Stop if either check fails.
+1. Inspect `previous.rpm` (0.4) and `app1.rpm` (the newer Korsi build) from the same test set. Check the names, architecture, versions and signatures. Stop if either check fails.
 
    ```sh
    rpm -q korsi korsi-quickshell
@@ -101,7 +125,7 @@ Use a disposable Fedora 45 system with the [signed lab packages](../packaging/RE
    rpm -V korsi korsi-quickshell
    ```
 
-3. While using 0.4, Essentials, Software and their AppImage launch command are unavailable. The saved settings, managed copies and shortcuts [survived the test](testing.md#signed-upgrades-and-rollback). To **return to 0.5** offline, use the newer signed application RPM and check it again.
+3. While using 0.4, Essentials, Software and their AppImage launch command are unavailable. The saved settings, managed copies and shortcuts [survived the 0.5 test](testing.md#signed-upgrades-and-rollback). To **return to the newer build** offline, use the newer signed application RPM and check it again.
 
    ```sh
    sudo dnf5 --disable-repo='*' --setopt=localpkg_gpgcheck=True upgrade ./app1.rpm
@@ -146,7 +170,7 @@ Export and deletion are separate choices. The box remains available for other ap
 
 ### Windows EXE and MSI
 
-Install Wine separately. **Run with Wine** starts the reviewed program immediately. Each distinct file gets its own Wine prefix, a directory containing Windows settings and installed files. Running the same installer again reuses that directory. **My apps → Manage in Wine** opens the prefix’s uninstaller. The list includes attempted installs, and Korsi keeps the prefix after uninstallation. Use the application’s own menu shortcut when the installer creates one.
+Choose **Review setup** if Wine is missing. **Run with Wine** starts the reviewed program immediately. Each distinct file gets its own Wine prefix, a directory containing Windows settings and installed files. Running the same installer again reuses that directory. **My apps → Manage in Wine** opens the prefix’s uninstaller. The list includes attempted installs, and Korsi keeps the prefix after uninstallation. Use the application’s own menu shortcut when the installer creates one.
 
 For example, we tested [7-Zip 26.06](testing.md#windows-installers) using both EXE installers and the x64 MSI. In each environment we selected **7-Zip → Remove** in Wine. The MSI opened a setup wizard again to finish removal. To find the right environment if you installed several versions, compare the first twelve characters of the installer’s SHA-256 with the entry in **My apps**.
 

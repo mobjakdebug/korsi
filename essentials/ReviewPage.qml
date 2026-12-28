@@ -29,7 +29,7 @@ Column {
         case "restore": return tools.tr("Restore thumbnails?", "بازگرداندن تصاویر بندانگشتی؟")
         case "purge": return tools.tr("Delete held thumbnails permanently?", "حذف دائمی تصاویر نگهداری‌شده؟")
         case "upgrade": return tools.tr("Update ", "به‌روزرسانی ") + pkg.name
-        default: return tools.tr("Install ", "نصب ") + (pkg.name || "")
+        default: return tools.tr("Install ", "نصب ") + (pkg.name || "") + (review.companion ? " + " + review.companion.name : "")
         }
     }
     function warning() {
@@ -76,15 +76,20 @@ Column {
         Column {
             visible: !root.storage; width: parent.width; spacing: 12
             onPositioningComplete: if (total.visible) Qt.callLater(total.reveal)
-            Copy { text: root.tools.versionLabel([root.pkg.version, root.pkg.arch, root.pkg.repo].filter(Boolean).join("   ·   ")); color: F.Style.accent; size: 16 }
+            Copy { text: root.tools.versionLabel([root.review.companion ? root.pkg.name : "", root.pkg.version, root.pkg.arch, root.pkg.repo].filter(Boolean).join("   ·   ")); color: F.Style.accent; size: 16 }
+            Copy {
+                visible: !!root.review.companion; color: F.Style.accent; size: 16
+                text: root.review.companion ? root.tools.versionLabel([root.review.companion.name, root.review.companion.version, root.review.companion.arch, root.review.companion.repo].join("   ·   ")) : ""
+            }
             Copy {
                 objectName: "installed-versions"
                 visible: !!root.review.installed && !!root.review.installed.length
                 text: root.tools.tr("Installed: ", "نصب‌شده: ") + root.tools.versionLabel((root.review.installed || []).join(", "))
             }
             Copy {
-                text: (root.tools.estimable ? root.tools.tr("This RPM: ", "فقط این بسته: ") : root.tools.tr("Download: ", "بارگیری: "))
-                    + root.tools.bytes(root.pkg.download || 0) + root.tools.tr("    ·    Installed size: ", "    ·    حجم پس از نصب: ") + root.tools.bytes(root.pkg.size || 0)
+                text: (root.review.companion ? root.tools.tr("Both RPMs: ", "هر دو بسته: ") : root.tools.estimable ? root.tools.tr("This RPM: ", "فقط این بسته: ") : root.tools.tr("Download: ", "بارگیری: "))
+                    + root.tools.bytes((root.pkg.download || 0) + ((root.review.companion || {}).download || 0))
+                    + root.tools.tr("    ·    Installed size: ", "    ·    حجم پس از نصب: ") + root.tools.bytes((root.pkg.size || 0) + ((root.review.companion || {}).size || 0))
                 color: F.Style.text
             }
             Copy { visible: !root.local; text: root.tools.routeText(root.review.routes) }

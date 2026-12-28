@@ -323,7 +323,7 @@ Item {
                 width: 160; height: 50; sourceSize.width: 160
                 source: F.Style.asset(F.Style.light ? "brand/wordmark-dark.svg" : "brand/wordmark-light.svg")
             }
-            F.Label { text: "Korsi Desktop 0.5 dev · Essentials"; weight: Font.DemiBold; size: 17 }
+            F.Label { text: "Korsi Desktop 0.6 dev · Software"; weight: Font.DemiBold; size: 17 }
             Explanation {
                 text: settings.nested ? "A nested Wayland desktop with Niri and Quickshell. Applications run as your user. Your login choices stay in place."
                     : "An interactive preview of Forma and Lahaf Studio. Settings, apps and workspaces run inside this window."

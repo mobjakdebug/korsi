@@ -26,7 +26,7 @@ ShellRoot {
         tools.portal = !!gio && !safe
         tools.software = software
         if (software) {
-            tools.page = "install"
+            tools.page = Quickshell.env("KORSI_VIEW") === "install" ? "install" : "apps"
             tools.installer = Quickshell.env("KORSI_INSTALL_FILE") || ""
         }
         tools.firstRun = Quickshell.env("KORSI_VIEW") === "essentials"
@@ -50,6 +50,7 @@ ShellRoot {
     Binding { target: F.Style; property: "duration"; value: Profiles.draft.duration }
     Connections {
         target: root.tools
+        function onSearchKeyChanged() { debounce.restart() }
         function onClose() { Qt.quit() }
         function onStudio() { Quickshell.execDetached([root.folder + "/korsi", root.safe ? "safe-mode" : "customize"]) }
         function onOpenSoftware() { Quickshell.execDetached([root.folder + "/korsi", "software"]) }
@@ -67,6 +68,50 @@ ShellRoot {
             } else {
                 worker.exec([root.python, "-IB", root.folder + "/essentials/bridge.py", action, JSON.stringify(data)])
             }
+        }
+    }
+    // Reuse one local reader during typing and paging. Never queue obsolete
+    // queries, and release the expanded index after six idle seconds.
+    Timer {
+        id: debounce
+        interval: root.tools.filter.trim() ? 85 : 1
+        onTriggered: {
+            if (lookup.key || lookup.retiring || !root.tools.searchKey || root.tools.searchKey === root.tools.resultKey) return
+            idle.stop()
+            lookup.key = root.tools.searchKey
+            if (lookup.running) lookup.write(lookup.key + "\n")
+            else lookup.running = true
+        }
+    }
+    Timer {
+        id: idle; interval: 6000
+        onTriggered: if (lookup.running && !lookup.key) {
+            lookup.retiring = true
+            lookup.running = false
+        }
+    }
+    Process {
+        id: lookup
+        property string key: ""
+        property bool retiring: false
+        command: [root.python, "-ISB", root.folder + "/essentials/catalog.py", "--stream"]
+        stdinEnabled: true
+        onStarted: write(key + "\n")
+        function finish(data) {
+            root.tools.receivePage(key, data)
+            key = ""
+            if (root.tools.searchKey !== root.tools.resultKey) debounce.restart()
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                if (!lookup.key || !line) return
+                lookup.finish(root.parse(line))
+                idle.restart()
+            }
+        }
+        onRunningChanged: if (!running) {
+            retiring = false
+            finish(null)
         }
     }
     Process {

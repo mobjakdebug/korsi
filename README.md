@@ -20,7 +20,7 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: [0.5 · Download estimates](docs/software.md#estimate-total)** (`0.5.0-dev.4`). Software and Essentials can show the size of an install or update with dependencies, even in low-data mode. They also block older RPMs before the terminal opens. See [what survived a rollback](docs/testing.md#signed-upgrades-and-rollback). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
+**In development: [0.6 · Software catalog](docs/software.md#browse-fedora)** (`0.6.0-dev.1`). Open Software to browse apps, programming languages and **67,222 Fedora package names** offline. Refresh from your chosen mirrors when you want current versions, descriptions and download sizes. [See the development plan](docs/roadmap.md#06--software-catalog). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
 The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [1.65 GiB lab image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3 and predates Essentials. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
 
@@ -50,7 +50,8 @@ cd korsi
 | Command | What opens |
 | --- | --- |
 | `./korsi` | [Lahaf Studio](docs/images/lahaf.webp) in a window |
-| `./korsi software` | [Korsi Software](#korsi-software) for local installers and the Fedora catalog |
+| `./korsi software` | [Korsi Software](#korsi-software) opens the Fedora catalog |
+| `./korsi install` | Review a local installer |
 | `./korsi essentials` | [Welcome](#korsi-essentials) on first use, then Apps after finishing setup |
 | `./korsi desktop` | [Windowed preview](docs/images/quick.webp) with demo apps and simulated controls |
 | `./korsi settings` | Settings in the windowed preview, with simulated devices |
@@ -92,11 +93,17 @@ On a machine without a display, use `./tools/check.sh qml` for the [headless tes
 
 ## Korsi Software
 
-Run `./korsi software` as your regular user with **Quickshell 0.3.2+ and Python 3.10+**. [Drop one installer](docs/images/software-drop.webp), press **Ctrl+O** to browse, or enter its full path. Dropping a file only fills in the path. Choose **Review file** to check it or **Esc** to cancel. **Ctrl+F** opens the bilingual Fedora catalog. The window runs on demand.
+Run `./korsi software` as your regular user with **Quickshell 0.3.2+ and Python 3.10+**. Pick an app, open [Development](docs/images/catalog-en-development.webp) for Python, Rust, Go, C++ and more, or press **Ctrl+F** to search. You can start without a link, file or network connection.
 
-| Install · English | نصب · فارسی |
+| Discover · English | پیشنهادها · فارسی |
 | :---: | :---: |
-| [![Korsi Software with the file picker and five installation options](docs/images/software.webp)](docs/images/software.webp) | [![The right-to-left installer in Persian](docs/images/software-fa.webp)](docs/images/software-fa.webp) |
+| [![Software showing the language collection and nine everyday apps](docs/images/catalog-en.webp)](docs/images/catalog-en.webp) | [![The same catalog in Persian with low-data mode on](docs/images/catalog-fa.webp)](docs/images/catalog-fa.webp) |
+
+**All packages** includes libraries and command-line tools. On Fedora 45, **Refresh** reads `fedora` and `updates` through [Mirrors](docs/images/essentials-mirrors.webp). Our [test snapshot](docs/testing.md#fedora-software-catalog) contained 68,642 distinct names. Searches stay local. Refresh and package reviews can use significant data. **Connection → Low-data mode** restricts them to cached metadata.
+
+Select an app to [review its version](docs/images/catalog-en-rust.webp). DNF5 resolves required dependencies together. You can [estimate the total](docs/software.md#estimate-total) before deciding. Software adds no background service and needs no extra package manager for Fedora apps.
+
+**Already have a file?** Choose [Install](docs/images/catalog-install.webp), [drop one installer](docs/images/software-drop.webp) or press **Ctrl+O**. Choose **Review file** to check it or **Esc** to cancel. [Review setup](docs/software.md#finding-a-missing-tool) offers any missing compatibility packages. The file stays selected for a fresh review.
 
 | File | How Korsi handles it |
 | --- | --- |
@@ -119,7 +126,7 @@ Run `./korsi essentials` as your regular user with **Quickshell 0.3.2+ and Pytho
 - **Welcome:** choose a language with **Ctrl+L**. Software and Essentials share this choice. Every step is optional. **Finish setup** opens Apps. Run `./korsi setup` to return. [راهنمای فارسی](docs/essentials-fa.md)
 - **Connection** (`./korsi network`): read NetworkManager’s last status or turn on **Low-data mode**. This limits package queries to cached metadata and pauses mirror tests and online installs. You can still verify a [signed local RPM](docs/images/essentials-local.webp).
 - **[Mirrors](docs/images/essentials-mirrors.webp)** (`./korsi mirrors`): compare Isfahan University of Technology, 23M, kernel.org and Princeton. Korsi checks the base release and updates separately, with Fedora defaults for any unverified repository. **Use Fedora default** resets your choice. Your system repository files stay untouched.
-- **Apps:** press **Ctrl+F** to search the 12-entry offline catalog in either language, or enter an exact Fedora package name. Selecting a package requests [version and size details](docs/images/essentials-review.webp) and can download a large index. **Local RPM** checks a signed file against the system trust store, with all repositories disabled for installation.
+- **Apps:** press **Ctrl+F** to search the [same catalog as Software](docs/software.md#browse-fedora). Selecting a package requests [version and size details](docs/images/essentials-review.webp) and can download a large index. **Local RPM** checks a signed file against the system trust store, with all repositories disabled for installation.
 - **Updates** (`./korsi updates`): check on demand and choose one version to review. DNF5 shows any related changes, dependencies and totals before you decide.
 - **[Storage](docs/images/essentials-storage.webp)** (`./korsi storage`): scan disk usage and review cached PNG thumbnails at least 30 days old. Move up to 128 into recovery, then [restore or delete them separately](storage/README.md). Moving files frees no space. Originals and downloads stay in place.
 
@@ -332,7 +339,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml), [Essentials](ess
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.5.0-dev.4.tar.gz
+./tools/build.sh --source  # build/korsi-0.6.0-dev.1.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)

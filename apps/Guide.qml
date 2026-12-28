@@ -8,7 +8,7 @@ Item {
     objectName: "guide"
     readonly property var pages: [
         { id: "home", title: "First steps", symbol: "house", heading: "Make it yours.",
-          intro: "This is the offline guide for Korsi Desktop 0.5. The browser, Files and Terminal windows are local previews. They can’t browse the web, read your home folder or run shell commands.",
+          intro: "This is the offline guide for Korsi Desktop 0.6. The browser, Files and Terminal windows are local previews. They can’t browse the web, read your home folder or run shell commands.",
           sections: [
             ["Open Lahaf Studio", "Right-click the wallpaper and choose Customize. Drag your bar, dock and widgets in the live preview. View desktop hides the windows until you press Esc."],
             ["Find an app", "Click the K in the bar or press Ctrl+" + Session.launcherKey + ". Type an app name, a wallpaper like Mist, or a calculation such as (14 + 7) × 2."],

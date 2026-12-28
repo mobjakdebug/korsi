@@ -142,13 +142,14 @@ def execute(action, body):
     # metadata refresh from a safe session, even with a custom source on disk.
     prefs = dict(defaults(), offline=True) if safe else load()
     if action == 'state':
+        import catalog
         today = date.today()
         supported = fedora()
         extra = {}
         if body.get('software'):
             import software
             extra['runtimes'] = software.capabilities()
-        return {**extra, 'prefs': prefs, 'date': today.isoformat(), 'jalali': jalali(today),
+        return {**extra, 'index': catalog.info(), 'prefs': prefs, 'date': today.isoformat(), 'jalali': jalali(today),
                 'safe': safe, 'restricted': packages.restricted(),
                 'fedora': supported, 'canApply': supported and packages.can_apply(),
                 'sources': [{'id': key, 'host': base.split('/')[2], 'country': country}
@@ -168,12 +169,21 @@ def execute(action, body):
         if action in ('install', 'manage') and body.get('prefs') != prefs:
             raise ValueError('conflict')
         return software.request(action, body, prefs)
-    if action not in ('details', 'local', 'updates', 'estimate', 'apply'):
+    if action not in ('refresh', 'details', 'local', 'updates', 'estimate', 'apply'):
         raise ValueError('request')
     if not fedora():
         raise ValueError('fedora')
     if body.get('prefs') != prefs:
         raise ValueError('conflict')
+    if action == 'refresh':
+        import catalog
+        if safe or 'approved' in body:
+            raise ValueError('restricted')
+
+        def unchanged():
+            if load() != prefs:
+                raise ValueError('conflict')
+        return {'index': catalog.refresh(prefs, unchanged)}
     if action == 'apply' and not packages.can_apply():
         raise ValueError('restricted' if packages.restricted() else 'terminal')
     result = packages.request(action, body, prefs)
@@ -199,7 +209,7 @@ def main(args):
         # and routing() can remove temporary Metalinks before we exit.
         raise SystemExit(0)
 
-    if args[0] in ('connection', 'test', 'details', 'updates', 'estimate', 'local', 'inspect', 'library'):
+    if args[0] in ('connection', 'test', 'refresh', 'details', 'updates', 'estimate', 'local', 'inspect', 'library'):
         signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGALRM, expired)
     # A final package transaction belongs to DNF. Never time it out mid-write.

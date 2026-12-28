@@ -14,7 +14,7 @@ Item {
         {name: "Lahaf Studio", action: "studio", keywords: "customize appearance themes layout wallpapers", symbol: "palette"},
         {name: "Quick settings", action: "quick", keywords: "wifi audio bluetooth brightness power", symbol: "sliders-horizontal"},
         {name: "Korsi Settings", action: "settings", keywords: Session.settingsKeywords(true), symbol: "settings-2"},
-        {name: "Korsi Software", utility: "software", keywords: "install appimage rpm deb ubuntu exe msi wine windows flatpak نصب نرم‌افزار ویندوز اوبونتو", symbol: "app-window"},
+        {name: "Korsi Software", utility: "software", keywords: "catalog store fedora python rust development install appimage rpm deb ubuntu exe msi wine windows flatpak فروشگاه فهرست پایتون راست نصب نرم‌افزار ویندوز اوبونتو", symbol: "app-window"},
         {name: "Korsi Apps", utility: "apps", keywords: "packages install dnf5 rpm برنامه نصب بسته", symbol: "grid-2x2"},
         {name: "Korsi Mirrors", utility: "mirrors", keywords: "iran fedora download repos آینه ایران مخزن", symbol: "waves"},
         {name: "Korsi Updates", utility: "updates", keywords: "upgrade packages به‌روزرسانی بروزرسانی", symbol: "rotate-ccw"},
