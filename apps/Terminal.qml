@@ -10,7 +10,7 @@ Item {
     property bool showHeader: true
     readonly property string prompt: "korsi@aurora  ~  ›  "
     readonly property string info: [
-        "Korsi Desktop 0.4 · Development",
+        "Korsi Desktop 0.5 · Development",
         "─────────────────",
         "Edition     Aurora preview",
         "Theme       " + F.Style.palette.name,

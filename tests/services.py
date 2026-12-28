@@ -126,10 +126,18 @@ def check_login():
 
 def check_portal():
     helper('open', False, KORSI_SAFE='1')
+    helper('rpm', False, KORSI_SAFE='1')
     helper('open', False)  # No portal available.
     with fixture('portal'):
         selected = HOME / 'My طرح #1.json'
+        rpm = HOME / 'My بسته‌های کرسی #1.rpm'
         for action, mode, expected in [
+            ('rpm', rpm.as_uri(), {'path': str(rpm)}),
+            ('rpm', selected.as_uri(), {'path': None}),
+            ('rpm', 'file://remote/package.rpm', {'path': None}),
+            ('rpm', 'file:///tmp/hidden%E2%80%AE.rpm', {'path': None}),
+            ('rpm', 'cancel', {'cancelled': True}),
+            ('open', rpm.as_uri(), {'path': None}),
             ('open', selected.as_uri(), {'path': str(selected)}),
             ('save', selected.as_uri(), {'path': str(selected)}),
             ('open', 'cancel', {'cancelled': True}),
@@ -197,22 +205,25 @@ def check_gtk():
     os.environ['XDG_DATA_DIRS'] = '/usr/local/share:/usr/share'
     target = HOME / 'studio test.json'
     new = HOME / 'new.json'
+    rpm = HOME / 'test package.rpm'
     target.write_text('{}')
+    rpm.write_bytes(b'chooser fixture')
     with ExitStack() as stack:
         stack.enter_context(service('xdg-permission-store', 'org.freedesktop.impl.portal.PermissionStore'))
         stack.enter_context(service('xdg-desktop-portal-gtk', 'org.freedesktop.impl.portal.desktop.gtk'))
         stack.enter_context(service('xdg-desktop-portal', PORTAL))
-        for action, title, cancel in [('open', 'Import', False), ('save', 'Export', True), ('save', 'Export', False)]:
+        for action, title, cancel in [('open', 'Import Korsi design', False), ('save', 'Export Korsi design', True),
+                                      ('save', 'Export Korsi design', False), ('rpm', 'Open RPM', False)]:
             with sp.Popen([*HELPER, action], stdin=sp.PIPE, stdout=sp.PIPE) as proc:
                 try:
                     window = sp.check_output(['xdotool', 'search', '--sync', '--onlyvisible', '--name',
-                                              title + ' Korsi design'], text=True, timeout=7).splitlines()[0]
-                    path = target if action == 'open' else new
+                                              title], text=True, timeout=7).splitlines()[0]
+                    path = {'open': target, 'save': new, 'rpm': rpm}[action]
                     events = [('windowfocus', window)]
                     if cancel:
                         events.append(('key', 'Escape'))
                     else:
-                        events.extend([('key', 'ctrl+l' if action == 'open' else 'ctrl+a'),
+                        events.extend([('key', 'ctrl+a' if action == 'save' else 'ctrl+l'),
                                        ('type', str(path)), ('key', 'Return')])
                     for event in events:
                         sp.run(['xdotool', *event], check=True, timeout=5)
@@ -224,8 +235,8 @@ def check_gtk():
                 finally:
                     if proc.poll() is None:
                         proc.kill()
-        assert target.read_text() == '{}' and not new.exists()
-    print('Real GTK OpenFile, SaveFile and Escape cancellation passed on a private X server.')
+        assert target.read_text() == '{}' and not new.exists() and rpm.read_bytes() == b'chooser fixture'
+    print('Real GTK JSON and RPM file selection, SaveFile and Escape cancellation passed on a private X server.')
 
 
 if __name__ == '__main__':

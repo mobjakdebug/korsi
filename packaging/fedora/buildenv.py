@@ -23,10 +23,8 @@ def unpack(root, packages):
             require(convert.wait() == 0 and extract.returncode == 0, f'Cannot extract {package}')
 
 
-@contextmanager
-def build_root(cache, target='builder'):
+def offline_sandbox():
     require(os.geteuid() != 0 and platform.machine() == ARCH, f'Use a regular user on {ARCH} Linux')
-    require(target in ('builder', 'integration'), f'Invalid build root: {target}')
     for tool in ('bwrap', 'cpio', 'rpm2cpio', 'rpmkeys'):
         require(shutil.which(tool), f'Install {tool} to prepare the Fedora build root')
     # Check user namespaces before unpacking several hundred RPMs.
@@ -34,6 +32,36 @@ def build_root(cache, target='builder'):
                '--new-session', '--disable-userns']
     sp.run([*sandbox, '--uid', '1000', '--gid', '1000', '--ro-bind', '/', '/',
             '--', '/bin/true'], check=True)
+    return sandbox
+
+
+def extract_root(sandbox, root, locations):
+    # The filesystem RPM owns read-only directories like /usr and /var.
+    # Extract with DAC override inside the user namespace, with only the
+    # disposable destination writable. No host privileges are needed.
+    tools_env = {k: os.environ[k] for k in ('PATH', 'LD_LIBRARY_PATH', 'RPM_CONFIGDIR') if k in os.environ}
+    sp.run([*sandbox, '--uid', '0', '--gid', '0', '--cap-add', 'CAP_DAC_OVERRIDE',
+            '--ro-bind', '/', '/', '--bind', root, root, '--dev', '/dev', '--proc', '/proc',
+            '--chdir', root, '--', sys.executable, '-IB', HERE / 'buildenv.py', root, *locations],
+           env=tools_env, check=True)
+
+    # Fedora creates this symlink in the filesystem RPM's transaction hook.
+    # The build root has no package scripts or daemons running in it.
+    sbin = root / 'usr/sbin'
+    if not sbin.exists() and not sbin.is_symlink():
+        parent = sbin.parent
+        mode = parent.stat().st_mode & 0o7777
+        try:
+            parent.chmod(mode | 0o200)
+            sbin.symlink_to('bin')
+        finally:
+            parent.chmod(mode)
+
+
+@contextmanager
+def build_root(cache, target='builder'):
+    require(target in ('builder', 'integration'), f'Invalid build root: {target}')
+    sandbox = offline_sandbox()
     packages = cached_packages(cache, target)[target]
     with tempfile.TemporaryDirectory(prefix='korsi-rpmbuild-', dir=os.getenv('TMPDIR')) as temp:
         base = Path(temp).resolve()
@@ -44,26 +72,7 @@ def build_root(cache, target='builder'):
         print(f'Preparing offline {target} root from {len(packages)} Fedora RPMs', flush=True)
         locations = [cache / 'rpms' / name for name in
                      sorted(packages, key=lambda name: (not name.startswith('filesystem-'), name))]
-        # The filesystem RPM owns read-only directories like /usr and /var.
-        # Extract with DAC override inside the user namespace, with only the
-        # disposable destination writable. No host privileges are needed.
-        tools_env = {k: os.environ[k] for k in ('PATH', 'LD_LIBRARY_PATH', 'RPM_CONFIGDIR') if k in os.environ}
-        sp.run([*sandbox, '--uid', '0', '--gid', '0', '--cap-add', 'CAP_DAC_OVERRIDE',
-                '--ro-bind', '/', '/', '--bind', root, root, '--dev', '/dev', '--proc', '/proc',
-                '--chdir', root, '--', sys.executable, '-IB', HERE / 'buildenv.py', root, *locations],
-               env=tools_env, check=True)
-
-        # Fedora creates this symlink in the filesystem RPM's transaction hook.
-        # The build root has no package scripts or daemons running in it.
-        sbin = root / 'usr/sbin'
-        if not sbin.exists() and not sbin.is_symlink():
-            parent = sbin.parent
-            mode = parent.stat().st_mode & 0o7777
-            try:
-                parent.chmod(mode | 0o200)
-                sbin.symlink_to('bin')
-            finally:
-                parent.chmod(mode)
+        extract_root(sandbox, root, locations)
         db = root / 'usr/lib/sysimage/rpm'
         db.mkdir(parents=True, exist_ok=True)
         for folder in ('dev', 'proc', 'run', 'tmp', 'var/tmp', 'work', 'rpms'):

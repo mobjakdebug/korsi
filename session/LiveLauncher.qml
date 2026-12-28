@@ -14,6 +14,12 @@ Item {
         {name: "Lahaf Studio", action: "studio", keywords: "customize appearance themes layout wallpapers", symbol: "palette"},
         {name: "Quick settings", action: "quick", keywords: "wifi audio bluetooth brightness power", symbol: "sliders-horizontal"},
         {name: "Korsi Settings", action: "settings", keywords: Session.settingsKeywords(true), symbol: "settings-2"},
+        {name: "Korsi Apps", utility: "apps", keywords: "packages install dnf5 rpm software برنامه نصب بسته", symbol: "grid-2x2"},
+        {name: "Korsi Mirrors", utility: "mirrors", keywords: "iran fedora download repos آینه ایران مخزن", symbol: "waves"},
+        {name: "Korsi Updates", utility: "updates", keywords: "upgrade packages به‌روزرسانی بروزرسانی", symbol: "rotate-ccw"},
+        {name: "Korsi Storage", utility: "storage", keywords: "disk space cleanup thumbnails دیسک حافظه فضا", symbol: "layers"},
+        {name: "Korsi Connection", utility: "network", keywords: "network low data اینترنت اتصال شبکه", symbol: "wifi"},
+        {name: "Welcome to Korsi", utility: "setup", keywords: "setup essentials language persian فارسی خوش آمدید", symbol: "house"},
         {name: "Displays", action: "displays", keywords: "monitor output scale resolution", symbol: "monitor"},
         {name: "Overview", action: "overview", keywords: "windows workspaces", symbol: "columns-2"},
         {name: "Calendar", action: "calendar", keywords: "date today", symbol: "calendar"},
@@ -25,16 +31,22 @@ Item {
     readonly property var results: {
         const calc = Calculator.calculate(query)
         if (calc !== null && !recent) return [{name: calc, action: "calculator", symbol: "calculator"}]
-        const entries = recent ? Live.documents : Live.applications.concat(actions)
-        if (!query) return entries
+        const entries = recent ? Live.documents : Live.applications
+        if (!query) return recent ? entries : entries.concat(actions)
         const terms = query.split(/\s+/)
         // Preserve catalog order (or recency) within a rank. Qt's JavaScript
         // sort can reorder equal matches while typing the next character.
         const exact = [], prefixes = [], other = []
-        for (const e of entries) {
-            const words = [e.name, e.generic, e.id, e.keywords].join(" ").toLowerCase()
-            if (!terms.every(term => words.includes(term))) continue
-            const name = e.name.toLowerCase()
+        const keys = recent ? null : Live.searchKeys()
+        const count = entries.length + (recent ? 0 : actions.length)
+        for (let i = 0; i < count; i++) {
+            const e = i < entries.length ? entries[i] : actions[i - entries.length]
+            const key = keys && keys[i]
+            const words = key ? key.words : [e.name, e.generic, e.id, e.keywords].join(" ").toLowerCase()
+            let t = 0
+            while (t < terms.length && words.includes(terms[t])) t++
+            if (t < terms.length) continue
+            const name = key ? key.name : e.name.toLowerCase()
             if (name === query) exact.push(e)
             else if (name.startsWith(query)) prefixes.push(e)
             else other.push(e)
@@ -57,6 +69,7 @@ Item {
         if (!entry) return
         if (entry.path) Live.command(["recent", "open", entry.path])
         else if (entry.id) Live.command(["apps", "launch", entry.id])
+        else if (entry.utility) Live.command(["essentials", entry.utility])
         else if (entry.action === "calculator") { search.text = entry.name; search.selectAll() }
         else if (entry.action === "overview") Live.command(["niri", "overview"])
         else {
@@ -108,13 +121,15 @@ Item {
         id: list
         clip: true; x: 16; y: 124; width: root.width - 32; height: Math.max(0, root.height - y - 60)
         boundsBehavior: Flickable.StopAtBounds
-        model: root.results
+        // Changing a string model tears down every row, even for a prefix
+        // that kept exactly the same results. Rebind equal-sized lists in place.
+        model: root.results.length
         spacing: 2
         F.ListHover { view: list; enabled: !search.composing; onMoved: index => root.selected = index }
         delegate: F.Tile {
             id: row
             required property int index
-            required property var modelData
+            readonly property var modelData: root.results[index] || ({name: ""})
             readonly property bool app: !!modelData.id
             readonly property bool pinned: app && Live.pins.includes(modelData.id)
             objectName: "live-result-" + index

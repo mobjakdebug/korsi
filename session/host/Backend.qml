@@ -150,7 +150,10 @@ Scope {
                 }
                 Live.panel = ""
             }
-            proc.exec([root.core].concat(args))
+            if (args[0] === "essentials") {
+                if (args.length === 2 && ["setup", "apps", "updates", "storage", "network", "mirrors"].includes(args[1]))
+                    Quickshell.execDetached([Quickshell.env("KORSI_ROOT") + "/korsi", args[1]])
+            } else proc.exec([root.core].concat(args))
         }
     }
 

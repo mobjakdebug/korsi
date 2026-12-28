@@ -2,18 +2,61 @@
 
 **Goal:** On a fresh Fedora 45 desktop, a Persian or English speaker can choose a working download source, install a tool, check for updates and reclaim space. Each action should explain what will change, how much it costs and how to back out. The tools should take no CPU time when closed.
 
-This is the working plan for the next development build. [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+This is the working plan for **0.5.0-dev.1**. [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+
+[Quick start](../README.md#korsi-essentials) · [راهنمای فارسی](essentials-fa.md) · [Testing evidence](testing.md#essentials-validation) · [Package builds](../packaging/README.md)
 
 ## Work plan
 
 | Order | Deliverable | Acceptance check | Status |
 | --- | --- | --- | --- |
-| 1 | Mirrors and connectivity | Compare Iranian and international Fedora sources on demand. Show unavailable or stale sources, retain signature verification, test fallback and return to Fedora defaults. | Planned |
-| 2 | Apps and Updates | Search a small offline catalog, review package details and download sizes, handle a signed local RPM and review selected updates. Require explicit approval. Test installation, cancellation and failure in a disposable environment. | Planned |
-| 3 | Storage | Show actual disk use, preview a narrowly scoped cache cleanup and support recovery. Test changed files, links and unrelated data. | Planned |
-| 4 | Welcome and language | Provide a first-run checklist, Persian and English navigation, right-to-left layout, a Persian date and low-data choices. Exercise keyboard controls, narrow windows and persistence. | Planned |
-| 5 | Speed and size | Keep the tools on demand. Compare launcher work before and after on the same host and measure the added source payload. Record regressions and test conditions. | Planned |
-| 6 | Delivery | Verify source and packaging, run the regression suite and document how to use, reproduce and review each feature. Keep any unverified hardware or release gates open. | Planned |
+| 1 | Mirrors and connectivity | Compare Iranian and international Fedora sources on demand. Show unavailable or stale sources, retain signature verification, test fallback and return to Fedora defaults. | Checked: four live sources and [offline routing tests](../tests/essentials.py) |
+| 2 | Apps and Updates | Search a small offline catalog, review package details and download sizes, handle a signed local RPM and review selected updates. Require explicit approval. Test installation, cancellation and failure in a disposable environment. | Checked: isolated DNF5 transactions and [review controls](../tests/tst_essentials.qml) |
+| 3 | Storage | Show actual disk use, preview a narrowly scoped cache cleanup and support recovery. Test changed files, links and unrelated data. | Checked: [disposable thumbnail caches](../core/tests/storage.rs) |
+| 4 | Welcome and language | Provide a first-run checklist, Persian and English navigation, right-to-left layout, a Persian date and low-data choices. Exercise keyboard controls, narrow windows and persistence. | Checked: [Qt navigation](../tests/tst_essentials.qml) and [Persian input](../tests/input.py) |
+| 5 | Speed and size | Keep the tools on demand. Compare launcher work before and after on the same host and measure the added source payload. Record regressions and test conditions. | Checked: [offscreen, nested and idle measurements](testing.md#launcher-comparison) and process cleanup |
+| 6 | Delivery | Verify source and packaging, run the regression suite and document how to use, reproduce and review each feature. Keep any unverified hardware or release gates open. | In progress: first offline RPM built |
+
+## Try the tools
+
+Use a regular account with Quickshell 0.3.2+ and Python 3.10+. In a source checkout, run `./tools/build.sh` to enable Storage and load the applied design. The [installed desktop entry](../packaging/fedora/org.korsi.Essentials.desktop) runs `korsi essentials`. In a checkout, prefix the commands with `./`.
+
+| Page | Shortcut | Try this |
+| --- | --- | --- |
+| `korsi setup` | Ctrl+1 | Switch to فارسی with **Ctrl+L**. Check the date and switch back. **Finish setup** opens Apps and makes it the default. **Show Welcome on launch** reverses the choice. |
+| `korsi network` | Ctrl+2 | Read NetworkManager's last report. Enable **Low-data mode** to pause mirror tests and online installs. The catalog works even with an empty cache. |
+| `korsi mirrors` | Ctrl+3 | When online, choose **Test mirrors**. Compare the base and updates columns. Select a source, then use **Use Fedora default** to reset it. |
+| `korsi apps` | Ctrl+4 | Use **Ctrl+F**, type `فایل`, then **↓** to focus Thunar. On Fedora, **Enter** requests package details. Use **Esc** to cancel the review. |
+| `korsi updates` | Ctrl+5 | Choose **Read cache** or **Check for updates**. Select one result to compare the installed and offered versions. Close with **Esc**. |
+| `korsi storage` | Ctrl+6 | Scan and [review old thumbnails](../storage/README.md). **Move to recovery** keeps them on disk. Rescan and restore them. Deletion needs a separate review. |
+
+In the sidebar, **↑**, **↓**, **Home** and **End** select a page. **→** enters its controls (**←** in Persian). **F6** returns to the sidebar. **Page Down** and **Page Up** scroll long reviews. Focus starts on **Cancel**. The preview’s `korsi welcome` command remains separate from `korsi setup`.
+
+### On a limited connection
+
+Typing a search does not contact a server. **Test mirrors** requests up to 1.5 MiB of HTTPS metadata. The displayed time is the slowest matching response from each mirror. Throughput and availability vary by connection. If only the base matches, Korsi uses the preferred source for the base and Fedora’s configured source for updates. It checks again when using the preference. Existing `.repo` files stay in place.
+
+Opening a package or checking updates can fetch a large index. With low-data mode enabled, Korsi reads only cached metadata, which may be stale. If the cache is empty, turn off low-data mode when you have a suitable connection and explicitly request details or updates. Re-enable it for later use. A trusted [local RPM](images/essentials-local.webp) can be installed offline when its dependencies are already present.
+
+Press **Esc** to stop a slow check, including an index download or mirror test. Any data already transferred still counts toward your allowance. After continuing to Foot, use DNF5’s own confirmation prompt. Storage changes also run to completion once confirmed.
+
+### Review before changing the system
+
+Use a disposable Fedora 45 x86-64 environment for installation tests. Review the architecture, version, source and download and installed sizes. They cover the selected package alone. For a local `.rpm`, check the full path and SHA-256 as well. Use a signed binary package for `x86_64` or `noarch`, up to 1 GiB, with enough space for a temporary copy. Korsi never imports a key on your behalf.
+
+**Continue to DNF5** rechecks your selection and opens Foot on Wayland. `sudo` handles authorization in the terminal. DNF5 lists system changes, including dependencies, and asks for confirmation. Answer **N** to cancel. If you proceed, wait for DNF5 to finish before closing Foot. If the result is uncertain, check the installed version before retrying. In the default nested session and safe mode, installation and Storage changes are disabled.
+
+### Diagnostics and recovery
+
+```sh
+./korsi essentials status    # Capabilities and saved preferences
+./korsi network status       # Local NetworkManager report
+./korsi storage scan         # Read-only disk and thumbnail report
+./korsi mirrors test         # Explicit HTTPS requests, unless low-data mode is on
+./korsi essentials --safe-mode
+```
+
+These status commands print JSON. Review any paths and filenames before sharing output. A stale preferences warning means another window saved first. Reload and review that change. A malformed file stays untouched. Safe mode skips the saved design and preferences and blocks downloads. Close all Essentials windows and back up `$XDG_CONFIG_HOME/korsi/essentials/settings.json` (normally `~/.config/korsi/essentials/settings.json`) before moving it aside to restore defaults. [Preference format and helper behavior](architecture.md#korsi-essentials)
 
 ## Boundaries
 

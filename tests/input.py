@@ -111,6 +111,40 @@ def check_close(window):
     assert not window.isVisible()
 
 
+def essentials(window):
+    assert QTest.qWaitForWindowActive(window)
+    key(window, Qt.Key_4, Qt.ControlModifier)
+    key(window, Qt.Key_Left)
+    key(window, Qt.Key_Tab)
+    key(window, Qt.Key_Tab)
+    field = window.activeFocusItem()
+    assert field.objectName() == 'catalog-search', field.objectName()
+    info = QAccessible.queryAccessibleInterface(field)
+    assert info.role() == QAccessible.Role.EditableText
+    assert info.text(QAccessible.Text.Name) == 'جست‌وجو یا نام بستهٔ فدورا'
+    assert info.text(QAccessible.Text.Description) == 'فهرست آفلاین · ۱۲'
+    phrase = 'فایل'
+    app.sendEvent(field, QInputMethodEvent(phrase, []))
+    assert field.property('composing') and not field.property('text')
+    assert field.property('font').family() == 'Vazirmatn'
+    key(window, Qt.Key_Down)
+    key(window, Qt.Key_1, Qt.ControlModifier)
+    key(window, Qt.Key_F, Qt.ControlModifier)
+    key(window, Qt.Key_L, Qt.ControlModifier)
+    key(window, Qt.Key_F6)
+    assert window.activeFocusItem() == field
+    assert field.property('preeditText') == phrase
+    commit = QInputMethodEvent()
+    commit.setCommitString(phrase)
+    app.sendEvent(field, commit)
+    assert not field.property('composing') and field.property('text') == phrase
+    assert info.text(QAccessible.Text.Description) == 'فهرست آفلاین · ۱'
+    key(window, Qt.Key_Down)
+    assert window.activeFocusItem().objectName() == 'app-Thunar'
+    key(window, Qt.Key_F6)
+    assert window.activeFocusItem().objectName() == 'nav-apps'
+
+
 if __name__ == '__main__':
     app = QGuiApplication([sys.argv[0], 'desktop'])
     engine = QQmlApplicationEngine()
@@ -129,4 +163,17 @@ Window {
 }''', QUrl.fromLocalFile(str(ROOT / 'InputTest.qml')))
     assert len(engine.rootObjects()) == 2
     check(engine.rootObjects()[1], True)
-    print('Qt preedit, Persian commit, keyboard navigation, accessible search descriptions and preview close confirmation passed.')
+    engine.loadData(b'''import QtQuick
+import "essentials"
+Window {
+    width: 410; height: 470; visible: true
+    Hub {
+        anchors.fill: parent
+        Component.onCompleted: {
+            tools.prefs = {language: "fa", mirror: "auto", offline: true, finished: false}
+            tools.ready = true
+        }
+    }
+}''', QUrl.fromLocalFile(str(ROOT / 'InputEssentials.qml')))
+    essentials(engine.rootObjects()[2])
+    print('Qt preedit, Persian commit, keyboard navigation, accessible searches in both launchers and Essentials, and preview close confirmation passed.')

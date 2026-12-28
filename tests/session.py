@@ -133,7 +133,7 @@ def process(args, name, env=None):
             yield child
         except BaseException:
             log.seek(0)
-            if name == 'session' or child.poll() is not None:
+            if name == 'session' or name.startswith('failed-') or child.poll() is not None:
                 print(log.read()[-1400:], file=sys.stderr)
             raise
         finally:
@@ -256,7 +256,35 @@ def virtual_devices(stack):
         f'[D-BUS Service]\nName=org.korsi.Test.Activation\nExec={command}\n')
     stack.enter_context(process([python, 'tests/desktop_bus.py', 'login'], 'login'))
     run('gdbus', 'wait', '--session', '--timeout', '5', LOGIN)
-    return start_devices(stack)
+    devices = start_devices(stack)
+    if os.access('/usr/bin/nmcli', os.X_OK):
+        check_connection()
+    return devices
+
+
+def check_connection():
+    # Exercise the installed nmcli with the same private bus as Quick settings.
+    # Reading current state must never trigger a connectivity check or a scan.
+    assert os.environ['DBUS_SYSTEM_BUS_ADDRESS'] == os.environ['DBUS_SESSION_BUS_ADDRESS']
+
+    def status():
+        return json.loads(run('./korsi', 'network', 'status'))
+
+    base = dict(known=True, connected=True, connectivity='full', enabled=True, wifi=True, metered=False)
+    assert status() == base
+    bus(NM, WIFI, MOCK + 'AddProperty', NM + '.Device', 'Metered', '<uint32 1>')
+    bus(NM, '/org/freedesktop', MOCK + 'SetConnectivity', '2')
+    assert status() == dict(base, metered=True, connectivity='portal')
+    bus(NM, '/org/freedesktop', MOCK + 'SetGlobalConnectionState', '20')
+    bus(NM, '/org/freedesktop', MOCK + 'SetConnectivity', '1')
+    assert status() == dict(base, connected=False, metered=True, connectivity='none')
+    bus(NM, WIFI, MOCK + 'UpdateProperties', NM + '.Device', "{'Metered': <uint32 2>}")
+    bus(NM, '/org/freedesktop', MOCK + 'SetGlobalConnectionState', '70')
+    bus(NM, '/org/freedesktop', MOCK + 'SetConnectivity', '4')
+    assert status() == base
+    for obj, method in ((MANAGER, 'CheckConnectivity'), (WIFI, 'RequestScan')):
+        assert '[]' in bus(NM, obj, MOCK + 'GetMethodCalls', method)
+    print('Essentials nmcli: full access, metered portal and disconnection without active probes passed.', flush=True)
 
 
 def start_devices(stack):
@@ -1020,6 +1048,20 @@ def verify(args, stack, sink, devices):
     test_live_controls(initial['workspace'], str(second['id']))
 
     panel('alt+space', 'launcher')
+    xdo('type', 'Korsi Storage')
+    key('Return')
+    expect(panel='', windows=1)
+    def utility(title):
+        return any(w['app_id'] == 'org.korsi.Essentials' and w['is_focused'] and w['title'] == title
+                   for w in niri('windows'))
+    wait(lambda: utility('Korsi Essentials · Storage'), 'Storage launched on the nested display')
+    key('ctrl+4')
+    wait(lambda: utility('Korsi Essentials · Apps'), 'on-demand Apps window')
+    key('ctrl+w')
+    expect(windows=0)
+    print('Essentials launched from the nested menu and closed normally.', flush=True)
+
+    panel('alt+space', 'launcher')
     capture('launcher')
     expect(recent=False, documents=0)
     key('ctrl+r')
@@ -1261,10 +1303,18 @@ exit 1
         with process([str(tools / 'korsi'), 'session', '--safe-mode'], log, startup) as child:
             sock = focus_session(env)
             wait(lambda: next(HOME.glob('korsi.*/' + failure + '-failed'), None), failure + ' marker')
-            time.sleep(0.4)  # Niri presents its exit confirmation after writing the marker.
+            # The marker precedes the IPC request. Allow the compositor to
+            # finish its first software frame and put up its quit dialog.
+            wait(lambda: niri('outputs').get('winit', {}).get('logical'), 'active output for exit prompt')
+            time.sleep(0.6)
             assert child.poll() is None
+            xdo('windowfocus', '--sync', WINDOW)
             key('Return')
-            assert child.wait(timeout=6) == 1
+            try:
+                assert child.wait(timeout=8) == 1
+            except sp.TimeoutExpired:
+                capture(failure + '-timeout')
+                raise
             assert message in (HOME / (log + '.log')).read_text()
             assert not sock.exists() and not list(HOME.glob('korsi.*'))
             attempts = HOME / 'attempts'
@@ -1482,7 +1532,40 @@ def test_accessible_devices(env, access, announced):
     print('AT-SPI radio changes, focus after removal, brightness writes, delayed lock warning and silent sleep passed.', flush=True)
 
 
-def test_accessibility(env, services=False):
+def test_essentials_input(access, announced, ime):
+    role = access.Atspi.Role
+    panel('alt+space', 'launcher')
+    xdo('type', 'Korsi Apps')
+    key('Return')
+    expect(windows=1, panel='')
+    access.expect('Apps', role.PAGE_TAB, access.navigation)
+    key('ctrl+l')
+    announced('برای ابزارهای کرسی ذخیره شد.')
+    access.expect('برنامه‌ها', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
+    key('Left')
+    key('Tab')
+    key('Tab')
+    name = 'جست‌وجو یا نام بستهٔ فدورا'
+    access.expect(name, role.TEXT, 'فهرست آفلاین · ۱۲')
+    if ime:
+        wait_for_input('fcitx-catalog')
+        key('ctrl+space')
+        wait(lambda: run('fcitx5-remote', '-n') == 'm17n_fa_isiri', 'Persian catalog input')
+        access.expect(name, role.TEXT, 'فهرست آفلاین · ۱۲')
+        for symbol in 'thdg':  # فایل on the ISIRI keyboard
+            key(symbol)
+        wait_for_input('fcitx-catalog', 'فایل')
+        key('ctrl+space')
+        wait(lambda: run('fcitx5-remote', '-n') == 'keyboard-us', 'Latin input restored')
+        field = access.expect(name, role.TEXT, 'فهرست آفلاین · ۱')
+        assert access.Atspi.Text.get_text(field, 0, -1) == 'فایل'
+        capture('essentials-persian')
+    key('ctrl+w')
+    expect(windows=0)
+    print('Wayland Essentials AT-SPI, RTL navigation' + (' and Persian Fcitx search' if ime else '') + ' passed.', flush=True)
+
+
+def test_accessibility(env, services=False, ime=False):
     # Python -I omits the script directory. Load the sibling client only for
     # this option so other checks don't depend on the AT-SPI introspection data.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1498,7 +1581,7 @@ def test_accessibility(env, services=False):
         with nested(env, '--accessibility'):
             data = expect(connected=True, apps=1, persistent=True)
             assert (HOME / 'accessibility-requested').exists()
-            count = 11 if data['tray'] >= 0 else 10
+            count = 17 if data['tray'] >= 0 else 16
             panel('alt+space', 'launcher')
             field = a.expect(name, role.TEXT, f'Foot, 1 of {count}')
             assert field.get_state_set().contains(a.Atspi.StateType.EDITABLE)
@@ -1513,6 +1596,11 @@ def test_accessibility(env, services=False):
             key('Tab')
             a.expect('Clear search', role.PUSH_BUTTON)
             close_panel()
+
+            with ExitStack() as stack:
+                if ime:
+                    stack.enter_context(input_engine('fcitx-catalog'))
+                test_essentials_input(a, announced, ime)
 
             panel('alt+s', 'quick')
             a.expect('Quick settings', role.DIALOG, focused=False)
@@ -1712,6 +1800,36 @@ def test_gtk_portal(env):
     print('Wayland GTK portal activation, cancellation, keyboard handoff, export and import preview passed.', flush=True)
 
 
+@contextmanager
+def input_engine(label):
+    # Only trace the test engine on the disposable display. The wrapper
+    # deletes the trace along with its synthetic typing and private profile.
+    engine = dict(os.environ, XDG_CONFIG_HOME=str(HOME / 'ime-config'), XDG_SESSION_TYPE='wayland',
+                  WAYLAND_DEBUG='client')
+    engine.pop('DISPLAY', None)
+    engine.pop('XDG_DATA_DIRS', None)  # Fcitx needs its installed add-on metadata.
+    with process(['fcitx5', '--disable', 'all', '--enable', 'keyboard,dbus,wayland,waylandim,m17n,unicode'],
+                 label, engine) as fcitx:
+        run('gdbus', 'wait', '--session', '--timeout', '5', 'org.fcitx.Fcitx5')
+        # Owning the bus name can precede registration of the controller.
+        wait(lambda: run('fcitx5-remote', '-q', check=False) == 'Korsi', 'Fcitx input profile')
+        yield
+        run('fcitx5-remote', '-e')
+        assert fcitx.wait(timeout=6) == 0
+
+
+def wait_for_input(label, text=None):
+    # The controller can name the selected engine before its Wayland grab
+    # receives a keymap. Wait for that grab and for Qt's committed text before
+    # starting another composition. No editor contents travel over shell IPC.
+    def ready():
+        log = (HOME / (label + '.log')).read_text(errors='replace')
+        context = log.rpartition('.activate()')[2]
+        return ('.grab_keyboard(' in context and '.keymap(' in context and '.deactivate()' not in context
+                and (text is None or f'.surrounding_text("{text}",' in context))
+    wait(ready, 'Wayland input context' if text is None else 'Wayland text commit')
+
+
 def test_input_method(env):
     # Use a separate design library, input method profile and Wayland display.
     # The outer private bus controls Fcitx; Qt receives native Wayland events.
@@ -1737,36 +1855,42 @@ Name=m17n_fa_isiri
         key('ctrl+shift+u')
         for symbol in code:
             key(symbol)
+        wait(lambda: f'.set_preedit_string("U+{code}",' in (HOME / 'fcitx.log').read_text(errors='replace'),
+             'Fcitx Unicode preedit')
         key(finish)
+        if finish == 'Return':
+            # A commit need not cause a new surrounding-text event. Check
+            # delivery here and verify the actual result in the app below.
+            commit = f'.commit_string("{chr(int(code, 16))}")'
+            wait(lambda: commit in (HOME / 'fcitx.log').read_text(errors='replace'), 'Fcitx Unicode commit')
 
     def wait_for_keyboard():
-        # The QML field can have focus before Niri activates Fcitx's
-        # Wayland input context and forwards the keyboard to it.
+        wait_for_input('fcitx')
         wait(lambda: run('fcitx5-remote', '-n') == 'keyboard-us', 'Fcitx keyboard context')
 
     with nested(env):
         expect(connected=True, persistent=True, designs=0)
-        engine = dict(os.environ, XDG_CONFIG_HOME=str(config), XDG_SESSION_TYPE='wayland')
-        engine.pop('DISPLAY', None)
-        engine.pop('XDG_DATA_DIRS', None)  # Fcitx needs its installed add-on metadata.
-        with process(['fcitx5', '--disable', 'all', '--enable', 'keyboard,dbus,wayland,waylandim,m17n,unicode'],
-                     'fcitx', engine) as fcitx:
-            run('gdbus', 'wait', '--session', '--timeout', '5', 'org.fcitx.Fcitx5')
-            assert run('fcitx5-remote', '-q') == 'Korsi'
+        with input_engine('fcitx'):
             panel('alt+comma', 'studio')
             studio_page('profiles')
             click(879, 270)
             expect(dialog=True)
             wait_for_keyboard()
             key('BackSpace')
+            wait_for_input('fcitx', '')
             # Keep input method changes in the same event stream as typing.
             # A D-Bus switch can overtake the last key through nested Weston.
             key('ctrl+space')
             wait(lambda: run('fcitx5-remote', '-n') == 'm17n_fa_isiri', 'Persian m17n input method')
+            # The controller can report the new engine before the nested
+            # Wayland client processes the switch. Round-trip through Qt too.
+            expect(panel='studio', dialog=True, designs=0)
             for symbol in ['semicolon', 'v', 's', 'd']:
                 key(symbol)
+            wait_for_input('fcitx', 'کرسی')
             key('ctrl+space')
             wait_for_keyboard()
+            expect(panel='studio', dialog=True, designs=0)
             compose('06f1', 'Return')  # Persian digit one. Enter commits only the digit.
             expect(dialog=True, designs=0)
             capture('persian')
@@ -1774,19 +1898,24 @@ Name=m17n_fa_isiri
             expect(dialog=False, designs=1)
             saved = run('./korsi', 'profile', 'list', env=env).splitlines()
             assert 'کرسی۱' in saved, saved
+            # Saving closes the editor before the Wayland input context has
+            # finished switching. Let the save message clear and check focus
+            # again before sending Escape through Fcitx's new keyboard grab.
+            expect(panel='studio', interactive=True, dialog=False, status=False, designs=1)
+            wait_for_keyboard()
             close_panel()
             panel('alt+space', 'launcher')
             wait_for_keyboard()
             xdo('type', 'not')
+            wait_for_input('fcitx', 'not')
             compose('61', 'Escape')  # Cancel a pending 'a' without dismissing the launcher.
             expect(panel='launcher', interactive=True)
             compose('65', 'Return')  # 'e' changes the first match from Notifications to Notes.
             expect(panel='launcher', interactive=True)
             key('Return')
             expect(panel='notes', interactive=True)
+            wait_for_keyboard()
             close_panel()
-            run('fcitx5-remote', '-e')
-            assert fcitx.wait(timeout=6) == 0
     print('Wayland Fcitx 5, Persian design round trip, launcher preedit, cancel and commit passed.', flush=True)
 
 
@@ -1869,7 +1998,7 @@ def main(args):
         if args.gtk:
             test_gtk_portal(env)
         if args.atspi:
-            test_accessibility(env, args.services)
+            test_accessibility(env, args.services, args.ime)
         with nested(env, *(['--devices'] if args.audio or args.services else [])):
             verify(args, stack, sink, devices)
         test_recovery(env)

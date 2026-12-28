@@ -1,14 +1,14 @@
 # Offline Fedora 45 installer
 
-This experimental image installs Fedora 45 and Lahaf Studio in a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies the Studio application and the optional `korsi session` command.
+This experimental image targets a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials and the optional `korsi session` command. The current examples target **0.5.0-dev.1**. The [recorded ISO and Anaconda tests](../docs/testing.md#fedora-45-rpm-and-installer-validation) cover the earlier **0.4.0-dev.3** image, which predates Essentials. A completed installation and first boot remain unverified.
 
 **Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
 
 ## Prepare the cache and build offline
 
-From the repository root, use a regular user account. Prepare the two unsigned release-1 RPMs using the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds), then sign copies using [`sign-test`](../packaging/README.md#disposable-uefi-lifecycle-test). Use the same cache for the image inputs. The input tool needs Python 3.12+ with `hawkey`, GnuPG and RPM tools. The image builder also needs `rpm2cpio`, `cpio`, `xorriso`, `createrepo_c`, `mkfs.fat` and `mtools`.
+From the repository root, use a regular user account. Prepare the two unsigned release-1 RPMs and the release-2 test app using the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds), then sign copies using [`sign-test`](../packaging/README.md#sign-disposable-copies). Use the same cache for the image inputs. The input tool needs Python 3.12+ with `hawkey`, GnuPG and RPM tools. The image builder also needs `rpm2cpio`, `cpio`, `xorriso`, `createrepo_c`, `mkfs.fat` and `mtools`. For package development, use the [offline DNF5 checks](../packaging/README.md#offline-essentials-transactions) to skip the ISO and emulator.
 
-The tested app RPM was built from source commit `989c40664518debff16b4a105030077cdd5be319`, before the [launcher selection fix](../docs/testing.md#application-menus) and the installer sources were added. To reproduce that unsigned RPM, build the source archive from that commit with `SOURCE_DATE_EPOCH=1798329600`, then pass it to the RPM builder with `--source`. Its SHA-256 is `058cb2d779ee97c4c56299cea2632b372c313de8b43f415552ec04cc540f62f9`. To test the latest source, build both application releases from the current checkout and expect different digests.
+The 0.4 lab app RPM was built from source commit `989c40664518debff16b4a105030077cdd5be319`, before the [launcher selection fix](../docs/testing.md#application-menus) and the installer sources were added. To reproduce that unsigned RPM, use the 0.4 builder and spec, make the source archive from that commit with `SOURCE_DATE_EPOCH=1798329600`, then pass it to the RPM builder with `--source`. Its SHA-256 is `058cb2d779ee97c4c56299cea2632b372c313de8b43f415552ec04cc540f62f9`.
 
 ```sh
 cache=build/fedora45
@@ -21,10 +21,10 @@ Omit `--fetch` to verify an existing cache without networking. The tool checks t
 Build twice with the same tools and **the same signed RPM copies**. Each `sign-test` run generates a fresh key and signatures. Use new output directories.
 
 ```sh
-iso=korsi-0.4.0-dev.3-fedora45-x86_64-uefi-lab.iso
+iso=korsi-0.5.0-dev.1-fedora45-x86_64-uefi-lab.iso
 for run in a b; do
   python3 -B iso/image.py --cache "$cache" --signed "$cache/signed" \
-    --app "$a/korsi-0.4.0~dev.3-1.fc45.x86_64.rpm" \
+    --app "$a/korsi-0.5.0~dev.1-1.fc45.x86_64.rpm" \
     --runtime "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm" \
     "$cache/installer-$run" || exit 1
 done

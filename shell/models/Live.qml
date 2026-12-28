@@ -17,6 +17,17 @@ QtObject {
     readonly property var activeWindow: focused || (focusedSpace && windows.find(w =>
         w.workspace === focusedSpace.id && w.id === focusedSpace.activeWindow)) || null
     property var applications: []
+    // Build the searchable text on the first query. Keep the keys with the
+    // catalog, never with a user's query or recent documents.
+    readonly property var searchCache: ({keys: null})
+    onApplicationsChanged: searchCache.keys = null
+    function searchKeys() {
+        if (!searchCache.keys) searchCache.keys = applications.map(entry => ({
+            name: entry.name.toLowerCase(),
+            words: [entry.name, entry.generic, entry.id, entry.keywords].join(" ").toLowerCase()
+        }))
+        return searchCache.keys
+    }
     property var pins: []
     property bool pinning: false
     property var documents: []

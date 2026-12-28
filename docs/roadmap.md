@@ -4,7 +4,17 @@
 
 ## 0.5 · Korsi Essentials
 
-The [working plan and acceptance checks](essentials.md) cover mirror selection for users in Iran and elsewhere, installing applications, updates, storage, Persian first-run setup and launcher responsiveness. Development can proceed while the 0.4 hardware checks remain open.
+**Development build: `0.5.0-dev.1`.** [Korsi Essentials](../README.md#korsi-essentials) runs on demand in English and Persian. Its six pages share Forma and the existing Quickshell runtime. Follow the [six-step plan](essentials.md) for what shipped, the evidence and how to repeat each check.
+
+| In this source build | Further validation |
+| --- | --- |
+| [Welcome](images/essentials-welcome.webp), Persian navigation, Jalali dates and low-data mode | Review the [Persian guide](essentials-fa.md) with native speakers using different keyboards and screen readers. |
+| Read-only Connection status and [Iranian and international mirrors](images/essentials-mirrors.webp) with per-repository fallback | Test from Iranian networks, including metered connections, slow links and captive portals. |
+| Offline Apps catalog, exact-name lookups, selected updates and [signed local RPMs](images/essentials-local.webp) | Verify interactive `sudo` authorization and DNF5 cancellation on a disposable Fedora workstation. |
+| [Storage](../storage/README.md) with recoverable batches of old thumbnails | Exercise real thumbnail regeneration, separate cache mounts and low disk space. |
+| [Launcher and package measurements](testing.md#launcher-comparison) | Repeat with physical graphics and installed-system memory and power readings. |
+
+Optional Flatpak support, system network profiles and broader desktop translation are later decisions. Keep the 0.4 [workstation checks](testing.md#workstation-validation) open alongside this work.
 
 ## 0.4 · Daily use
 

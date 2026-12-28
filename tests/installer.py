@@ -33,6 +33,31 @@ class InstallerTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.work = Path(scratch.name)
 
+    def test_packages_only_skips_media_but_still_verifies_inputs(self):
+        with patch.object(image_inputs, 'netinst', side_effect=AssertionError('unexpected ISO access')), \
+                patch.object(image_inputs, 'resolve', return_value=b'fixture') as resolve, \
+                patch.object(image_inputs, 'parse_lock', side_effect=ValueError('invalid package lock')) as parse:
+            with self.assertRaisesRegex(ValueError, 'invalid package lock'):
+                image_inputs.prepare(self.work, False, packages_only=True)
+        resolve.assert_called_once_with(self.work, False)
+        parse.assert_called_once_with(b'fixture')
+
+    def test_packages_only_fetch_key_and_verify_retained_lock_offline(self):
+        with patch.object(image_inputs, 'netinst', side_effect=AssertionError('unexpected ISO access')), \
+                patch.object(image_inputs, 'resolve', return_value=b'fixture') as resolve, \
+                patch.object(image_inputs, 'parse_lock', return_value={'app.rpm': {'bytes': 123, 'location': 'app.rpm'}}), \
+                patch.object(image_inputs, 'key', return_value='key') as key, \
+                patch.object(image_inputs, 'obtain', return_value='app') as obtain, \
+                patch.object(image_inputs, 'verify_signatures') as verify, \
+                patch.object(image_inputs, 'cached_packages', return_value=['app']) as cached:
+            image_inputs.prepare(self.work, True, packages_only=True)
+            key.assert_called_once_with(self.work, True)
+            verify.assert_called_once_with('key', ['app'])
+            image_inputs.prepare(self.work, False, packages_only=True)
+            cached.assert_called_once_with(self.work)
+            obtain.assert_called_once()
+            resolve.assert_called_once_with(self.work, True)
+
     def test_host_report_matches_sorted_guest_inventory(self):
         tree = self.work / 'iso'
         files = [tree / 'Packages/z/zeta.rpm', tree / 'Packages/a/alpha.rpm']

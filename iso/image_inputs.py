@@ -12,7 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'packaging/fedora'))
 from inputs import (ARCH, DEFAULT_CACHE, FINGERPRINT, PINS, REPO, check, key,
-                    metadata, obtain, parse_lock as parse_package_lock, require, verify_signatures)
+                    metadata, obtain, package_sack, parse_lock as parse_package_lock, require, verify_signatures)
 
 SETTINGS = json.loads((HERE / 'inputs.json').read_text())
 IMAGE_PINS = SETTINGS['netinst']
@@ -37,18 +37,6 @@ def netinst(cache, fetch=False):
     image = obtain(directory / IMAGE_PINS['name'], IMAGE_PINS, f"{base}/{IMAGE_PINS['name']}", fetch)
     image.chmod(0o444)
     return image
-
-
-def package_sack(paths, scratch):
-    import hawkey
-
-    sack = hawkey.Sack(arch=ARCH, cachedir=scratch)
-    repo = hawkey.Repo('fedora45-release')
-    repo.repomd_fn = str(paths['repomd'])
-    repo.primary_fn = str(paths['primary'])
-    repo.filelists_fn = str(paths['filelists'])
-    sack.load_repo(repo, load_filelists=True)
-    return sack
 
 
 def solve(sack, names, baseline=()):
@@ -142,8 +130,13 @@ def compare_apps(cache):
     return report
 
 
-def prepare(cache, fetch):
-    print(netinst(cache, fetch), flush=True)
+def prepare(cache, fetch, packages_only=False):
+    if not packages_only:
+        print(netinst(cache, fetch), flush=True)
+    elif not fetch and (cache / REPO_LOCK).exists():
+        files = cached_packages(cache)
+        print(f'Verified signatures and SHA-256 for {len(files)} Fedora RPMs.')
+        return
     data = resolve(cache, fetch)
     plan = parse_lock(data)
     print(f'Installer repository: {len(plan)} Fedora RPMs, '
@@ -155,7 +148,7 @@ def prepare(cache, fetch):
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         files = list(pool.map(get, sorted(plan)))
-    verify_signatures(key(cache, False), files)
+    verify_signatures(key(cache, fetch), files)
     (cache / REPO_LOCK).write_bytes(data)
     print(f'Verified signatures and SHA-256 for {len(files)} Fedora RPMs.')
 
@@ -163,6 +156,8 @@ def prepare(cache, fetch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
+    parser.add_argument('--packages-only', action='store_true',
+                        help='skip netinst media for offline DNF5 tests')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--fetch', action='store_true', help='download missing inputs over HTTPS')
     mode.add_argument('--compare-apps', action='store_true',
@@ -171,10 +166,12 @@ def main():
     require(os.geteuid() != 0, 'Run the input checks as a regular user')
     cache = args.cache.resolve()
     if args.compare_apps:
+        if args.packages_only:
+            parser.error('--compare-apps and --packages-only cannot be combined')
         print(json.dumps(compare_apps(cache), indent=2, sort_keys=True))
         return
     cache.mkdir(parents=True, exist_ok=True)
-    prepare(cache, args.fetch)
+    prepare(cache, args.fetch, args.packages_only)
 
 
 if __name__ == '__main__':

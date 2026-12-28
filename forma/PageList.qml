@@ -11,6 +11,7 @@ ScrollPane {
     required property Item section
     property bool showingPage: true
     property bool tight: false
+    property bool rightToLeft: false
     readonly property var currentTab: tabs.count ? tabs.itemAt(pages.findIndex(p => p.id === pageId)) : null
     signal selected(string pageId)
 
@@ -53,7 +54,7 @@ ScrollPane {
             Accessible.role: Accessible.PageTab
             Accessible.selected: active
             Accessible.onPressAction: if (visible && enabled) root.select(index)
-            Accessible.description: "Up or Down changes page. Right enters the controls. F6 returns here."
+            Accessible.description: root.rightToLeft ? "با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید." : "Up or Down changes page. Right enters the controls. F6 returns here."
             Keys.onUpPressed: root.select(index - 1)
             Keys.onDownPressed: root.select(index + 1)
             Keys.onPressed: event => {
@@ -61,7 +62,14 @@ ScrollPane {
                 root.select(event.key === Qt.Key_Home ? 0 : root.pages.length - 1)
                 event.accepted = true
             }
-            Keys.onRightPressed: { root.selected(modelData.id); root.focusSection() }
+            Keys.onRightPressed: event => {
+                event.accepted = !root.rightToLeft
+                if (event.accepted) { root.selected(modelData.id); root.focusSection() }
+            }
+            Keys.onLeftPressed: event => {
+                event.accepted = root.rightToLeft
+                if (event.accepted) { root.selected(modelData.id); root.focusSection() }
+            }
             onClicked: root.selected(modelData.id)
         }
     }

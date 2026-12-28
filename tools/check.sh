@@ -11,6 +11,7 @@ esac
 ./tools/catalog.sh --check
 python3 -I tests/launcher.py
 python3 -IB tests/installer.py
+python3 -IB tests/essentials.py
 scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel packaging/fedora/*.sh)
 for script in "${scripts[@]}"; do bash -n "$script"; done
 if command -v shellcheck &>/dev/null; then shellcheck "${scripts[@]}"; fi
@@ -27,7 +28,7 @@ export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen}
 export QT_QUICK_BACKEND=${QT_QUICK_BACKEND:-software}
 export PATH="$PATH:$PWD/build/qt/bin:/usr/lib64/qt6/bin:/usr/lib/qt6/bin"
 if command -v qmllint &>/dev/null; then
-    qmllint -W 0 Preview.qml {apps,forma,lahaf,session,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
+    qmllint -W 0 Preview.qml {apps,essentials,forma,lahaf,session,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
     qs_import=${QS_QML_IMPORT_PATH:-$PWD/build/qt/qml}
     if [[ -z ${QS_QML_IMPORT_PATH:-} && -f quickshell/share/qt6/qml/Quickshell/qmldir ]]; then
         qs_import=$PWD/quickshell/share/qt6/qml
@@ -42,7 +43,7 @@ if command -v qmllint &>/dev/null; then
                 break
             fi
         done
-        qmllint -W 0 "${imports[@]}" shell.qml shell/host/*.qml
+        qmllint -W 0 "${imports[@]}" shell.qml essentials.qml shell/host/*.qml
         if [[ -f $qs_import/Quickshell/Services/Notifications/qmldir ]]; then
             qmllint -W 0 "${imports[@]}" session.qml session/host/{Backend,Output,Devices,SessionBridge}.qml
             for pair in Services/Pipewire:Audio Services/UPower:Battery Services/SystemTray:Tray Networking:Network Bluetooth:BluetoothRadio; do

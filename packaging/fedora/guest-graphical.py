@@ -121,6 +121,12 @@ def preview(work):
         wait('Wayland preview painted its desktop', rendered)
         close_window(node)
     print('KORSI_GRAPHICAL_PASS desktop entry, private runtime, Wayland window and rendered pixels', flush=True)
+    with launch(work, 'essentials', 'gio', 'launch', '/usr/share/applications/org.korsi.Essentials.desktop') as launcher:
+        node = wait('Essentials from its desktop entry', lambda: window(app_id='org.korsi.Essentials'))
+        wait('Essentials painted a window', lambda: screenshot() != baseline)
+        assert launcher.wait(timeout=15) == 0
+        close_window(node)
+    print('KORSI_GRAPHICAL_PASS Essentials desktop entry and Wayland window', flush=True)
 
 
 def nested(work):

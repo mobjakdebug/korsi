@@ -1,0 +1,46 @@
+[Desktop Entry]
+Type=Application
+Name=Korsi Essentials
+Name[fa]=ابزارهای کرسی
+GenericName=Apps, Updates, Mirrors and Storage
+GenericName[fa]=برنامه‌ها، به‌روزرسانی‌ها، آینه‌ها و فضای ذخیره‌سازی
+Comment=Choose Fedora mirrors, review software and manage thumbnail caches
+Comment[fa]=آینه‌های فدورا را انتخاب کنید، نرم‌افزارها را بررسی و حافظهٔ نهان را مدیریت کنید
+Exec=korsi essentials
+TryExec=korsi
+Icon=org.korsi.Essentials
+Terminal=false
+Categories=Settings;PackageManager;
+Keywords=Welcome;Install;Fedora;RPM;Network;Setup;Disk;Iran;
+Keywords[fa]=خوش آمدید;نصب;فدورا;بسته;شبکه;راه‌اندازی;دیسک;ایران;
+Actions=Apps;Updates;Mirrors;Storage;Connection;Setup;
+
+[Desktop Action Apps]
+Name=Korsi Apps
+Name[fa]=برنامه‌های کرسی
+Exec=korsi apps
+
+[Desktop Action Updates]
+Name=Updates
+Name[fa]=به‌روزرسانی‌ها
+Exec=korsi updates
+
+[Desktop Action Mirrors]
+Name=Mirrors
+Name[fa]=آینه‌ها
+Exec=korsi mirrors
+
+[Desktop Action Storage]
+Name=Storage
+Name[fa]=فضای ذخیره‌سازی
+Exec=korsi storage
+
+[Desktop Action Connection]
+Name=Connection
+Name[fa]=اتصال
+Exec=korsi network
+
+[Desktop Action Setup]
+Name=Welcome
+Name[fa]=خوش آمدید
+Exec=korsi setup

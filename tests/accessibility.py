@@ -48,22 +48,25 @@ def drain():
         pass
 
 
-def expect(name, role, description='', *, focused=True, within=None):
+def expect(name, role, description='', *, focused=True, checked=None, within=None):
     deadline = time.monotonic() + 6
     last = None
     while time.monotonic() < deadline:
-        # Drain focus/description change events before using the AT-SPI cache.
+        # Focus can stay put while the checkbox event is still in transit from
+        # the nested Wayland display. Wait for the requested state as well.
         drain()
         try:
             item = find(within or Atspi.get_desktop(0), name, role)
             if item:
-                last = (item.get_description(), item.get_state_set().contains(Atspi.StateType.FOCUSED))
-                if last == (description, focused):
+                states = item.get_state_set()
+                last = (item.get_description(), states.contains(Atspi.StateType.FOCUSED),
+                        states.contains(Atspi.StateType.CHECKED) if checked is not None else None)
+                if last == (description, focused, checked):
                     return item
         except GLib.Error:
             pass  # A transient panel may disappear while its tree is enumerated.
         time.sleep(0.08)
-    raise AssertionError((name, role, description, focused, last))
+    raise AssertionError((name, role, description, focused, checked, last))
 
 
 def invoke(item, action):
@@ -134,11 +137,11 @@ def settings(key):
     tab = expect('Accessibility', role.PAGE_TAB, navigation)
     assert tab.get_state_set().contains(Atspi.StateType.SELECTED)
     key('Right')
-    contrast = expect('High contrast', role.CHECK_BOX)
+    contrast = expect('High contrast', role.CHECK_BOX, checked=False)
     invoke(contrast, 'Toggle')
-    assert expect('High contrast', role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
+    expect('High contrast', role.CHECK_BOX, checked=True)
     key('space')
-    assert not expect('High contrast', role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
+    expect('High contrast', role.CHECK_BOX, checked=False)
     key('Tab')
     expect('Reduce motion', role.CHECK_BOX)
     key('Tab')
@@ -263,6 +266,92 @@ def studio(key, announced, *, persistent):
     key('ctrl+z')
 
 
+def storage_review():
+    # This fixture may only be moved inside the fresh cache created by the
+    # test runner. Leave the user's own HOME and XDG directories out of scope.
+    cache = Path(os.environ['XDG_CACHE_HOME'])
+    assert cache == Path.home() / 'cache' and cache.resolve() == cache
+    env = dict(os.environ, CARGO_TARGET_DIR=os.environ['KORSI_TEST_TARGET'])
+    if not any((Path(env['CARGO_TARGET_DIR']) / build / 'korsi-core').is_file() for build in ('debug', 'release')):
+        print('Storage AT-SPI review skipped: build korsi-core first.')
+        return
+    path = cache / 'thumbnails/normal' / ('a' * 32 + '.png')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = Path('assets/shadow.png').read_bytes()
+    with path.open('xb') as file:
+        file.write(data)
+    os.utime(path, (1, 1))
+    role = Atspi.Role.PUSH_BUTTON
+
+    def press(name):
+        invoke(expect(name, role, focused=False), 'Press')
+
+    with launch('./korsi', 'storage', env=env) as window:
+        win = xdo('search', '--sync', '--onlyvisible', '--name', '^Korsi Essentials').splitlines()[0]
+        xdo('windowfocus', win)
+        expect('Storage', Atspi.Role.PAGE_TAB, navigation)
+        press('Scan storage')
+        press('Review cleanup')
+        hold = ('Move thumbnails to recovery? Moving keeps an undo copy in your cache. '
+                'No space is freed until you separately confirm deletion.')
+        expect('Cancel', role, hold)
+        assert path.read_bytes() == data
+        xdo('key', 'Tab')
+        invoke(expect('Move to recovery', role, hold), 'Press')
+        press('Review deletion')
+        warning = ('Delete held thumbnails permanently? This cannot be undone. The listed cache files will be deleted. '
+                   'Apps can regenerate thumbnails later.')
+        expect('Cancel', role, warning)
+        expect('Delete permanently', role, warning, focused=False)
+        assert not path.exists()
+        xdo('key', 'space')
+        press('Review restore')
+        restore = 'Restore thumbnails? Move these files back. Any new files with the same names will be kept.'
+        expect('Cancel', role, restore)
+        invoke(expect('Restore files', role, restore, focused=False), 'Press')
+        expect('Review cleanup', role, focused=False)
+        assert path.read_bytes() == data
+        xdo('key', 'ctrl+w')
+        assert window.wait(timeout=5) == 0
+    print('Storage AT-SPI hold, initial Cancel focus, deletion warning, cancellation and recovery passed.')
+
+
+def essentials(announced):
+    role = Atspi.Role
+    with launch('./korsi', 'essentials') as window:
+        win = xdo('search', '--sync', '--onlyvisible', '--name', '^Korsi Essentials').splitlines()[0]
+        xdo('windowfocus', win)
+        expect('Essentials pages', role.PAGE_TAB_LIST, focused=False)
+        expect('Welcome', role.PAGE_TAB, navigation)
+        low = 'Use cached metadata only. Mirror tests and online installs pause. Signed local RPMs still work.'
+        invoke(expect('Low-data mode', role.CHECK_BOX, low, focused=False), 'Toggle')
+        announced('Saved for Essentials.')
+        expect('Low-data mode', role.CHECK_BOX, low, focused=False, checked=True)
+        invoke(expect('Mirrors', role.PAGE_TAB, navigation, focused=False), 'Press')
+        expect('Mirrors', role.PAGE_TAB, navigation)
+        assert not expect('Test mirrors', role.PUSH_BUTTON, focused=False).get_state_set().contains(Atspi.StateType.ENABLED)
+        xdo('key', 'Down')
+        expect('Apps', role.PAGE_TAB, navigation)
+        xdo('key', 'Right', 'Tab', 'Tab')
+        search = 'Search apps or enter a Fedora package name'
+        expect(search, role.TEXT, 'Offline catalog · 12')
+        xdo('type', 'foot')
+        expect(search, role.TEXT, 'Offline catalog · 1')
+        announced('Offline catalog · 1')
+        xdo('key', 'ctrl+l')
+        announced('برای ابزارهای کرسی ذخیره شد.')
+        expect('صفحه‌های ابزارهای کرسی', role.PAGE_TAB_LIST, focused=False)
+        expect('برنامه‌ها', role.PAGE_TAB, 'با بالا و پایین صفحه را عوض کنید. با کلید چپ وارد صفحه شوید و با F6 برگردید.')
+        xdo('key', 'Left', 'Tab', 'Tab')
+        expect('جست‌وجو یا نام بستهٔ فدورا', role.TEXT, 'فهرست آفلاین · ۱')
+        xdo('key', 'ctrl+l')
+        announced('Saved for Essentials.')
+        xdo('key', 'ctrl+w')
+        assert window.wait(timeout=5) == 0
+    print('Essentials AT-SPI navigation, low-data mode, catalog counts and Persian controls passed.')
+    storage_review()
+
+
 def check():
     with registry() as announced:
         with launch('./korsi', 'desktop') as preview:
@@ -324,6 +413,8 @@ def check():
             xdo('key', 'Tab')
             invoke(expect('Exit preview', Atspi.Role.PUSH_BUTTON, warning, within=dialog), 'Press')
             assert preview.wait(timeout=5) == 0
+        if os.environ.get('KORSI_HOST') == 'qs':
+            essentials(announced)
     print('AT-SPI announcements, actions, quiet mode, Settings, Studio controls, profile editors and draft confirmation passed.')
 
 

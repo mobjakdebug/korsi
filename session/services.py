@@ -66,7 +66,7 @@ def accessibility_address():
     print(address)
 
 
-def local_json(uris):
+def local_file(uris, suffix):
     if not isinstance(uris, list) or len(uris) != 1:
         return None
     uri = uris[0]
@@ -75,13 +75,13 @@ def local_json(uris):
     if re.search(r'%(?![0-9a-fA-F]{2})', uri):
         return None
     path = unquote(uri[7:], errors='strict')
-    if (path.startswith('//') or not path.endswith('.json') or len(path.encode()) > 4096
-            or not path.isprintable()):
+    if (path.startswith('//') or not path.endswith(suffix) or len(path.encode()) > 4096
+            or not path.replace('\u200c', '').isprintable()):
         return None
     return path
 
 
-def choose(saving):
+def choose(saving, rpm=False):
     # Subscribe before sending the request: a fast chooser can respond before
     # the method returns. Only this connection's unique request is accepted.
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -104,17 +104,20 @@ def choose(saving):
             result['cancelled'] = True
         elif code == 0:
             try:
-                result['path'] = local_json(values.get('uris'))
+                result['path'] = local_file(values.get('uris'), '.rpm' if rpm else '.json')
             except UnicodeError:
                 result['path'] = None
         loop.quit()
 
     bus.signal_subscribe(PORTAL, REQUEST, 'Response', None, None, Gio.DBusSignalFlags.NONE, response)
+    name, pattern = ('RPM', '*.rpm') if rpm else ('Korsi designs', '*.json')
     options = {'handle_token': GLib.Variant('s', token),
-               'filters': GLib.Variant('a(sa(us))', [('Korsi designs', [(0, '*.json')])])}
+               'filters': GLib.Variant('a(sa(us))', [(name, [(0, pattern)])])}
     if saving:
         options['current_name'] = GLib.Variant('s', 'korsi-design.json')
     method, title = ('SaveFile', 'Export Korsi design') if saving else ('OpenFile', 'Import Korsi design')
+    if rpm:
+        title = 'Open RPM'
     returned, = call(bus, PORTAL, DESKTOP, 'org.freedesktop.portal.FileChooser', method, '(o)',
                      GLib.Variant('(ssa{sv})', ('', title, options)))
     if returned != handle:
@@ -218,8 +221,8 @@ if __name__ == '__main__':
             accessibility_address()
         elif os.environ.get('KORSI_SAFE') == '1':
             sys.exit(2)
-        elif sys.argv[1:] in (['open'], ['save']):
-            choose(sys.argv[1] == 'save')
+        elif sys.argv[1:] in (['open'], ['save'], ['rpm']):
+            choose(sys.argv[1] == 'save', sys.argv[1] == 'rpm')
         elif os.environ.get('KORSI_DEVICES') == '1' and os.environ.get('KORSI_SAFE') == '0':
             if sys.argv[1:] == ['watch']:
                 watch_host()

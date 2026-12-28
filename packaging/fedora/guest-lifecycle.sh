@@ -93,7 +93,7 @@ preserved() {
 }
 profiles() {
     local path
-    for path in preview/current.json preview/previous.json profiles/current.json dock/current.json; do
+    for path in preview/current.json preview/previous.json profiles/current.json dock/current.json essentials/settings.json; do
         [[ -f /home/fedora/.config/korsi/$path ]] || return 1
     done
     find /home/fedora/.config/korsi -type f -name '*.json' -print0 | LC_ALL=C sort -z |
@@ -114,6 +114,9 @@ installed() {
     rpm -qp --qf '%{EVR}\n' "$input" | cmp /usr/libexec/korsi/package-release
     [[ $(readlink -f /usr/bin/korsi) == /usr/libexec/korsi/korsi ]]
     desktop-file-validate /usr/share/applications/org.korsi.Preview.desktop
+    desktop-file-validate /usr/share/applications/org.korsi.Essentials.desktop
+    as_user korsi essentials status | python3 -I -c 'import sys,json; assert json.load(sys.stdin)["fedora"]'
+    as_user korsi storage scan | python3 -I -c 'import sys,json; assert json.load(sys.stdin)["home"]["total"] > 0'
     as_user korsi doctor | grep -Fx 'Preview host: /usr/libexec/korsi/quickshell/bin/quickshell (qs)'
     as_user korsi doctor | grep -Fx 'Rust backend: /usr/libexec/korsi/korsi-core'
     rpm -V korsi korsi-quickshell
@@ -143,11 +146,12 @@ grep -q ' /usr/share/wayland-sessions/sway.desktop$' "$work/sessions"
 # shellcheck disable=SC2016
 as_user bash -eu -c '
     umask 077
-    mkdir -p "$HOME"/{Documents,.config/{niri,sway,quickshell,korsi}}
+    mkdir -p "$HOME"/{Documents,.config/{niri,sway,quickshell,korsi/essentials}}
     mkdir -p "$HOME/.local/share/applications"
     printf "input type:keyboard xkb_layout us\n" > "$HOME/.config/sway/config"
     printf "// Manually maintained Niri config.\ninput {\n    keyboard { xkb { layout \"us\"; } }\n}\n" > "$HOME/.config/niri/config.kdl"
     printf "This file belongs to the user.\n" > "$HOME/.config/korsi/local.txt"
+    printf "{\"language\":\"en\",\"finished\":false,\"offline\":true,\"mirror\":\"iut\"}\n" > "$HOME/.config/korsi/essentials/settings.json"
     printf "Offline test document.\n" > "$HOME/Documents/unrelated.txt"
     printf "[Desktop Entry]\nType=Application\nName=Local test application\nExec=/usr/bin/true\n" > "$HOME/.local/share/applications/example.desktop"
     cat > "$HOME/.config/quickshell/shell.qml" <<"QML"
@@ -199,6 +203,7 @@ echo 'KORSI_PHASE remove preview and private runtime'
 "${dnf[@]}" remove korsi korsi-quickshell
 expected guest-preview.lock
 [[ ! -e /usr/libexec/korsi && ! -e /usr/share/applications/org.korsi.Preview.desktop ]]
+[[ ! -e /usr/share/applications/org.korsi.Essentials.desktop ]]
 if command -v korsi; then exit 1; fi
 preserved
 profiles > "$work/profile.now"

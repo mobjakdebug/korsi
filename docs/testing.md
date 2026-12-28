@@ -1,6 +1,8 @@
-# Testing and rebuilding Korsi 0.4
+# Testing and rebuilding Korsi 0.5
 
 Run these commands from the repository root. The checks use disposable configuration paths. There is no requirement to replace your session or change real device settings.
+
+[Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
 
 ## Routine checks
 
@@ -9,9 +11,9 @@ Run these commands from the repository root. The checks use disposable configura
 ./tools/build.sh
 ```
 
-- `check.sh` compares the generated QML catalog with the JSON and terminal art, runs the Python launcher and installer harness checks, checks Bash syntax and runs ShellCheck when installed. The Rust checks require Cargo, rustfmt and Clippy. The Qt checks default to the `offscreen` platform and software renderer. For just one side, run `./tools/check.sh qml` or `./tools/check.sh rust`.
+- `check.sh` compares the generated QML catalog with the JSON and terminal art, runs Python launcher, installer and Essentials checks, checks Bash syntax and runs ShellCheck when installed. Use Python 3.11+ for the tests. The Rust checks require Cargo, rustfmt and Clippy. The Qt checks default to the `offscreen` platform and software renderer. For just one side, run `./tools/check.sh qml` or `./tools/check.sh rust`.
 - For Qt Quick tests use Qt 6.8+ with Qt Test, Quick Test, Quick Controls Basic, Templates, Layouts, SVG and WebP. The script looks for `qmltestrunner` on the path, in the optional local prefix and in common Linux Qt 6 directories. It can also run via PySide6 Essentials installed in `.venv` as described in the [quick start](../README.md#start-here).
-- `qmllint` runs with a zero-warning limit when available. For `shell.qml` and `session.qml` it also needs Quickshell type metadata. Set `QS_QML_IMPORT_PATH` to the directory **containing** `Quickshell/qmldir` if the metadata lives outside `build/qt/qml`. The script detects each optional service module separately. `Process.onExited` handlers and `PanelWindow` declarations have local suppressions for Quickshell 0.3.1’s incomplete type metadata. The integration checks exercise these types at runtime.
+- `qmllint` runs with a zero-warning limit when available. For `shell.qml`, `essentials.qml` and `session.qml` it also needs Quickshell type metadata. Set `QS_QML_IMPORT_PATH` to the directory **containing** `Quickshell/qmldir` if the metadata lives outside `build/qt/qml`. The script detects each optional service module separately. `Process.onExited` handlers and `PanelWindow` declarations have local suppressions for Quickshell 0.3.1’s incomplete type metadata. The integration checks exercise these types at runtime.
 - `build.sh` checks the catalog and builds the Rust helper with the locked dependencies. It is required for the Wayland shell and optional for the preview. Cargo can download the crates on first build. Set `CARGO_NET_OFFLINE=true` when they are cached. The launcher uses the installed helper if present. In a source checkout it selects the most recently built matching helper under `CARGO_TARGET_DIR` or `target/`.
 
 | Suite | Coverage |
@@ -21,13 +23,80 @@ Run these commands from the repository root. The checks use disposable configura
 | [`tst_models.qml`](../tests/tst_models.qml) | Catalog, strict JSON, schema migration, grouped edits, bounded history, widget fitting, library limits, rollback, measurement lifecycle, notifications, tasks and calculator grammar |
 | [`tst_desktop.qml`](../tests/tst_desktop.qml) | Preview comparison, dragging, keyboard alternatives, returning to open profile editors, Settings search and conflicts, history, measurement, modal focus, launcher, apps, notes, workspaces, dock positions and compact Studio |
 | [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, gestures, bar and dock, launcher position and focus, catalog refresh during selection, recent documents, notification and device focus, Settings and Studio confirmations, audio preference and hotplug, portal handoff, session actions, lock hints, interrupted scale changes, keyboard navigation and screen removal |
+| [`tst_essentials.qml`](../tests/tst_essentials.qml) | Welcome, RTL keyboard navigation, small windows, mirror selection and reset, local search, update pagination, explicit reviews, held files, cancellation and safe mode |
+| [`tests/essentials.py`](../tests/essentials.py) | Offline fixtures for preferences, dates, NetworkManager, mirror ranking and routing, DNF5 arguments, installed versions, local copies and stale requests |
+| [`core/tests/storage.rs`](../core/tests/storage.rs) | Disposable user caches, links, batch limits, file replacement, recovery collisions, permanent deletion and read-only sessions |
 | [`core/tests/profiles.rs`](../core/tests/profiles.rs) | CLI round trips, version 1 migration, invalid JSON, size limits, permissions, no-overwrite exports, concurrent writers, stale confirmations, staging failures and recovery diagnostics |
 | [`core/tests/session.rs`](../core/tests/session.rs) | XDG app discovery, GIO arguments, dock recovery, XBEL privacy filters, Niri event stream, actions, large IDs, output filtering, scale guard isolation and rollback, accent and shortcut KDL generation |
 | [`core/src/performance.rs`](../core/src/performance.rs) | Linux CPU tick and proportional memory parsing, including missing fields |
 | [`tests/launcher.py`](../tests/launcher.py) | Symlinked installs, private runtime precedence, fallback to Qt, incompatible helpers and Quickshell version checks |
 | [`tests/installer.py`](../tests/installer.py) | Package inventory, optional app costs, GRUB confirmation flags, Kickstart checksums and key selection, serial markers, disk write and discard counters, rejection order, offline boot, guest clock, file-backed RAM, shared Btrfs storage and Linux resource counters |
 
-For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. These are functional checks, not hardware performance measurements.
+For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. Use a physical workstation for hardware measurements.
+
+## Essentials validation
+
+The [0.5 plan](essentials.md) covers six pages in one on-demand window. The following checks ran on December 28, 2026. They use separate levels of access: simulated inputs, an ordinary user on an isolated Fedora filesystem, and signed DNF5 transactions in a disposable install root. The [older ISO](#fedora-45-rpm-and-installer-validation) was kept intact.
+
+### Offline, language and recovery checks
+
+```sh
+python3 -IB tests/essentials.py
+cargo test --locked --test storage
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input tests/tst_essentials.qml
+```
+
+- **Preferences and access.** The offline fixtures block unexpected network and subprocess calls. They check first use without a write, the Persian locale, restricted sessions, conflicts between two windows and preservation of malformed files. In a Fedora Wayland window we verified that startup and catalog typing created no DNF cache. Closing Essentials after the checks left no Korsi, Quickshell, Foot, RPM or DNF5 process in the isolated desktop. Safe mode opened with a deliberately damaged preferences file and left its bytes unchanged.
+- **Persian.** We compared every day from January 1, 1922 through December 31, 2056 with Qt’s `QCalendar.System.Jalali`: all 49,309 dates agreed. Outside that range the UI retains the Gregorian date. We checked [right-to-left navigation](images/essentials-welcome-fa.webp), searching for [فایل](images/essentials-search-fa.webp), alternate Arabic letter forms, Persian half-spaces in filenames and keyboard access down to 398 × 380 logical pixels. The [input tests](../tests/input.py) check that a composition in progress keeps its keystrokes. A separate [nested check](#nested-niri-session) uses Fcitx 5 and reads back the actual text through AT-SPI.
+- **Storage.** The Rust tests cover six disposable cache scenarios. They verify limits of 128 files and 30 days, altered files, unrelated data, hard links, symlinks, permissions, recovery filenames and collisions with regenerated thumbnails. A Quickshell AT-SPI test moved real fixtures to recovery, read the permanent-delete warning with **Cancel** focused, cancelled and restored the originals. The long-review Qt test expands all 128 names, pages down and back up, and leaves with Escape. [Recovery rules](../storage/README.md)
+
+### Mirrors, packages and updates
+
+We ran Fedora 45’s `nmcli` 1.58.1 against a private NetworkManager D-Bus fixture. `./korsi network status` reported full connectivity, a metered network with a sign-in portal and a disconnected device. The fixture recorded no `CheckConnectivity` or Wi-Fi `RequestScan` call. A separate Wayland check substituted a stalled reader for DNF5. **Esc** stopped the reader and allowed a new query. Closing the window stopped the second reader and exited. The Python cancellation test also verifies removal of the temporary Metalink.
+
+`./korsi mirrors test` makes explicit HTTPS requests. In one run, all four mirrors matched the release pin; kernel.org, 23M and Princeton matched the current updates checksum. Isfahan University of Technology’s updates index differed. It matched in the [later window capture](images/essentials-mirrors.webp). The time displayed is the slower verified metadata request for each mirror, or the only verified request when just one matched. These observations are specific to the test connection. Availability and throughput inside Iran remain unmeasured.
+
+The [catalog check](../packaging/README.md#verify-the-inputs) found all 12 exact package names in Fedora 45’s pinned x86-64 release index. The read-only queries below use the prepared cache. The second command verifies the 492 Fedora RPMs without downloading the installer.
+
+```sh
+python3 -B packaging/fedora/inputs.py --cache build/fedora45 catalog
+python3 -B iso/image_inputs.py --cache build/fedora45 --packages-only
+```
+
+For the [offline transaction test](../packaging/README.md#offline-essentials-transactions), use disposable signatures and run as a regular user. Bubblewrap gives the harness a private network namespace. The two repositories use `file://`. A first run exposed an issue with cache-only queries after a mixed refresh: DNF5 keys metadata by the Metalink URI. Restoring the same per-repository URIs made those queries succeed without writing XML files or probing the network. The test also rejects an incorrect `repomd.xml` digest and checks cleanup and reset to defaults.
+
+On headless Sway we opened a [Fuzzel package review](images/essentials-review.webp), cancelled it and verified that Foot stayed closed. Continuing on a second attempt opened Foot, where authorization was unavailable in the unprivileged namespace. Fuzzel remained uninstalled. We exercised cache-only reviews, a [signed local RPM](images/essentials-local.webp), an update with both versions visible, [Storage](images/essentials-storage.webp) and a Persian relaunch. The Fedora namespace lacked `/dev/fuse` and a PipeWire server; the portal logged warnings. The separate GTK and private service tests cover real dialogs, local RPM and JSON selection and Escape cancellation. Successful interactive `sudo` authorization still needs a disposable workstation.
+
+### Launcher comparison
+
+The nested launcher now maps at its final size and opacity. It builds application search keys on the first query, reuses those keys until the catalog changes and updates equal-length result lists in place. The [Qt test](../tests/tst_live.qml) checks selection, new results, application launches and on-demand utility commands. **Opening was faster in both nested comparisons. Moving the highlight was slower in one run and faster in the other.**
+
+**Qt Quick, offscreen.** Run the [benchmark](../tests/launcher_bench.py) with PySide6 in a Git checkout. Use a new directory for the old tree:
+
+```sh
+mkdir -p build/bench
+mkdir build/bench/previous
+git archive v0.4.0-dev.3 | tar -x -C build/bench/previous
+.venv/bin/python -IB tests/launcher_bench.py build/bench/previous > build/bench/launcher.json
+```
+
+We ran twice on Qt 6.9.3 with software rendering, a 1280 × 800 window and 512 synthetic applications. Both trees ran in one process, alternating order, with two warm-ups and 12 measured samples per tree and motion setting. Each cell is **0.4.0-dev.3 → 0.5.0-dev.1**, median milliseconds. Opening includes focus, any entrance animation and a window capture. The first query is `jo`; the next six edits end at `journals` with the same 16 matches. Every edit includes a capture. CPU time covers the six edits in the test process. There is no compositor, IPC or directory scan in these figures.
+
+| Run | Open | First query | Six edits | Six edits, CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · default | 261.69 → 49.85 | 39.46 → 28.44 | 78.90 → 38.76 | 60.87 → 32.77 |
+| 2 · default | 270.63 → 59.58 | 50.09 → 32.08 | 90.59 → 43.19 | 58.24 → 31.42 |
+| 1 · reduced motion | 46.24 → 44.60 | 31.04 → 25.26 | 63.49 → 35.07 | 59.16 → 33.60 |
+| 2 · reduced motion | 68.10 → 61.84 | 41.16 → 37.17 | 94.14 → 53.73 | 58.47 → 33.94 |
+
+**Nested Wayland, visible frames.** We ran Fedora 45, Qt 6.11.2, private Quickshell 0.3.2 and Niri 26.04 with software graphics on the same two virtual CPUs. Each version used its own temporary home. The 0.4 launcher files matched the published tag; 0.5 used the new launcher over the development RPM. Each series sent ten **Alt+Space → ↓ → Esc** sequences at 1280 × 800, 60 Hz, scale 1. The [pixel probes](#nested-timing-observations) checked labeled rows, their highlight and the restored desktop. The longest observation gap was 73.04 ms. Medians below are host milliseconds, shown in version order even when we reversed execution order.
+
+| Run order | Open | Highlight second row | Close |
+| --- | ---: | ---: | ---: |
+| 0.4 first | 1,106.03 → 946.17 | 300.54 → 314.44 | 84.37 → 79.05 |
+| 0.5 first | 1,150.65 → 791.08 | 345.60 → 294.79 | 83.75 → 81.78 |
+
+**Idle after closing the launcher.** In the second pair we allowed 30 seconds to settle and took 31 one-second [samples](../iso/measure.py) of Niri, Quickshell and `korsi-core`. The summed process medians were 184,350 → 206,237 KiB PSS and 57,448 → 0 KiB SwapPss. CPU use over the interval was 0.07% → 0.03% of one CPU. Swap pressure differed substantially. These samples cannot establish a memory saving. The earlier installer-era runs below had different loads; keep them separate. Whole-system RAM, power and physical input latency remain open.
 
 ## Input, accessibility and desktop services
 
@@ -72,18 +141,18 @@ KORSI_TEST_RENDERER=opengl ./tools/session-check.sh --services --xwayland --wayl
 
 Run the [wrapper](../tools/session-check.sh) as a regular user. It builds the backend and creates a disposable home, XDG directories, X server and session bus. [The test](../tests/session.py) starts the same `./korsi session` entry point as a user. Niri creates the inner Wayland display. The shell gets its own notification bus; the disposable outer bus stands in for the system bus. Input stays on the test display. The wrapper removes the working directories on exit. A capture directory is kept only when requested.
 
-The base test needs the X11 preview tools above, Niri with a nested backend, Quickshell with Wayland and Notifications support, Qt Wayland, `setsid`, `dbus-update-activation-environment`, GIO (`gio` and `gdbus`), shared MIME data, Foot, Grim and a recent `notify-send` with actions and replacement IDs. It assumes the default 1280 × 800 Niri `winit` output and US keyboard at startup. Dev.3 passed with Niri 26.04, Quickshell 0.3.2 and Qt 6.11.2 on Fedora 45 x86-64. The full nested test also passed using the private Quickshell extracted from its RPM. The 0.3.1 fallback is covered separately and does not support the nested `--atspi` check.
+The base test needs the X11 preview tools above, Niri with a nested backend, Quickshell with Wayland and Notifications support, Qt Wayland, `setsid`, `dbus-update-activation-environment`, GIO (`gio` and `gdbus`), shared MIME data, Foot, Grim and a recent `notify-send` with actions and replacement IDs. It assumes the default 1280 × 800 Niri `winit` output and US keyboard at startup. The 0.4.0-dev.3 suite passed with Niri 26.04, Quickshell 0.3.2 and Qt 6.11.2 on Fedora 45 x86-64, including a run using the private Quickshell extracted from its RPM. The 0.3.1 fallback is covered separately and does not support Essentials or the nested `--atspi` check.
 
 Development machines can supply local tools under `build/qt/bin/` and `build/wayland/bin/`. For `session`, `doctor` and `apps`, the launcher appends an existing `build/wayland/bin/` to `PATH` and includes that prefix’s application directory in the XDG search when present. Installed programs and desktop IDs take precedence. These local runtimes are excluded from Git and the source archive.
 
 | Option | Additional dependencies and coverage |
 | --- | --- |
 | `--wayland` | Weston 13 with its X11 backend, kiosk shell and Pixman. Niri runs as a Wayland client inside Weston. The default direct X11 host also tests resizing. |
-| `--ime` | Fcitx 5 with its Wayland, D-Bus, keyboard, m17n and Unicode modules, `fcitx5-remote` and the m17n database with `fa-isiri`. The test creates a separate input method profile, types `کرسی۱`, verifies the saved name with the CLI, then cancels and commits preedit in the launcher. Tested with Fcitx 5.1.7. |
+| `--ime` | Fcitx 5 with its Wayland, D-Bus, keyboard, m17n and Unicode modules, `fcitx5-remote` and the m17n database with `fa-isiri`. The test creates a separate input method profile, types `کرسی۱`, verifies the saved name with the CLI, then cancels and commits preedit in the launcher. With `--atspi` it also types `فایل` into Apps. The disposable engine’s Wayland trace synchronizes synthetic input and is deleted on exit. Tested with Fcitx 5.1.7. |
 | `--gtk` | PyGObject and the GTK portal tools [above](#input-accessibility-and-desktop-services), with GTK Wayland. Checks activation on the inner bus, transfer of keyboard focus, Escape with a typed path, explicit export, import preview, Undo and preservation of the source file. |
 | `--atspi` | Quickshell 0.3.2+, PyGObject, dbus-python and the AT-SPI tools above. Starts `./korsi session --accessibility` against a private host fixture and a separate registry. Tests launcher announcements, notification focus, tray controls where available, restart warnings, monitor selection, scale rollback, Studio actions and saved-design controls. |
 | `--audio` | PipeWire, `pw-metadata`, `wpctl` and the Quickshell PipeWire module. A private server provides two null sinks for speakers and headphones. Temporary stand-ins record brightness and power requests, deny changes, return malformed data and simulate a stalled utility. |
-| `--services` | Includes `--audio`. Add the Networking, Bluetooth, UPower and SystemTray modules, Python D-Bus, PyGObject and python-dbusmock. `KORSI_DBUS_PYTHON` selects the fixture interpreter. Tests private activation, login and portal integration, radio changes, battery state and service loss. A [StatusNotifier client](../tests/tray.py) exercises the tray and its nested menu. |
+| `--services` | Includes `--audio`. Add the Networking, Bluetooth, UPower and SystemTray modules, Python D-Bus, PyGObject and python-dbusmock. `KORSI_DBUS_PYTHON` selects the fixture interpreter. Tests private activation, login and portal integration, radio changes, battery state and service loss. When `/usr/bin/nmcli` is installed, it also checks Connection against the private bus. A [StatusNotifier client](../tests/tray.py) exercises the tray and its nested menu. |
 | `--xwayland` | Xwayland, Xwayland Satellite (tested with 0.8.3) and `xmessage`. Checks that the X11 window appears inside Niri. |
 | `--capture DIR` | Save PNGs from the nested Wayland output, including the last visible state on failure. Choose a directory under `build/`. |
 
@@ -132,6 +201,8 @@ This mode drives **Focus display**, **Move window here** and the scale controls 
 
 ## Fedora 45 RPM and installer validation
 
+**These results cover the earlier 0.4.0-dev.3 lab packages and image.** For the 0.5 source build, see [Essentials validation](#essentials-validation). The installer image predates both Essentials and the launcher changes.
+
 The unsigned release-1 application and private Quickshell RPMs and SRPMs matched byte for byte across two offline builds, as did their respective `buildinfo.json` files. We then signed disposable copies for the guest tests. The application RPMs use the source archive from commit `989c406` at epoch `1798329600` (SHA-256 `058cb2d779ee97c4c56299cea2632b372c313de8b43f415552ec04cc540f62f9`). See the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds).
 
 The [signed-package lifecycle](../packaging/README.md#disposable-uefi-lifecycle-test) passed in a disposable Fedora 45 Cloud guest under OVMF with no network adapter. It started with the pinned 448-RPM Cloud inventory, installed and launched Lahaf Studio, upgraded to app release 2, downgraded to release 1, and removed Korsi. It checked the installed inventory, preserved profiles, pins, manually maintained files and login choices, and ran the optional Fedora Niri phase on Sway with a Wayland app. The guest emitted `KORSI_LIFECYCLE_PASS` and powered off cleanly.
@@ -146,7 +217,7 @@ An initial test wrapper used `install`, which the installer runtime lacks. The r
 
 In a live OVMF guest with two virtual CPUs, 2,304 MiB of RAM and no network adapter, Anaconda 45.30-1.fc45 emitted `KORSI_MEDIA_REJECTED` for the altered ISO during `%pre`. The harness paused QEMU and recorded zero writes and discards on both virtual disks, then stopped QEMU with exit status 0 and verified both disk hashes were unchanged. An earlier run with the default TCG clock timed out activating Anaconda's Services module before `%pre`. The successful retry used QEMU 8.2.2 with the instruction-counted clock; its elapsed host time reflects a heavily contended emulator.
 
-With the clean ISO, live Anaconda emitted `KORSI_MEDIA_VERIFIED`. The host exhausted its memory and swap and killed this QEMU process before disk selection. Both disk hashes still matched their initial values. We started a fresh test with `--icount --file-ram` so the host could reclaim memory through a temporary file. No other guest disks, host directories or network adapters were added.
+With the clean ISO, live Anaconda emitted `KORSI_MEDIA_VERIFIED`. The host exhausted its memory and swap and killed this QEMU process before disk selection. Both disk hashes still matched their initial values. A server restart interrupted a fresh test using `--icount --file-ram`. A completed Anaconda installation and first boot are still unverified.
 
 | Installer artifact | SHA-256 |
 | --- | --- |
@@ -305,6 +376,7 @@ The following checks are **pending**. Use a spare machine or approved test accou
 | Input and accessibility | Try a host screen reader in the preview and with `./korsi session --accessibility`. Navigate both launchers, edit a Persian design name with an input method, read each confirmation, cancel a chooser and return to an app. Repeat at high contrast and fractional scale. |
 | Controls | With explicit approval, exercise real hardware controls individually, verify the host state, then restore original values. Check behavior when permissions are unavailable and after hotplug. |
 | Sound | Record the original preference, default, mute and volume. At a safe listening level, try two outputs, check actual playback separately from the displayed preference, unplug and reconnect a headset, then restore the original settings. |
+| Essentials | Test on a disposable Fedora 45 workstation. Compare mirrors on Iranian and international connections. Review the byte cost on metered links, cache-only behavior after reconnecting, real terminal authorization and cancellation. Test a separately mounted thumbnail cache and verify recovery after a new thumbnail appears. |
 
 For each result include the Korsi revision, distribution, desktop, Qt, Quickshell and Niri versions, relevant device class, display scale, steps, expected and observed behavior and any recovery needed. Keep untested combinations marked as such.
 
@@ -342,11 +414,11 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.4.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages both QML hosts, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
+`./tools/build.sh --source` creates `build/korsi-0.5.0-dev.1.tar.gz` using Bash, GNU tar and gzip. It packages the preview and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source
-sha256sum build/korsi-0.4.0-dev.3.tar.gz > build/source.sha256
+sha256sum build/korsi-0.5.0-dev.1.tar.gz > build/source.sha256
 ./tools/build.sh --source
 sha256sum --check build/source.sha256
 ```

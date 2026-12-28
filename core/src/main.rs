@@ -5,6 +5,7 @@ mod niri;
 mod performance;
 mod profile;
 mod recent;
+mod storage;
 mod store;
 
 use std::{env, io, process::ExitCode};
@@ -25,6 +26,7 @@ fn run() -> Result<()> {
         ["niri", "style", data] => niri::style(&profile::decode(data.as_bytes())?)?,
         ["niri", action @ ..] => niri::action(action)?,
         ["apps", "list"] => println!("{}", applications::list()),
+        ["storage", args @ ..] => println!("{}", storage::run(args)?),
         ["apps", "launch", id] => applications::launch(id)?,
         ["apps", "pins"] => println!("{}", Store::dock()?.pins()?),
         ["apps", "restore-pins"] => Store::dock()?.restore_pins()?,
@@ -97,7 +99,7 @@ fn run() -> Result<()> {
         ["--version"] => println!("korsi-core {}", env!("CARGO_PKG_VERSION")),
         _ => {
             return Err(
-                "usage: korsi info | profile list|export|validate|import|restore|apply NAME|copy NAME|rename OLD NEW|remove NAME|restore-copies | apps list|pins|restore-pins".into(),
+                "usage: korsi info | profile list|export|validate|import|restore|apply NAME|copy NAME|rename OLD NEW|remove NAME|restore-copies | apps list|pins|restore-pins | storage scan".into(),
             );
         }
     }

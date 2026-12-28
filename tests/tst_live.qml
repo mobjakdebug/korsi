@@ -547,6 +547,29 @@ Item {
             compare(Live.applications.length, 2)
         }
 
+        function test_launcher_reuses_equal_rows_and_invalidates_search_keys() {
+            Live.toggle("launcher")
+            const search = control("live-search")
+            search.text = "console"
+            const row = control("live-result-0")
+            compare(row.text, "Foot")
+            search.text = "Editor notes"
+            verify(control("live-result-0") === row)
+            compare(row.text, "Editor")
+            row.click()
+            compare(request.signalArguments[0][0], ["apps", "launch", "org.example.Editor"])
+            Live.updateApplications([Object.assign({}, applications[1], {keywords: "notes editor"})])
+            compare(row.text, "Foot")
+            search.text = "console"
+            compare(search.parent.results.length, 0)
+            search.text = "آینه"
+            search.accepted()
+            compare(request.signalArguments[1][0], ["essentials", "mirrors"])
+            search.text = "Korsi Storage"
+            search.accepted()
+            compare(request.signalArguments[2][0], ["essentials", "storage"])
+        }
+
         function test_launcher_keyboard_selection_with_stationary_pointer() {
             // A mouse left over the list must not change what Enter launches
             // as a search rebuilds the delegates under it.

@@ -78,7 +78,15 @@ FocusScope {
                 default: return null
                 }
             }
-            onLoaded: if (F.Style.transition > 0) enter.restart()
+            // Search is a frequent keyboard action. Map at its final size and
+            // opacity so the first keystroke never waits for the entrance.
+            onLoaded: {
+                if (Live.panel === "launcher") {
+                    enter.stop()
+                    surface.scale = 1
+                    surface.opacity = 1
+                } else if (F.Style.transition > 0) enter.restart()
+            }
         }
         ParallelAnimation {
             id: enter

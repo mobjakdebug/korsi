@@ -18,6 +18,7 @@ case ${1:-} in
         dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' python3 -I tests/services.py --gtk ;;
     --atspi)
         # Exercise the in-memory editor on both hosts, even after a local build.
+        export KORSI_TEST_TARGET="${CARGO_TARGET_DIR:-$PWD/target}"
         export CARGO_TARGET_DIR="$temp/no-backend"
         export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software KORSI_HOST=${KORSI_HOST:-qt}
         dbus-run-session -- xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' python3 -I tests/accessibility.py ;;

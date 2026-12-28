@@ -1,0 +1,244 @@
+"""Read Fedora package metadata and hand the final, interactive transaction to DNF5."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess as sp
+import tempfile
+
+import mirrors
+
+
+DNF = '/usr/bin/dnf5'
+RPM = '/usr/bin/rpm'
+KEYS = '/usr/bin/rpmkeys'
+FOOT = '/usr/bin/foot'
+SUDO = '/usr/bin/sudo'
+QUERY = '%{name}\t%{arch}\t%{evr}\t%{repoid}\t%{downloadsize}\t%{installsize}\n'
+NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9+._-]{0,127}')
+VERSION = re.compile(r'[A-Za-z0-9+._:~^-]{1,256}')
+ARCHES = ('x86_64', 'noarch')
+MAX_LOCAL = 1024 ** 3
+
+
+def restricted():
+    return os.environ.get('KORSI_SAFE') == '1' or (
+        bool(os.environ.get('KORSI_SESSION_DIR')) and os.environ.get('KORSI_DEVICES') != '1')
+
+
+def can_apply():
+    return (not restricted() and bool(os.environ.get('WAYLAND_DISPLAY'))
+            and all(os.access(p, os.X_OK) for p in (FOOT, SUDO)))
+
+
+def checked_name(value):
+    if not isinstance(value, str) or not NAME.fullmatch(value) or value.lower().endswith('.rpm'):
+        raise ValueError('name')
+    return value
+
+
+def read(command, error, timeout=105):
+    result = sp.run(command, stdin=sp.DEVNULL, capture_output=True, text=True,
+                    env=dict(os.environ, LC_ALL='C.UTF-8'), timeout=timeout)
+    if result.returncode or len(result.stdout) > 4 * 1024 * 1024:
+        raise ValueError(error)
+    return result.stdout
+
+
+def options(routes, offline, local=False):
+    # Only the two stock repositories are in scope. Do not run third-party
+    # plugins, count installations or inherit a global assume-yes setting.
+    args = [DNF, '--no-plugins', '--setopt=assumeyes=False', '--setopt=defaultyes=False',
+            '--setopt=install_weak_deps=False', '--setopt=localpkg_gpgcheck=True',
+            '--setopt=*.pkg_gpgcheck=True', '--setopt=*.sslverify=True', '--setopt=*.countme=False']
+    if local:
+        return args + ['--disable-repo=*']
+    args += ['--repo=fedora', '--repo=updates', '--setopt=*.skip_if_unavailable=False', *routes]
+    if routes and not offline:
+        args.append('--refresh')
+    return args + (['--cacheonly'] if offline else [])
+
+
+def query(args, name=None, refresh=False, offline=False):
+    cmd = [*args, '-q']
+    if refresh and not offline and '--refresh' not in args:
+        cmd.append('--refresh')
+    cmd += ['repoquery', '--latest-limit=1', '--arch=x86_64,noarch', '--qf', QUERY]
+    cmd += ['--', checked_name(name)] if name is not None else ['--upgrades']
+    rows = []
+    for line in read(cmd, 'cache' if offline else 'repository').splitlines():
+        fields = line.split('\t')
+        if len(fields) != 6:
+            raise ValueError('metadata')
+        pkg, arch, evr, repo, download, installed = fields
+        if (arch not in ARCHES or repo not in ('fedora', 'updates') or not VERSION.fullmatch(evr)
+                or not download.isdecimal() or not installed.isdecimal()):
+            raise ValueError('metadata')
+        if name is None or name == pkg:
+            rows.append({'name': checked_name(pkg), 'arch': arch, 'version': evr, 'repo': repo,
+                         'download': int(download), 'size': int(installed)})
+    if name is not None and not rows:
+        raise ValueError('missing')
+    return sorted(rows, key=lambda row: (row['name'].lower(), row['arch'], row['repo']))
+
+
+def catalog(prefs, overrides, name):
+    if not prefs['offline']:
+        return query(options(overrides, False), name, refresh=name is None)
+    for choice in mirrors.cache_choices(prefs['mirror']):
+        try:
+            return query(options(choice, True), name, offline=True)
+        except ValueError as exc:
+            if str(exc) != 'cache':
+                raise
+    raise ValueError('cache')
+
+
+def local_file(value, copy=None):
+    # A Persian half-space (ZWNJ) is part of normal spelling. Keep it intact
+    # while excluding other invisible controls in the path shown for review.
+    if (not isinstance(value, str) or not value.startswith('/') or value.startswith('//')
+            or not value.endswith('.rpm') or not value.replace('\u200c', '').isprintable()
+            or len(value.encode()) > 4096):
+        raise ValueError('path')
+    path = Path(value)
+    try:
+        if path.resolve(strict=True) != path or not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError('path')
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError('path') from exc
+    with os.fdopen(fd, 'rb') as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_LOCAL:
+            raise ValueError('path')
+        digest = hashlib.sha256()
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            digest.update(block)
+            if copy:
+                copy.write(block)
+            if f.tell() > MAX_LOCAL:
+                raise ValueError('path')
+        def identity(s):
+            return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        try:
+            current = path.lstat()
+        except OSError as exc:
+            raise ValueError('changed') from exc
+        if identity(info) != identity(os.fstat(f.fileno())) or identity(info) != identity(current):
+            raise ValueError('changed')
+    return digest.hexdigest()
+
+
+def inspect_rpm(path):
+    checksum = local_file(path)
+    read([KEYS, '--define', '_pkgverify_level all', '-K', '--', path], 'signature', 45)
+    header = read([RPM, '-qp', '--qf', '%{NAME}\t%{ARCH}\t%{EVR}\t%{LONGSIZE}\t%{SOURCEPACKAGE}',
+                   '--', path], 'metadata', 30)
+    fields = header.split('\t')
+    if len(fields) != 5:
+        raise ValueError('metadata')
+    name, arch, evr, size, source = fields
+    if arch not in ARCHES or not VERSION.fullmatch(evr) or not size.isdecimal() or source != '(none)':
+        raise ValueError('metadata')
+    return {'name': checked_name(name), 'arch': arch, 'version': evr, 'repo': 'local',
+            'download': 0, 'size': int(size), 'sha256': checksum}
+
+
+def installed(package):
+    return installed_updates([package])[package['name'] + '.' + package['arch']]
+
+
+def installed_updates(rows):
+    # One rpmdb read for the whole update list, even after months offline.
+    versions = {p['name'] + '.' + p['arch']: [] for p in rows}
+    if versions:
+        # With -qa an absent name is an empty successful result. A database
+        # error must stop a review, never make an upgrade look like an install.
+        command = [RPM, '-qa', '--qf', '%{NAME}.%{ARCH}\\t%{EVR}\\n']
+        if len(rows) == 1:
+            command += ['--', checked_name(rows[0]['name'])]
+        lines = read(command, 'metadata', 30)
+        for line in lines.splitlines():
+            target, _, version = line.partition('\t')
+            if not version or (target in versions and not VERSION.fullmatch(version)):
+                raise ValueError('metadata')
+            if target in versions:
+                versions[target].append(version)
+    return {target: sorted(installed) for target, installed in versions.items()}
+
+
+def transaction_command(args, operation, target):
+    if operation not in ('install', 'upgrade'):
+        raise ValueError('request')
+    flags = ['--no-allow-downgrade'] if operation == 'install' else []
+    return [*args, operation, *flags, '--', target]
+
+
+def confirm(args, operation, target):
+    if not can_apply():
+        raise ValueError('terminal')
+    # The terminal owns the TTY. Neither passwords nor automatic answers pass
+    # through the shell UI. DNF resolves dependencies and asks its own question.
+    command = [FOOT, '--title=Korsi · DNF5', '--hold', '--', SUDO, '--', *transaction_command(args, operation, target)]
+    result = sp.run(command, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+                    start_new_session=True)
+    if result.returncode:
+        raise ValueError('cancelled')
+
+
+def transaction(args, kind, target, selected, reviewed):
+    # The same operation could now update a different installed version, or
+    # an install could have become an upgrade while the review was open.
+    current = installed(selected)
+    if current != reviewed or selected['version'] in current or (kind == 'upgrade' and not current):
+        raise ValueError('changed')
+    confirm(args, kind, target)
+    # A closed terminal is not proof of an install. Only claim presence if
+    # the exact version we reviewed is now in the system RPM database.
+    try:
+        return {'present': selected['version'] in installed(selected)}
+    except (OSError, ValueError, sp.TimeoutExpired):
+        return {'present': False}
+
+
+def request(action, body, prefs):
+    offline = prefs['offline']
+    if action == 'local':
+        row = inspect_rpm(body['path'])
+        return {'package': row, 'installed': installed(row)}
+    if action == 'apply':
+        if body.get('approved') is not True:
+            raise ValueError('approval')
+        kind, selected = body['kind'], body['package']
+        if kind == 'local':
+            # Hand DNF a private copy of exactly the reviewed bytes. Check it
+            # again with the host trust store. Local mode never fetches deps.
+            with tempfile.TemporaryDirectory(prefix='korsi-rpm-') as folder:
+                dest = Path(folder) / 'reviewed.rpm'
+                with dest.open('xb') as copy:
+                    digest = local_file(body['path'], copy)
+                if digest != selected['sha256'] or inspect_rpm(str(dest)) != selected:
+                    raise ValueError('changed')
+                return transaction(options([], True, True), 'install', str(dest), selected, body.get('installed'))
+        if kind not in ('install', 'upgrade') or offline:
+            raise ValueError('offline' if offline else 'request')
+        checked_name(selected['name'])
+    with mirrors.routing(prefs['mirror'], offline) as (overrides, routes):
+        if action == 'details':
+            row = catalog(prefs, overrides, checked_name(body['name']))[0]
+            return {'package': row, 'installed': installed(row), 'routes': routes}
+        if action == 'updates':
+            rows = catalog(prefs, overrides, None)
+            return {'updates': rows, 'installed': installed_updates(rows), 'routes': routes}
+        if action != 'apply':
+            raise ValueError('request')
+        if body['routes'] != routes:
+            raise ValueError('changed')
+        args = options(overrides, False)
+        candidates = query(args, selected['name'] if kind == 'install' else None)
+        if selected not in candidates:
+            raise ValueError('changed')
+        target = f"{selected['name']}-{selected['version']}.{selected['arch']}"
+        return transaction(args, kind, target, selected, body.get('installed'))

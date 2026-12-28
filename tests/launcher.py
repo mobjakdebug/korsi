@@ -77,6 +77,8 @@ def check(home):
     packaged = script(root / 'korsi-core', helper)
     assert launch('info') == [str(packaged)]
     assert launch('settings')[-3:] == [str(packaged), 'settings', '0']
+    for subcommand in ('list', 'pins', 'restore-pins'):
+        assert launch('apps', subcommand) == [str(packaged)]
     assert launch('safe-mode')[-3:] == ['', 'customize', '1']
     script(packaged, 'echo korsi-core 0.0.1')
     launch('info', code=1, warning='incompatible backend')
@@ -85,6 +87,17 @@ def check(home):
     if os.geteuid():
         script(root / 'session/run.sh', 'echo "$KORSI_QS"; echo "${AT_SPI_BUS_ADDRESS-unset}"')
         script(first / 'python3', 'if [ "${3-}" = accessibility ]; then echo unix:path=/fixture; fi')
+        for view in ('setup', 'essentials', 'mirrors', 'network', 'apps', 'storage', 'updates'):
+            assert launch(view, host='qt')[:5] == [str(private), '-p', str(root / 'essentials.qml'), str(packaged), view]
+        assert launch('essentials', '--safe-mode')[-2:] == ['essentials', '1']
+        launch('essentials', '--safe-mode', 'extra', code=2)
+        launch('essentials', '--safe-mode', 'status', code=2)
+        env['KORSI_SAFE'] = '1'
+        assert launch('apps')[-2:] == ['apps', '1']
+        env.pop('KORSI_SAFE')
+        assert launch('storage', 'scan') == [str(packaged)]
+        launch('apps', 'remove', code=2)
+        launch('storage', 'purge', code=2)
         env['AT_SPI_BUS_ADDRESS'] = 'unix:path=/inherited'
         assert launch('session', '--accessibility') == [str(private), 'unix:path=/fixture']
         private.unlink()
@@ -92,6 +105,7 @@ def check(home):
         alias.unlink()
         assert launch('session') == [str(old), 'unset']
         launch('session', '--accessibility', code=1, warning='0.3.2+')
+        launch('essentials', code=1, warning='0.3.2+')
 
 
 if __name__ == '__main__':

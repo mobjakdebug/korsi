@@ -2,6 +2,8 @@
 
 <p align="center">
   <a href="#start-here"><strong>Start here</strong></a> ·
+  <a href="#korsi-essentials">Essentials</a> ·
+  <a href="docs/essentials-fa.md" lang="fa">راهنمای فارسی</a> ·
   <a href="#try-it-in-lahaf-studio">Lahaf Studio</a> ·
   <a href="#run-the-wayland-shell">Wayland shell</a> ·
   <a href="#korsi-settings">Settings</a> ·
@@ -13,15 +15,13 @@
   <a href="docs/roadmap.md">Roadmap</a>
 </p>
 
-**Korsi Linux** lets you shape a Wayland desktop in **Lahaf Studio**. Move the dock, rearrange the bar and drag a clock into place. Compare the result with your last design, undo a change or save a named copy for later.
+**Korsi Linux** is a customizable Wayland desktop for Fedora. Shape it in **Lahaf Studio**. Move the dock, rearrange the bar and drag a clock into place. Use **Korsi Essentials** to choose a download mirror, find apps and review updates in English or Persian.
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: 0.4 · Daily use** (`0.4.0-dev.3`). This build adds [Fedora 45 packaging](packaging/README.md) with a private Quickshell runtime. [Korsi Settings](#korsi-settings) lets you choose a keyboard layout, review your audio output or try high contrast inside the nested desktop. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending.
+**In development: [0.5 · Korsi Essentials](docs/essentials.md)** (`0.5.0-dev.1`). This source build adds six on-demand tools. [Launcher search](docs/testing.md#launcher-comparison) used less CPU time in both Qt test runs. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
-The [offline installer](iso/README.md) is an experiment for disposable UEFI virtual machines. The 1.65 GiB image uses Fedora Anaconda and a pinned local repository. ISO and RPM files stay local while licensing and distribution are reviewed. See [package sizes](docs/testing.md#image-and-package-measurements), [nested idle measurements](docs/testing.md#nested-idle-measurements) and [menu response times](docs/testing.md#nested-timing-observations) for the test conditions.
-
-**Next: [0.5 · Korsi Essentials](docs/essentials.md).** Follow the work plan for Mirrors, Apps, Updates, Storage, Persian setup and performance, including the check for each step.
+The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [1.65 GiB lab image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3 and predates Essentials. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
 
 ## Four layouts
 
@@ -49,6 +49,7 @@ cd korsi
 | Command | What opens |
 | --- | --- |
 | `./korsi` | [Lahaf Studio](docs/images/lahaf.webp) in a window |
+| `./korsi essentials` | [Welcome](#korsi-essentials) on first use, then Apps after finishing setup |
 | `./korsi desktop` | [Windowed preview](docs/images/quick.webp) with demo apps and simulated controls |
 | `./korsi settings` | Settings in the windowed preview, with simulated devices |
 | `./korsi session` | [Nested Wayland desktop](#run-the-wayland-shell) with installed apps and device controls off |
@@ -87,6 +88,25 @@ On a machine without a display, use `./tools/check.sh qml` for the [headless tes
 
 </details>
 
+## Korsi Essentials
+
+Run `./korsi essentials` as your regular user with **Quickshell 0.3.2+ and Python 3.10+**. The [local Fedora package](packaging/README.md) supplies a private Quickshell runtime and a **Korsi Essentials** menu entry. In a source checkout, run `./tools/build.sh` once to enable Storage and load your applied Lahaf design. The standalone Qt preview covers Studio and the simulated desktop.
+
+| Welcome · `./korsi setup` | Apps · `./korsi apps` |
+| :---: | :---: |
+| [![English Welcome checklist with a Persian date, language choices and low-data switch](docs/images/essentials-welcome.webp)](docs/images/essentials-welcome.webp) | [![Persian Apps page with right-to-left navigation and the offline catalog](docs/images/essentials-apps-fa.webp)](docs/images/essentials-apps-fa.webp) |
+
+- **Welcome:** choose a language with **Ctrl+L**. It changes Essentials only. Every step is optional. **Finish setup** opens Apps. Run `./korsi setup` to return. [راهنمای فارسی](docs/essentials-fa.md)
+- **Connection** (`./korsi network`): read NetworkManager’s last status or turn on **Low-data mode**. This limits package queries to cached metadata and pauses mirror tests and online installs. You can still verify a [signed local RPM](docs/images/essentials-local.webp).
+- **[Mirrors](docs/images/essentials-mirrors.webp)** (`./korsi mirrors`): compare Isfahan University of Technology, 23M, kernel.org and Princeton. Korsi checks the base release and updates separately, with Fedora defaults for any unverified repository. **Use Fedora default** resets your choice. Your system repository files stay untouched.
+- **Apps:** press **Ctrl+F** to search the 12-entry offline catalog in either language, or enter an exact Fedora package name. Selecting a package requests [version and size details](docs/images/essentials-review.webp) and can download a large index. **Local RPM** checks a signed file against the system trust store, with all repositories disabled for installation.
+- **Updates** (`./korsi updates`): check on demand and choose one version to review. DNF5 shows any related changes, dependencies and totals before you decide.
+- **[Storage](docs/images/essentials-storage.webp)** (`./korsi storage`): scan disk usage and review cached PNG thumbnails at least 30 days old. Move up to 128 into recovery, then [restore or delete them separately](storage/README.md). Moving files frees no space. Originals and downloads stay in place.
+
+**Before installing:** package checks require Fedora 45 x86-64 and DNF5. Installation affects the whole system. **Continue to DNF5** opens Foot on Wayland for `sudo` authorization and DNF5’s final prompt. Read the full transaction and answer **N** to cancel. Korsi never asks for a password. Use a disposable Fedora environment to test installation. The default nested session disables package installation and Storage changes. `./korsi essentials --safe-mode` skips saved preferences, blocks downloads and disables changes.
+
+Open a page directly with **Ctrl+1** through **Ctrl+6**, or use **↑** and **↓** in the sidebar. Press **→** to enter a page (**←** in Persian) and **F6** to return. **Esc** stops a slow check or cancels a review. See the [six-step plan and usage guide](docs/essentials.md) and [test results](docs/testing.md#essentials-validation).
+
 ## Run the Wayland shell
 
 Use a regular user account inside your existing graphical session. A source checkout needs **Rust 1.89+** with Cargo. The session needs **Niri**, **Quickshell 0.3.2+** with Wayland and Notifications support, Qt’s Wayland plugin, `setsid`, `dbus-run-session`, `dbus-update-activation-environment` and `gio`. The [integration checks](docs/testing.md#nested-niri-session) use Niri 26.04. For X11 apps inside Niri, add Xwayland and [Xwayland Satellite](https://github.com/Supreeeme/xwayland-satellite).
@@ -119,7 +139,7 @@ Press **Alt+P**, use the gear in **Quick settings** (`Alt+S`) or right-click the
 - **[Accessibility](docs/images/live-preferences-access.webp):** try high contrast, reduced motion or a larger interface. Settings and Studio share one draft. **Ctrl+Z** undoes a design edit and **Ctrl+S** applies the entire draft. **Keep editing** returns to the page you were using.
 - **Desktop:** jump to the matching Studio page to edit the bar, dock, widgets or profiles. Both editors use **↑** and **↓** for pages, **→** to enter the controls and **F6** to switch back.
 
-**Host controls are opt-in.** `./korsi session --devices` connects Settings and Quick settings to available [host services](docs/architecture.md#notifications-and-quick-settings). Wi-Fi, Bluetooth, volume, preferred output, brightness and power mode can affect your whole computer and persist after you leave. These changes are separate from design history. Use your host desktop for pairing or joining a network.
+**Host controls are opt-in.** `./korsi session --devices` connects Settings and Quick settings to available [host services](docs/architecture.md#notifications-and-quick-settings). It also enables Essentials package and Storage changes after review. Wi-Fi, Bluetooth, volume, preferred output, brightness and power mode can affect your whole computer and persist after you leave. These changes are separate from design history. Use your host desktop for pairing or joining a network.
 
 In **Sound**, a check marks your preference. **In use** follows the actual default output reported by PipeWire. If they differ, your audio service may be keeping another output active. **Clear preference** lets the service choose again. The screenshots use two virtual outputs.
 
@@ -170,7 +190,7 @@ In the **system tray**, use **↑** and **↓** to move, **Home** and **End** to
 
 ### Files, photos and the launcher
 
-Click the **folded K** or press **Alt+Space**. The launcher opens centered horizontally, with room for your bar. Use **↑** and **↓** to select a result. The current source keeps your selection when an unchanged app list finishes loading. [See how the two menus open](docs/testing.md#application-menus).
+Click the **folded K** or press **Alt+Space**. The launcher opens centered horizontally, with room for your bar. Type `Korsi Apps`, `Storage` or `آینه` to open an Essentials page directly. Use **↑** and **↓** to select a result. Your selection stays put when an unchanged app list finishes loading. [See how the two menus open](docs/testing.md#application-menus).
 
 | Drag from Thunar to Ristretto | Browse all six wallpapers |
 | :---: | :---: |
@@ -283,7 +303,7 @@ The CLI reads and changes the saved design directly. Close other editors before 
 
 ## Development
 
-The [Wayland shell](session.qml), [preview](shell/Desktop.qml) and [Lahaf Studio](lahaf/Studio.qml) share [Forma’s Qt Quick controls](forma/). QML and the [Rust helper](core/) use the same [theme and profile definitions](themes/aurora.json).
+The [Wayland shell](session.qml), [preview](shell/Desktop.qml), [Essentials](essentials.qml) and [Lahaf Studio](lahaf/Studio.qml) share [Forma’s Qt Quick controls](forma/). QML and the [Rust helper](core/) use the same [theme and profile definitions](themes/aurora.json).
 
 ```sh
 ./tools/check.sh           # catalog, scripts, Rust and Qt Quick tests
@@ -292,7 +312,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml) and [Lahaf Studio
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.4.0-dev.3.tar.gz
+./tools/build.sh --source  # build/korsi-0.5.0-dev.1.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)

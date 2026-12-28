@@ -1,6 +1,6 @@
-# Korsi Desktop 0.4 architecture
+# Korsi Desktop 0.5 architecture
 
-This describes the `0.4.0-dev.3` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
+This describes the `0.5.0-dev.1` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
 
 ## Entry points
 
@@ -10,6 +10,8 @@ This describes the `0.4.0-dev.3` development build. The [roadmap](roadmap.md) li
 | --- | --- | --- |
 | `KORSI_HOST=qt ./korsi` | Qt Quick preview in one window | In-memory designs, JSON text exchange and bundled demo apps |
 | `KORSI_HOST=qs ./korsi` | Quickshell preview in one floating window | Optional Rust profile storage, library and file exchange; bundled demo apps |
+| `./korsi essentials` | A separate Quickshell window with six pages | Per-user preferences; short-lived helpers for mirrors, packages and storage |
+| `./korsi essentials --safe-mode` | The same window with temporary defaults | Skips saved preferences and design; cache-only package reads, no changes |
 | `./korsi session` | Quickshell layers on nested Niri | Stored design, library and dock, real apps, private notification bus |
 | `./korsi session --devices` | Same Niri session | Adds supported host controls and optional logind integration |
 | `./korsi session --accessibility` | Same Niri session | Connects the shell and nested applications to the local host AT-SPI bus |
@@ -19,9 +21,21 @@ Safe mode skips the Korsi stores and process sampler. The nested shell still use
 
 ### Fedora package layout
 
-The local [Korsi RPM](../packaging/README.md) installs `/usr/bin/korsi` as a symlink to its launcher in `/usr/libexec/korsi/`. The launcher resolves that path before looking for the packaged Rust helper, the QML and the private Quickshell under `/usr/libexec/korsi/quickshell/`. A source checkout looks under `CARGO_TARGET_DIR`, resolved relative to the checkout, or the local `target/`. The helper must report the launcher’s version. The launcher prefers Quickshell 0.3.2 or newer and uses 0.3.1 only as a fallback outside `--accessibility`.
+The local [Korsi RPM](../packaging/README.md) installs `/usr/bin/korsi` as a symlink to its launcher in `/usr/libexec/korsi/`. The launcher resolves that path before looking for the packaged Rust helper, the QML and the private Quickshell under `/usr/libexec/korsi/quickshell/`. A source checkout looks under `CARGO_TARGET_DIR`, resolved relative to the checkout, or the local `target/`. The helper must report the launcher’s version. Essentials and `session --accessibility` require Quickshell 0.3.2 or newer. The preview and regular nested shell also support 0.3.1 as a fallback.
 
-The RPM adds the **Lahaf Studio** application entry, which opens Studio in the preview window. It installs no login entry, service, display-manager configuration or package scriptlets. Fedora’s separate, optional Niri package can add its own session entry. The private runtime leaves `/usr/bin/qs` and system Quickshell configuration in place. Qt private APIs tie it to the pinned Qt build; see the [update procedure](../packaging/README.md#qt-and-quickshell-updates).
+The RPM adds **Lahaf Studio** and the localized [Korsi Essentials entry](../packaging/fedora/org.korsi.Essentials.desktop) with six desktop actions. It installs no login entry, service, display-manager configuration or package scriptlets. Fedora’s separate, optional Niri package can add its own session entry. The private runtime leaves `/usr/bin/qs` and system Quickshell configuration in place. Qt private APIs tie it to the pinned Qt build; see the [update procedure](../packaging/README.md#qt-and-quickshell-updates).
+
+### Korsi Essentials
+
+[`essentials.qml`](../essentials.qml) loads the applied design once and binds Forma’s palette, accent, font and motion controls. The [window](../essentials/Hub.qml) creates the selected page on demand. Persian mode mirrors the navigation and uses Vazirmatn. The [UI model](../essentials/Tools.qml) tracks the current request, gates changes and keeps a snapshot for review. A new request cannot replace a pending one. **Cancel** receives focus on review. A native close during a transaction or Storage change keeps the window alive.
+
+**Esc** stops a read-only check. While reading metadata, the bridge responds to termination by stopping its subprocess and removing temporary Metalinks. The window discards a late reply and waits for the helper to exit before accepting another request. Closing the window during a check uses the same cleanup path. The file chooser uses the portal’s own cancellation protocol.
+
+- **Preferences.** The [Python bridge](../essentials/bridge.py) runs without elevated privileges. It reads `$XDG_CONFIG_HOME/korsi/essentials/settings.json` (default `~/.config/korsi/essentials/settings.json`). The only fields are `language` (`en`/`fa`), `mirror` (`auto`/`iut`/`23m`/`kernel`/`princeton`), `offline` and `finished`. Locale supplies the initial language. Saving locks the directory, compares the expected values, syncs a private file and renames it atomically. Conflicting changes require a reload. A damaged file stays in place; use `./korsi essentials --safe-mode` while reviewing it. There is no first-login service.
+- **Connection and sources.** `nmcli` reads NetworkManager’s current state on request. [Mirror checks](../essentials/mirrors.py) fetch bounded HTTPS metadata, with an 18-second deadline for the probe worker. They compare base `repomd.xml` with the Fedora 45 release pin and updates with the current SHA-256 in Fedora’s HTTPS Metalink. A missing or different digest leaves that repository on the installed Fedora configuration. When a preferred source matches, Korsi creates a temporary Metalink carrying the digest and HTTPS alternatives. A lock protects its stable URI under `$XDG_RUNTIME_DIR/korsi-mirrors/`. Success and normal errors remove the XML files. No repository files are edited.
+- **Package reads.** Search uses the [bundled bilingual index](../essentials/Apps.js). Only a package selection, an exact name check or an update request calls [DNF5](../essentials/packages.py). Queries use `fedora` and `updates`, x86-64 and noarch, with plugins, weak dependencies and `countme` disabled. DNF5 separates caches by Metalink URI. Low-data mode tries the cached URI combinations for the saved source and Fedora defaults with `--cacheonly`, without a probe or refresh. Cached results can be stale. Updates read installed versions in a single RPM database query.
+- **Transactions.** The bridge compares current preferences, routes, installed versions and the exact package record to the reviewed values. It passes one versioned target to DNF5. A local RPM must be a regular file of at most 1 GiB, signed by a key already trusted by RPM. Korsi copies the reviewed bytes to a private temporary directory and rechecks the digest, signature and header. Local mode disables all repositories. A separate Foot terminal runs `sudo` and DNF5 with automatic agreement disabled. DNF5 may propose additional changes. Korsi receives no password, and checks exact version presence in the RPM database after the terminal exits. The normal nested session and safe mode disable installation and Storage mutations. These are application controls; independently launched programs keep their usual permissions.
+- **Storage.** A separate [Rust command](../core/src/storage.rs) measures the root and home filesystems and restricts changes to reviewed thumbnail batches. [Recovery and deletion](../storage/README.md) are separate operations. No maintenance runs in the background.
 
 ### Windowed preview
 
@@ -95,7 +109,7 @@ Both launchers use a [shared search field](../forma/SearchField.qml) with an acc
 
 [`applications.rs`](../core/src/applications.rs) uses `freedesktop-desktop-entry` to find installed apps under the XDG application directories. It considers user overrides, hidden entries, desktop visibility, `TryExec` and language preferences. The launcher refreshes the catalog on opening. When the entries and their order are unchanged, [the live model](../shell/models/Live.qml) keeps the existing rows so a late reply preserves keyboard selection.
 
-Search ranks exact names first, followed by name prefixes and then other matches across names, generic names, keywords and desktop IDs. The 128-character calculator uses a limited arithmetic parser. The helper resolves the selected ID again and passes the desktop file to `gio launch` as one argument. Korsi never evaluates a search query as a shell command.
+Search ranks exact names first, followed by name prefixes and then other matches across names, generic names, keywords and desktop IDs. The live menu appears without an entrance animation. It builds lowercase search strings on the first query, discards them on catalog changes and reuses rows for result lists of the same length. Recent document searches stay outside this cache. Six built-in actions open Essentials pages through the Korsi launcher. The 128-character calculator uses a limited arithmetic parser. The helper resolves the selected ID again and passes the desktop file to `gio launch` as one argument. Korsi never evaluates a search query as a shell command.
 
 The dock matches running apps by desktop ID, startup class or ID suffix. Separate unidentified windows remain accessible. Clicking a group cycles through its windows across workspaces. Installed browsers, file managers, terminals, text editors and image viewers can populate the initial dock. Right-click a dock icon or press `Ctrl+P` in the launcher to change favorites immediately. The helper stores at most 12 distinct desktop IDs under `$XDG_CONFIG_HOME/korsi/dock/`, using the same write and backup strategy as the appearance store. Missing apps disappear from the dock and are pruned on the next pin change. `./korsi apps pins` inspects the list; `./korsi apps restore-pins` restores its previous version. Restart the shell to pick up an external restore.
 
@@ -161,7 +175,8 @@ The optional GIO watcher tracks the owners of NetworkManager, BlueZ and UPower. 
 | [`session/host/`](../session/host/) | Wayland layers, backend, IPC and optional device connections |
 | [`lahaf/`](../lahaf/) | Interactive miniature, editing controls, profile management, history and measurements |
 | [`settings/`](../settings/), [`apps/`](../apps/) | Settings and the local app previews |
-| [`core/`](../core/) | Rust CLI, strict JSON storage, Niri IPC, KDL, desktop entries and local recent files |
+| [`essentials/`](../essentials/) | Bilingual utilities, local catalog, preferences, mirror probes and DNF5 requests |
+| [`core/`](../core/) | Rust CLI, strict JSON storage, thumbnail recovery, Niri IPC, KDL, desktop entries and local recent files |
 | [`tests/`](../tests/), [`tools/`](../tools/) | Qt Quick and host tests, build checks, artwork and screenshot tools |
 
 ## Shared design state

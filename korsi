@@ -6,7 +6,7 @@ root=${launcher%/*}
 target=${CARGO_TARGET_DIR:-$root/target}
 if [[ $target != /* ]]; then target=$root/$target; fi
 backend=''
-version=0.4.0-dev.3
+version=0.5.0-dev.1
 if [[ -x $root/korsi-core ]]; then
     backends=("$root/korsi-core")
 else
@@ -22,6 +22,7 @@ for candidate in "${backends[@]}"; do
 done
 
 command_name=${1:-customize}
+essentials=0
 devices=0
 accessibility=0
 safe=0
@@ -41,9 +42,16 @@ fi
 case "$command_name" in
     --help|-h)
         cat <<'EOF'
-Korsi Desktop 0.4 · Aurora development preview
+Korsi Desktop 0.5 · Essentials development preview
 
   ./korsi [customize|desktop|settings|welcome]     Open the windowed preview
+  ./korsi essentials|setup                        Open Essentials or revisit its setup checklist
+  ./korsi essentials --safe-mode                  Skip saved preferences and use cached data only
+  ./korsi mirrors|apps|updates|storage|network     Open a Korsi utility
+  ./korsi essentials status                       Show capabilities and current preferences
+  ./korsi network status                          Read local NetworkManager status
+  ./korsi mirrors test                            Compare Fedora metadata over HTTPS
+  ./korsi storage scan                            Inspect disk use and old cached thumbnails
   ./korsi safe-mode                               Start with shipped defaults, no writes
   ./korsi session [--devices|--safe-mode] [--accessibility]
                                                   Start a nested Niri Wayland session
@@ -58,6 +66,8 @@ Korsi Desktop 0.4 · Aurora development preview
 
 KORSI_HOST=qt selects the in-memory Qt host. KORSI_HOST=qs requires Quickshell.
 By default, Korsi prefers a compatible Quickshell and falls back to Qt Quick.
+Essentials needs Quickshell 0.3.2+ and Python 3.10+. Package checks require Fedora 45
+x86-64. Storage changes and package installs are off in a default nested session.
 The session requires Quickshell 0.3.1+, Niri and korsi-core. --devices enables real
 system controls and host lock requests. Launched applications run as your user.
 Alt+P opens Settings. Alt+D opens Displays. Alt+Shift+S opens Session.
@@ -67,15 +77,38 @@ Quickshell 0.3.2+. This works independently of --devices.
 EOF
         exit 0 ;;
     --version) echo "Korsi Desktop $version (Aurora)"; exit 0 ;;
-    info|profile|apps)
-        if [[ $command_name == apps && ! ${2:-} =~ ^(list|pins|restore-pins)$ ]]; then
-            echo 'Usage: ./korsi apps list|pins|restore-pins' >&2; exit 2
+    essentials|setup|mirrors|apps|storage|updates|network)
+        case $command_name:${2-} in
+            apps:list|apps:pins|apps:restore-pins)
+                if [[ -z $backend ]]; then echo 'Build the Rust backend first: ./tools/build.sh' >&2; exit 1; fi
+                export XDG_CURRENT_DESKTOP=Korsi:niri
+                exec "$backend" "$@" ;;
+        esac
+        if (( EUID == 0 )); then echo 'Run Korsi Essentials as your regular user.' >&2; exit 1; fi
+        if [[ $# == 2 && $command_name == essentials && $2 == --safe-mode ]]; then
+            shift
+            safe=1
+            export KORSI_SAFE=1
+        elif [[ ${KORSI_SAFE:-0} == 1 ]]; then
+            safe=1
         fi
+        if (( $# == 2 )); then
+            case $command_name:$2 in
+                essentials:status) exec python3 -IB "$root/essentials/bridge.py" state ;;
+                network:status) exec python3 -IB "$root/essentials/bridge.py" connection ;;
+                mirrors:test) exec python3 -IB "$root/essentials/bridge.py" test ;;
+                storage:scan)
+                    if [[ -z $backend ]]; then echo 'Build the Rust backend first: ./tools/build.sh' >&2; exit 1; fi
+                    exec "$backend" storage scan ;;
+            esac
+        fi
+        essentials=1
+        ;;
+    info|profile)
         if [[ -z $backend ]]; then
             echo 'Build the Rust backend first: ./tools/build.sh' >&2
             exit 1
         fi
-        if [[ $command_name == apps ]]; then export XDG_CURRENT_DESKTOP=Korsi:niri; fi
         exec "$backend" "$@" ;;
     session)
         shift
@@ -108,7 +141,7 @@ esac
 if (( $# > 1 )); then echo 'Unexpected arguments. See ./korsi --help' >&2; exit 2; fi
 
 host=${KORSI_HOST:-auto}
-if [[ $command_name == session ]]; then host=qs; fi
+if [[ $command_name == session || $essentials == 1 ]]; then host=qs; fi
 case "$host" in auto|qt|qs) ;; *) echo 'KORSI_HOST must be auto, qt or qs' >&2; exit 2 ;; esac
 runtime=''
 qs_version=''
@@ -131,7 +164,7 @@ if [[ $host != qt ]]; then
         if (( major > 0 || minor > 3 || (minor == 3 && patch >= 2) )); then
             runtime=$tool qs_version=$reported
             break
-        elif (( minor == 3 && patch == 1 && !accessibility )) && [[ -z $qs_legacy ]]; then
+        elif (( minor == 3 && patch == 1 && !accessibility && !essentials )) && [[ -z $qs_legacy ]]; then
             qs_legacy=$tool qs_legacy_version=$reported
         else
             qs_rejected=${qs_rejected:-$tool}
@@ -161,7 +194,7 @@ if [[ $host != qs ]]; then
     fi
 fi
 unset KORSI_GIO_PYTHON
-if [[ $host == qs || $command_name == doctor ]] && [[ $safe == 0 && -n $backend ]]; then
+if [[ $host == qs || $command_name == doctor ]] && [[ $safe == 0 && ( -n $backend || $essentials == 1 ) ]]; then
     if python3 -I -c 'from gi.repository import Gio, GLib' &>/dev/null; then
         KORSI_GIO_PYTHON=$(command -v python3)
         export KORSI_GIO_PYTHON
@@ -183,6 +216,8 @@ if [[ -z $runtime ]]; then
         else
             echo 'The nested session needs Quickshell 0.3.1+ with Wayland and notifications.' >&2
         fi
+    elif (( essentials )); then
+        echo 'Korsi Essentials needs Quickshell 0.3.2+ and Python 3.10+.' >&2
     elif [[ $host == qs ]]; then
         echo 'Quickshell 0.3.1+ is required. See README.md or try KORSI_HOST=qt.' >&2
     else
@@ -249,7 +284,14 @@ if [[ -z ${WAYLAND_DISPLAY:-}${WAYLAND_SOCKET:-}${DISPLAY:-}${QT_QPA_PLATFORM:-}
     echo 'The desktop preview needs a Wayland or X11 session. Use ./tools/check.sh qml for headless tests.' >&2
     exit 1
 fi
-if [[ $host == qs ]]; then
+if (( essentials )); then
+    python3 -IB -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null || {
+        echo 'Essentials needs Python 3.10+.' >&2; exit 1;
+    }
+    export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_ROOT="$root" KORSI_PYTHON
+    KORSI_PYTHON=$(command -v python3)
+    exec "$runtime" -p "$root/essentials.qml"
+elif [[ $host == qs ]]; then
     export KORSI_VIEW="$command_name" KORSI_BACKEND="$backend" KORSI_SAFE="$safe" KORSI_ROOT="$root"
     exec "$runtime" -p "$root/shell.qml"
 elif [[ $host == pyside ]]; then

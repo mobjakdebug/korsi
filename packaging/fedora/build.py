@@ -107,9 +107,12 @@ def build(args):
 
 
 def sign_test(args):
+    packages = [(args.runtime, 'runtime.rpm'), (args.first, 'app1.rpm'), (args.second, 'app2.rpm')]
+    if args.previous:
+        packages.append((args.previous, 'previous.rpm'))
     args.out.mkdir(parents=True)
     with build_root(args.cache) as (work, run):
-        for source, name in ((args.runtime, 'runtime.rpm'), (args.first, 'app1.rpm'), (args.second, 'app2.rpm')):
+        for source, name in packages:
             shutil.copyfile(source, work / name)
         run('bash', '-euo', 'pipefail', '-c', '''
 umask 077
@@ -122,15 +125,19 @@ gpg --batch --armor --export "$id" > local-test.asc
 mkdir "$GNUPGHOME/db"
 verify=(rpmkeys --dbpath "$GNUPGHOME/db" --define '_pkgverify_level all')
 "${verify[@]}" --import local-test.asc
-for entry in 'runtime.rpm korsi-quickshell 0.3.2-1.fc45' 'app1.rpm korsi 0.4.0~dev.3-1.fc45' 'app2.rpm korsi 0.4.0~dev.3-2.fc45'; do
+entries=('runtime.rpm korsi-quickshell 0.3.2-1.fc45' "app1.rpm korsi $KORSI_EVR-1.fc45" "app2.rpm korsi $KORSI_EVR-2.fc45")
+if [[ -f previous.rpm ]]; then entries+=('previous.rpm korsi 0.4.0~dev.3-1.fc45'); fi
+files=()
+for entry in "${entries[@]}"; do
     read -r file name release <<< "$entry"
     [[ $(rpm -qp --qf '%{NAME} %{EVR} %{ARCH}' "$file") == "$name $release x86_64" ]]
     if "${verify[@]}" -K "$file"; then exit 1; fi
+    files+=("$file")
 done
-rpmsign --key-id "$id" --addsign runtime.rpm app1.rpm app2.rpm
-"${verify[@]}" -Kv runtime.rpm app1.rpm app2.rpm
-''')
-        for name in ('local-test.asc', 'runtime.rpm', 'app1.rpm', 'app2.rpm'):
+rpmsign --key-id "$id" --addsign "${files[@]}"
+"${verify[@]}" -Kv "${files[@]}"
+''', env={'KORSI_EVR': version().replace('-', '~')})
+        for name in ['local-test.asc', *(name for _, name in packages)]:
             shutil.copyfile(work / name, args.out / name)
 
 
@@ -147,7 +154,8 @@ def main():
     rpm.add_argument('--vendor', type=Path, help='existing vendored Cargo archive')
     rpm.add_argument('--app-release', type=int, choices=[1, 2], default=1)
     rpm.add_argument('--jobs', type=int, default=2)
-    sign = sub.add_parser('sign-test', help='sign three copies for local VM tests')
+    sign = sub.add_parser('sign-test', help='sign disposable copies for offline testing')
+    sign.add_argument('--previous', type=Path, help='include the unsigned 0.4.0-dev.3 release-1 application')
     sign.add_argument('out', type=Path, help='new directory for signed test RPMs')
     for option in ('runtime', 'first', 'second'):
         sign.add_argument(option, type=Path)

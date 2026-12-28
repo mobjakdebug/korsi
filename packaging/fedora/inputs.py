@@ -93,12 +93,12 @@ def quickshell(cache, fetch):
                   f'https://codeload.github.com/quickshell-mirror/quickshell/tar.gz/{rev}', fetch)
 
 
-def metadata(cache, fetch):
+def metadata(cache, fetch, *, primary_only=False):
     root = cache / 'fedora'
     repomd = obtain(root / 'repodata/repomd.xml', PINS['repo'], f'{REPO}/repodata/repomd.xml', fetch)
     data = ET.parse(repomd)
     paths = {'repomd': repomd}
-    for kind in ('primary', 'filelists'):
+    for kind in (('primary',) if primary_only else ('primary', 'filelists')):
         entry = data.find(f"{{*}}data[@type='{kind}']")
         checksum = entry.find("{*}checksum[@type='sha256']").text
         loc = entry.find('{*}location').attrib['href']
@@ -117,14 +117,37 @@ def inventory():
         yield dict(name=name, arch=arch, evr=evr)
 
 
-def resolve(paths, scratch, targets):
+def package_sack(paths, scratch):
     import hawkey
     sack = hawkey.Sack(arch=ARCH, cachedir=scratch)
     repo = hawkey.Repo('fedora45-release')
     repo.repomd_fn = str(paths['repomd'])
     repo.primary_fn = str(paths['primary'])
-    repo.filelists_fn = str(paths['filelists'])
-    sack.load_repo(repo, load_filelists=True)
+    if 'filelists' in paths:
+        repo.filelists_fn = str(paths['filelists'])
+    sack.load_repo(repo, load_filelists='filelists' in paths)
+    return sack
+
+
+def catalog(cache, fetch):
+    """Validate the bundled app IDs using only the pinned primary index."""
+    import hawkey
+    source = (HERE.parents[1] / 'essentials/Apps.js').read_text(encoding='utf-8')
+    names = re.findall(r'\{id: "([^"]+)", name:', source)
+    require(len(names) == len(set(names)) == 12, 'Expected twelve distinct offline catalog IDs')
+    paths = metadata(cache, fetch, primary_only=True)
+    with tempfile.TemporaryDirectory() as scratch:
+        sack = package_sack(paths, scratch)
+        for name in names:
+            matches = list(hawkey.Query(sack).filter(name=name, arch=[ARCH, 'noarch']))
+            require(len(matches) == 1, f'Expected one Fedora {RELEASE} package for {name}')
+            print(matches[0])
+    print(f'Verified {len(names)} catalog entries against the Fedora {RELEASE} release index.')
+
+
+def resolve(paths, scratch, targets):
+    import hawkey
+    sack = package_sack(paths, scratch)
 
     def package(**params):
         selected, = hawkey.Query(sack).filter(**params)
@@ -216,11 +239,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
     parser.add_argument('--fetch', action='store_true', help='download missing files over HTTPS')
-    parser.add_argument('targets', nargs='+', choices=['cloud', 'quickshell', *PINS['targets']])
+    parser.add_argument('targets', nargs='+', choices=['catalog', 'cloud', 'quickshell', *PINS['targets']])
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Run the input checks as a regular user')
     cache = args.cache.resolve()
     cache.mkdir(parents=True, exist_ok=True)
+    if 'catalog' in args.targets:
+        catalog(cache, args.fetch)
     if 'cloud' in args.targets:
         print(cloud(cache, args.fetch))
     if 'quickshell' in args.targets:
