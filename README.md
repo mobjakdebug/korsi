@@ -20,7 +20,7 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: [0.6 · Software catalog](docs/software.md#browse-fedora)** (`0.6.0-dev.1`). Open Software to browse apps, programming languages and **67,222 Fedora package names** offline. Refresh from your chosen mirrors when you want current versions, descriptions and download sizes. [See the development plan](docs/roadmap.md#06--software-catalog). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
+**In development: [0.6 · Software catalog](docs/software.md#browse-fedora)** (`0.6.0-dev.2`). Open Software to browse apps, programming languages and **67,222 Fedora package names** offline. Refresh from your chosen mirrors when you want current versions, descriptions and download sizes. [See the development plan](docs/roadmap.md#06--software-catalog). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
 The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [1.65 GiB lab image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3 and predates Essentials. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
 
@@ -339,7 +339,7 @@ The [Wayland shell](session.qml), [preview](shell/Desktop.qml), [Essentials](ess
 ./tools/session-check.sh   # disposable Niri session; see test dependencies
 ./tools/hotplug-check.sh   # two headless Wayland outputs
 ./tools/services-check.sh  # private login and portal fixtures
-./tools/build.sh --source  # build/korsi-0.6.0-dev.1.tar.gz
+./tools/build.sh --source  # build/korsi-0.6.0-dev.2.tar.gz
 ```
 
 [Architecture and profiles](docs/architecture.md) · [Forma and artwork](docs/design.md) · [Testing and screenshots](docs/testing.md) · [Fedora packaging](packaging/README.md) · [Roadmap](docs/roadmap.md)

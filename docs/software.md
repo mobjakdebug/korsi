@@ -1,6 +1,6 @@
 # 0.6 · Korsi Software
 
-**0.6.0-dev.1** opens directly to a bilingual Fedora catalog. Pick an app, language or package. Software and [Essentials](essentials.md) share the catalog, mirror settings, [dependency estimates](#estimate-total) and applied Lahaf theme. [راهنمای فارسی](essentials-fa.md)
+**0.6.0-dev.2** opens directly to a bilingual Fedora catalog. Pick an app, language or package. Software and [Essentials](essentials.md) share the catalog, mirror settings, [dependency estimates](#estimate-total) and applied Lahaf theme. [راهنمای فارسی](essentials-fa.md)
 
 [![Korsi Software showing Discover, the language collection and everyday apps](images/catalog-en.webp)](images/catalog-en.webp)
 
@@ -28,6 +28,18 @@ Use a regular Linux account, **Quickshell 0.3.2+** and **Python 3.10+**. A deskt
 | Development | Search after a refresh |
 | :---: | :---: |
 | [![Python, Rust, Go, Node.js, Java and more in Development](images/catalog-en-development.webp)](images/catalog-en-development.webp) | [![Python and pip cards above the matching Fedora packages](images/catalog-en-python.webp)](images/catalog-en-python.webp) |
+
+### Find a newly published tool
+
+Leave your search in place and choose **Refresh**. In this example, Fedora added `lazygit` after the release list shipped. The result appeared under the same search once Software had indexed `updates`.
+
+| Before refresh | After refresh |
+| :---: | :---: |
+| [![No match for lazygit in the bundled list](images/catalog-refresh-before.webp)](images/catalog-refresh-before.webp) | [![LazyGit from Fedora updates in the same window](images/catalog-refresh-after.webp)](images/catalog-refresh-after.webp) |
+
+Select a result and choose **Estimate total**. On our test desktop [LazyGit needed two packages totaling 12 MiB](images/catalog-lazygit-estimate.webp). The [Zig compiler needed seven totaling 97 MiB](images/catalog-zig-estimate.webp). DNF5 reuses installed dependencies. In a [separate installation test](testing.md#dependency-reuse), installing Thunar first reduced the download for Ristretto from 30 RPMs to one.
+
+**Updating from 0.6.0-dev.1?** Choose **Refresh** once, or **Read cache** in low-data mode, to update the saved list. This corrects [two version choices](testing.md#version-selection) where Fedora changed the package architecture. The previous index remains available until a successful rebuild. Opening a review always checks the available builds again.
 
 ### On a limited connection
 

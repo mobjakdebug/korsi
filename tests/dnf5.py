@@ -289,6 +289,13 @@ def transactions():
         batch = [('2.10-1', ['2.8-1'])] * 63 + [('1.0-1', ['0.9-1', '1:0.1-1']), ('1.0-1', ['1.00-1'])]
         assert packages.version_changes(batch) == ['upgrade'] * 63 + ['older', 'installed']
         print('RPM epoch, release, numeric, pre-release, snapshot and bulk ordering passed.')
+        records = ['example\tnoarch\t2.9-1\tfedora\t10\t20', 'example\tx86_64\t2.10-1\tupdates\t30\t40',
+                   'other\tx86_64\t9-1\tfedora\t10\t20', 'other\tnoarch\t1:1-1\tupdates\t30\t40']
+        for lines in (records, reversed(records)):
+            selected = packages.latest_by_name(lines)
+            assert selected['example'].version == '2.10-1' and selected['example'].arch == 'x86_64'
+            assert selected['other'].version == '1:1-1' and selected['other'].arch == 'noarch'
+        print('Newest RPM across architectures passed in both repository orders.')
         foot = str(next((LAB / 'fedora').glob('foot-[0-9]*.rpm')))
         corrupt = Path('/tmp/changed.rpm')
         corrupt.write_bytes(Path(foot).read_bytes()[:-128])

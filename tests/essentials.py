@@ -238,6 +238,34 @@ class Essentials(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'missing'):
                 packages.query(options, 'unused')
 
+    def test_architecture_change_uses_newest_review_and_rejects_superseded_targets(self):
+        old = 'systemd-import-keys\tnoarch\t262-3.fc45\tfedora\t60576\t70000\n'
+        new = 'systemd-import-keys\tx86_64\t262.2-1.fc45\tupdates\t61072\t80000\n'
+        name = 'systemd-import-keys'
+        expected = dict(name=name, arch='x86_64', version='262.2-1.fc45', repo='updates', download=61072, size=80000)
+        with patch('packages.read', side_effect=[old, old + new, '1', new + old, '-1']):
+            stale = packages.query([], name)[0]
+            self.assertEqual(packages.query([], name), [expected])
+            self.assertEqual(packages.query([]), [expected])
+        body = dict(kind='install', package=stale, installed=[], routes=self.routes)
+        with patch('packages.read', side_effect=[old + new, '1'] * 2), patch('packages.confirm') as confirm:
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                packages.request('estimate', body, self.prefs)
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                packages.request('apply', dict(body, approved=True), self.prefs)
+            confirm.assert_not_called()
+
+    def test_equivalent_repository_builds_are_stable_in_any_order(self):
+        records = ['tool\tx86_64\t1-1\tupdates\t10\t11', 'tool\tnoarch\t1-1\tupdates\t12\t13',
+                   'tool\tnoarch\t1-1\tfedora\t14\t15']
+        for lines in (records, reversed(records)):
+            with patch('packages.read', return_value='\n'.join(lines)) as read:
+                self.assertEqual(packages.query([], 'tool'), [dict(name='tool', arch='noarch', version='1-1',
+                                                                  repo='fedora', download=14, size=15)])
+                read.assert_called_once()
+        with self.assertRaisesRegex(ValueError, 'metadata'):
+            packages.latest_by_name(records * 2)
+
     def test_unapproved_malformed_and_stale_requests(self):
         body = {'kind': 'install', 'package': self.package, 'routes': self.routes}
         with self.assertRaisesRegex(ValueError, 'approval'):

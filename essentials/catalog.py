@@ -64,25 +64,9 @@ def info():
 
 def parse(data):
     import packages
-    rows = {}
     if not data or len(data) > LIMIT or not data.endswith(b'\n'):
         raise ValueError('metadata')
-    for line in io.BytesIO(data):
-        fields = line[:-1].decode().split('\t', 5)
-        if len(fields) != 6:
-            raise ValueError('metadata')
-        name, arch, version, repo, size, summary = fields
-        packages.checked_name(name)
-        if (arch not in packages.ARCHES or not packages.VERSION.fullmatch(version)
-                or repo not in ('fedora', 'updates') or not re.fullmatch('[0-9]{1,15}', size)):
-            raise ValueError('metadata')
-        summary = ' '.join(summary.split())[:300]
-        if not summary.isprintable():
-            raise ValueError('metadata')
-        # Match packages.query's order when both noarch and x86_64 exist.
-        row = (arch, repo, version, size, summary)
-        if name not in rows or row[:2] < rows[name][:2]:
-            rows[name] = row
+    rows = packages.latest_by_name((line[:-1].decode() for line in io.BytesIO(data)), summaries=True)
     if len(rows) > 250000:
         raise ValueError('metadata')
     return rows

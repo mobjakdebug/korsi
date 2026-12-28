@@ -2,7 +2,7 @@
 
 **Goal:** On a fresh Fedora 45 desktop, a Persian or English speaker can choose a working download source, install a tool, check for updates and reclaim space. Each action should explain what will change, how much it costs and how to back out. The tools should take no CPU time when closed.
 
-Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.6.0-dev.1** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
+Essentials first shipped in `0.5.0-dev.1`. This guide covers **0.6.0-dev.2** and the [upgrade and recovery checks](roadmap.md#upgrades-and-compatibility). [0.4 · Daily use](roadmap.md#04--daily-use) still needs workstation testing. The [0.4.0-dev.3 release](https://github.com/mobjakdebug/korsi/releases/tag/v0.4.0-dev.3) and its local lab ISO are frozen. They do not include Essentials.
 
 [Quick start](../README.md#korsi-essentials) · [راهنمای فارسی](essentials-fa.md) · [Testing evidence](testing.md#essentials-validation) · [Package builds](../packaging/README.md)
 

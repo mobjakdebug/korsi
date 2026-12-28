@@ -15,7 +15,7 @@ from image_inputs import (ARCH, DEFAULT_CACHE, HERE, REPO_LOCK, SETTINGS, cached
                           netinst, parse_lock)
 from inputs import FINGERPRINT, RELEASE, check, digest, key, require
 
-VERSION = '0.6.0-dev.1'
+VERSION = '0.6.0-dev.2'
 EPOCH = 1798329600
 LABEL = 'KORSI-45-X86_64'
 DISK_GUID = '1d6b670b-3eaa-4a6a-a42d-6c6bf1278368'

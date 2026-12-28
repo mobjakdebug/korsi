@@ -1,6 +1,6 @@
 # Offline Fedora 45 installer
 
-This experimental image targets a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials, Software and the optional `korsi session` command. The current examples target **0.6.0-dev.1**. The [recorded ISO and Anaconda tests](../docs/testing.md#fedora-45-rpm-and-installer-validation) cover the earlier **0.4.0-dev.3** image, which predates Essentials and Software. A completed installation and first boot remain unverified.
+This experimental image targets a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials, Software and the optional `korsi session` command. The current examples target **0.6.0-dev.2**. The [recorded ISO and Anaconda tests](../docs/testing.md#fedora-45-rpm-and-installer-validation) cover the earlier **0.4.0-dev.3** image, which predates Essentials and Software. A completed installation and first boot remain unverified.
 
 **Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
 
@@ -21,10 +21,10 @@ Omit `--fetch` to verify an existing cache without networking. The tool checks t
 Build twice with the same tools and **the same signed RPM copies**. Each `sign-test` run generates a fresh key and signatures. Use new output directories.
 
 ```sh
-iso=korsi-0.6.0-dev.1-fedora45-x86_64-uefi-lab.iso
+iso=korsi-0.6.0-dev.2-fedora45-x86_64-uefi-lab.iso
 for run in a b; do
   python3 -B iso/image.py --cache "$cache" --signed "$cache/signed" \
-    --app "$a/korsi-0.6.0~dev.1-1.fc45.x86_64.rpm" \
+    --app "$a/korsi-0.6.0~dev.2-1.fc45.x86_64.rpm" \
     --runtime "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm" \
     "$cache/installer-$run" || exit 1
 done

@@ -4,14 +4,15 @@
 
 ## 0.6 · Software catalog
 
-**Development build: `0.6.0-dev.1`.** [Software](software.md#browse-fedora) opens on the catalog. Find an app without supplying a link, installer or exact package name. [Illustrated Persian guide](essentials-fa.md) · [Validation and measurements](testing.md#fedora-software-catalog)
+**Development build: `0.6.0-dev.2`.** [Software](software.md#browse-fedora) opens on the catalog. Find an app without supplying a link, installer or exact package name. [Illustrated Persian guide](essentials-fa.md) · [Validation and measurements](testing.md#fedora-software-catalog)
 
 | Step | Delivered | Verification |
 | --- | --- | --- |
 | 1 · Discover | [62 bilingual entries](images/catalog-en.webp), including a [programming collection](images/catalog-en-development.webp). File installation remains available. | Keyboard, [RTL](images/catalog-fa.webp) and [398 × 380](images/catalog-fa-small.webp) on private Wayland. |
 | 2 · Browse | All 67,222 eligible Fedora 45 release names offline. Add descriptions, versions and updates from Fedora mirrors. | [68,642 names](images/catalog-en-all.webp) matched an independent DNF5 query over a release and updates snapshot. |
-| 3 · Install | Resolve required dependencies in the same DNF5 transaction. Offer optional compatibility tools from inside Software. | [Grouped review](images/catalog-ubuntu-estimate.webp), preserved file path, cancellation and fresh approval. |
+| 3 · Install | Resolve required dependencies in the same DNF5 transaction. Offer optional compatibility tools from inside Software. | [Grouped review](images/catalog-ubuntu-estimate.webp), preserved file path and fresh approval. [Rust, Thunar and Ristretto](testing.md#dependency-reuse) installed in isolation. |
 | 4 · Keep it light | A 299,399-byte name list, pages of 24 repository rows and a local search process that exits after six idle seconds. | [Cache and transaction tests](../tests/catalog.py), [keyboard and stale reply checks](../tests/tst_software.qml), interrupted HTTPS and low-data operation. |
+| 5 · Version selection | Compare RPM versions when a package changes architecture between release and updates. | [Independent snapshot check](testing.md#version-selection) matched all 68,642 records after correcting two older builds. |
 
 Next: measure first launch and search on a low-memory workstation, test fresh and stale mirrors from Iranian networks, and repeat setup under normal workstation authentication. Keep broader application compatibility and the [physical desktop checks](testing.md#workstation-validation) open before Aurora.
 

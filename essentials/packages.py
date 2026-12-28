@@ -1,4 +1,5 @@
 """Read Fedora package metadata and hand the final, interactive transaction to DNF5."""
+from collections import namedtuple
 import hashlib
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ KEYS = '/usr/bin/rpmkeys'
 FOOT = '/usr/bin/foot'
 SUDO = '/usr/bin/sudo'
 QUERY = '%{name}\t%{arch}\t%{evr}\t%{repoid}\t%{downloadsize}\t%{installsize}\n'
+Build = namedtuple('Build', 'arch repo version download detail')
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9+._-]{0,127}')
 VERSION = re.compile(r'[A-Za-z0-9+._:~^-]{1,256}')
 ARCHES = ('x86_64', 'noarch')
@@ -61,6 +63,48 @@ def options(routes, offline, local=False):
     return args + (['--cacheonly'] if offline else [])
 
 
+def latest_by_name(lines, *, summaries=False):
+    """Select one complete DNF5 record per name for both browsing and review."""
+    rows, alternatives = {}, {}
+    for line in lines:
+        fields = line.split('\t', 5)
+        if len(fields) != 6:
+            raise ValueError('metadata')
+        name, arch, version, repo, download, detail = fields
+        checked_name(name)
+        if (arch not in ARCHES or repo not in ('fedora', 'updates') or not VERSION.fullmatch(version)
+                or not re.fullmatch('[0-9]{1,15}', download)):
+            raise ValueError('metadata')
+        if summaries:
+            detail = ' '.join(detail.split())[:300]
+            if not detail.isprintable():
+                raise ValueError('metadata')
+        elif not re.fullmatch('[0-9]{1,15}', detail):
+            raise ValueError('metadata')
+        row = Build(arch, repo, version, download, detail)
+        if name not in rows:
+            rows[name] = row
+        else:
+            # --latest-limit=1 applies per architecture. A release package
+            # may switch architectures in updates. There are two repos.
+            extra = alternatives.setdefault(name, [])
+            if len(extra) >= 3:
+                raise ValueError('metadata')
+            extra.append(row)
+
+    # Batch only collisions through RPM. Keep the old architecture/repo
+    # preference as a deterministic tie-breaker for equivalent versions.
+    while alternatives:
+        candidates = {name: extra.pop() for name, extra in alternatives.items()}
+        changes = version_changes((row.version, [rows[name].version]) for name, row in candidates.items())
+        for (name, row), change in zip(candidates.items(), changes):
+            if change == 'upgrade' or (change == 'installed' and row < rows[name]):
+                rows[name] = row
+            if not alternatives[name]:
+                del alternatives[name]
+    return rows
+
+
 def query(args, name=None, refresh=False, offline=False):
     cmd = [*args, '-q']
     if refresh and not offline and '--refresh' not in args:
@@ -68,21 +112,12 @@ def query(args, name=None, refresh=False, offline=False):
     cmd += ['repoquery', '--latest-limit=1', '--arch=x86_64,noarch', '--qf', QUERY]
     names = UBUNTU_TOOLS if name == UBUNTU_TOOLS else (checked_name(name),) if name is not None else ()
     cmd += ['--', *names] if names else ['--upgrades']
-    rows = []
-    for line in read(cmd, 'cache' if offline else 'repository').splitlines():
-        fields = line.split('\t')
-        if len(fields) != 6:
-            raise ValueError('metadata')
-        pkg, arch, evr, repo, download, installed = fields
-        if (arch not in ARCHES or repo not in ('fedora', 'updates') or not VERSION.fullmatch(evr)
-                or not download.isdecimal() or not installed.isdecimal()):
-            raise ValueError('metadata')
-        if not names or pkg in names:
-            rows.append({'name': checked_name(pkg), 'arch': arch, 'version': evr, 'repo': repo,
-                         'download': int(download), 'size': int(installed)})
-    if names and set(names) != {row['name'] for row in rows}:
+    rows = latest_by_name(read(cmd, 'cache' if offline else 'repository').splitlines())
+    if names and not set(names) <= rows.keys():
         raise ValueError('missing')
-    return sorted(rows, key=lambda row: (row['name'].lower(), row['arch'], row['repo']))
+    return [dict(name=pkg, arch=rows[pkg].arch, version=rows[pkg].version, repo=rows[pkg].repo,
+                 download=int(rows[pkg].download), size=int(rows[pkg].detail))
+            for pkg in sorted(names or rows, key=lambda n: (n.lower(), n))]
 
 
 def catalog(prefs, overrides, name):

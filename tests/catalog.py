@@ -105,6 +105,32 @@ class Catalog(unittest.TestCase):
         self.assertEqual(bridge.execute('state', {})['index'], meta)
         self.run.assert_called_once()
 
+    def test_refresh_compares_versions_across_architectures_before_publishing(self):
+        data = (b'python3-wcwidth\tnoarch\t0.7.0-6.fc45\tfedora\t162712\tOld\n'
+                b'python3-wcwidth\tx86_64\t0.9.2-1.fc45\tupdates\t531918\tNew\n'
+                b'tool\tnoarch\t1:2-1\tupdates\t300\tPortable\n'
+                b'tool\tx86_64\t9-1\tfedora\t440\tNative\n')
+        self.run.side_effect = [sp.CompletedProcess([], 0, data), sp.CompletedProcess([], 0, '1 -1')]
+        self.assertEqual(bridge.execute('refresh', {'prefs': self.prefs})['index']['total'], 2)
+        rpm = self.run.call_args.args[0]
+        self.assertEqual(rpm[:2], [packages.RPM, '--eval'])
+        self.assertIn('v"0.9.2-1.fc45" > v"0.7.0-6.fc45"', rpm[2])
+        self.assertIn('v"9-1" > v"1:2-1"', rpm[2])
+        self.assertEqual(search()['rows'], [
+            dict(id='python3-wcwidth', arch='x86_64', version='0.9.2-1.fc45', repo='updates', bytes=531918, summary='New'),
+            dict(id='tool', arch='noarch', version='1:2-1', repo='updates', bytes=300, summary='Portable')])
+        self.assertEqual(self.run.call_count, 2)
+
+    def test_failed_version_comparison_preserves_the_last_index(self):
+        self.refresh()
+        original = catalog.location().read_bytes()
+        data = DATA + b'test\tnoarch\t1.8-1\tfedora\t60\tPrevious\n'
+        for answer in ['', '0 1', 'invalid']:
+            self.run.side_effect = [sp.CompletedProcess([], 0, data), sp.CompletedProcess([], 0, answer)]
+            with self.assertRaisesRegex(ValueError, 'metadata'):
+                bridge.execute('refresh', {'prefs': self.prefs})
+            self.assertEqual(catalog.location().read_bytes(), original)
+
     def test_reused_reader_notices_replacement_and_deletion(self):
         raw = b'{"query":"test","offset":0,"omit":[]}'
         self.refresh()

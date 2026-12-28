@@ -25,7 +25,7 @@ Run these commands from the repository root. The checks use disposable configura
 | [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, gestures, bar and dock, launcher position and focus, catalog refresh during selection, recent documents, notification and device focus, Settings and Studio confirmations, audio preference and hotplug, portal handoff, session actions, lock hints, interrupted scale changes, keyboard navigation and screen removal |
 | [`tst_essentials.qml`](../tests/tst_essentials.qml) | Welcome, RTL keyboard navigation, small windows, mirror selection and reset, local search, update pagination, explicit reviews, held files, cancellation and safe mode |
 | [`tests/essentials.py`](../tests/essentials.py) | Offline fixtures for preferences, dates, NetworkManager, mirror routing, DNF5 arguments, RPM version comparisons, architecture changes, local copies and stale requests |
-| [`tests/catalog.py`](../tests/catalog.py) | Release names, curated IDs and icons, local paging and ranking, refreshed metadata, cache replacement and corruption, stale preferences, restricted mode and two-package setup |
+| [`tests/catalog.py`](../tests/catalog.py) | Release names, curated IDs and icons, local paging and ranking, refreshed metadata, architecture changes, cache replacement and corruption, stale preferences, restricted mode and two-package setup |
 | [`tst_software.qml`](../tests/tst_software.qml) | File picker and drop handling, bilingual downgrade warnings, Persian filenames, review, missing tools, RTL, restricted sessions, AppImage library and removal |
 | [`tests/software.py`](../tests/software.py) | Local formats, approval and checksum changes, desktop entries, managed copies, Wine prefixes, Ubuntu handoff and Flatpak sources with subprocess fixtures |
 | [`core/tests/storage.rs`](../core/tests/storage.rs) | Disposable user caches, links, batch limits, file replacement, recovery collisions, permanent deletion and read-only sessions |
@@ -48,7 +48,7 @@ The [0.6 catalog](software.md#browse-fedora) covers distinct available package n
 | Curated entries with English and Persian descriptions | 62 |
 | Distinct names with the December 28, 2026 updates snapshot | 68,642 |
 | Names added by updates | 1,420 |
-| Per-user compressed index after a cache-only rebuild | 1,627,225 bytes |
+| Per-user compressed index after a cache-only rebuild in dev.2 | 1,627,222 bytes |
 
 **Reproduce the release check.** Use the [Fedora input commands](../packaging/README.md#verify-the-inputs). The SHA-256 of the uncompressed, newline-separated names is `1e1555bf482465c79e784a492dc035afa9c6378c3c410f914b6df6c372dda920`. The application uses Python’s standard library. Only the development tools need `hawkey` and `zstd` to check the list against Fedora.
 
@@ -56,21 +56,50 @@ The [0.6 catalog](software.md#browse-fedora) covers distinct available package n
 
 In the disconnected Fedora 45 environment an ordinary account indexed both repositories. An independent `dnf5 repoquery --available --arch=x86_64,noarch` returned exactly the same set of names. The index contained every pinned release name. We compared the first, second, intermediate and last pages with the sorted list, then the Rust and Firefox versions, repository IDs and download sizes with fresh DNF5 reviews. A cache-only rebuild reproduced every row. The read-only database still contained 506 packages and the test home contained no RPM downloads.
 
-**Limited connections.** An isolated HTTPS fixture served different metadata for each simulated mirror. The preferred source matched only updates, so DNF5 used the default base and the verified updates route. Searches, rebuilding from cache and four estimates added zero HTTP requests. With an empty cache the release search worked and the offline rebuild declined. We interrupted a stalled HTTPS refresh, compared the previous catalog, checked for temporary Metalinks and repeated the update query successfully. System repository files stayed unchanged. This measures local routing behavior. [Public mirror observations](#mirrors-packages-and-updates) are specific to the test connection.
+### Version selection
+
+The first 0.6 preview found every name, but picked the older `noarch` build for two packages that had moved to `x86_64`. DNF5’s `--latest-limit=1` returned one candidate per architecture. In **0.6.0-dev.2**, refresh and package reviews use RPM to compare their versions. The two corrections in this snapshot were `python3-wcwidth` (0.7.0-6.fc45 → 0.9.2-1.fc45) and `systemd-import-keys` (262-3.fc45 → 262.2-1.fc45). Both came from `updates`. The other 68,640 rows were byte-identical.
+
+We independently selected the latest builds with Hawkey. The checker rejected the old index. All 68,642 names, summaries, versions, architectures, repository IDs and download sizes matched the rebuilt index. We read every field across 2,801 bundled and 2,861 refreshed pages. Both corrected packages opened reviews and produced one-package estimates in the disconnected Fedora environment. Submitting either old record for an estimate or installation failed before confirmation. The 506 installed packages and preferences stayed unchanged.
+
+To repeat this [development check](../tests/catalog_snapshot.py), supply the two verified `repodata` directories used **at the time of refresh**. Each must contain `repomd.xml` and the referenced primary file. The test checks the primary checksums and works offline. It needs the same `hawkey` bindings as the packaging tools.
+
+```sh
+python3 -B tests/catalog_snapshot.py "${XDG_CACHE_HOME:-$HOME/.cache}/korsi/fedora45-v1.tsv.gz" \
+  /path/to/fedora/repodata /path/to/updates/repodata
+```
+
+### Catalog on Wayland
+
+**Limited connections.** An isolated HTTPS fixture served different metadata for each simulated mirror. The preferred source matched only updates, so DNF5 used the default base and the verified updates route. Searches, rebuilding from cache and four estimates added zero HTTP requests. With an empty cache the release search worked and the offline rebuild declined. We interrupted a stalled HTTPS refresh, compared the previous catalog, checked for temporary Metalinks and repeated the update query successfully. System repository files stayed unchanged. On December 28, 2026 the development host reached matching release metadata on all four public mirrors. IUT, 23M and Princeton also matched the updates checksum. The kernel.org updates endpoint was unreachable. These results cannot establish connectivity inside Iran.
 
 **Wayland and accessibility.** A private Sway display with Fedora Qt 6.11.2 and Quickshell 0.3.2 ran the new source on the installed development runtime. AT-SPI selected [Development](images/catalog-en-development.webp) and [Rust](images/catalog-en-rust.webp), opened [All packages](images/catalog-en-all.webp), paged by button and keyboard, typed `python` and opened a matching RPM. English allowed a separate continuation; Persian low-data mode disabled it. The test also cancelled refresh, rebuilt the index with the query intact and checked both languages at 398 × 380. No terminal opened. We captured the [Persian compact layout](images/catalog-fa-small.webp) and the [English and Persian storefronts](../README.md#korsi-software) from those windows. The namespace lacked a FUSE document portal. File arguments and review controls worked there; chooser coverage is separate.
+
+In a separate dev.1 run we started with an empty cache and [searched for LazyGit](software.md#find-a-newly-published-tool). A refresh added the result without changing the query or opening another window. Both LazyGit and Zig opened reviews from ordinary repository rows. We requested estimates and cancelled. No terminal opened and no RPMs downloaded. The nested Niri run passed Persian input, AT-SPI navigation, both utility launches, workspace switching and recovery on a full rerun. Earlier runs had timed out during a preference change and a workspace swipe.
 
 **Dependency reviews.** On the same 506-package inventory with the pinned release and one local test update, Python was already installed. Rust required 15 incoming RPMs (172 MiB). Distrobox and Podman together required 24 (27 MiB), and Wine required 188 (453 MiB). With the public updates snapshot the [grouped review](images/catalog-ubuntu-estimate.webp) instead showed 28 MiB of RPMs and 88 MiB of extra disk usage. We separately opened the missing Wine, Flatpak and Ubuntu setup reviews, cancelled and inspected the original file again. The totals cover Fedora RPMs only.
 
 **Installation.** We verified Fedora signatures and SHA-256 for the 24 release RPMs (28,588,636 bytes) and served them from a disconnected file repository. Software requested the exact reviewed versions of Distrobox and Podman together. Answering **N** kept the 506-package inventory intact. Answering **Y** added precisely the expected 24 packages to a disposable install root. Both executables appeared and a second attempt with the old approval was rejected. The original database was unchanged. This test supplied DNF5’s answers directly and skipped package scripts and triggers. It covered the transaction and payload. [Running an Ubuntu application](#ubuntu-on-rootless-podman) and [interactive authorization](#fedora-cloud-under-uefi) have separate guest tests.
 
-We also resolved each of the 62 curated packages against the same pinned 492-package Fedora baseline with weak dependencies disabled. Every plan retained the baseline. One plan, Bottles, included two `i686` dependencies. Fedora can require 32-bit libraries for a 64-bit app. These are dependency plans; only the grouped setup above received an installation test in this run.
+We also resolved each of the 62 curated packages against the same pinned 492-package Fedora baseline with weak dependencies disabled. Every plan retained the baseline. One plan, Bottles, included two `i686` dependencies. Fedora can require 32-bit libraries for a 64-bit app. These are dependency plans. Running every app remains unverified.
+
+### Dependency reuse
+
+In a disconnected copy of the 506-package Fedora desktop we used dev.1 to review, estimate, cancel and then approve each of three transactions. We compared the resulting inventory with 80 signed Fedora release RPMs. DNF5 added exactly those packages and removed none. Korsi refused to reuse a stale approval. The harness supplied the confirmation answers. Normal workstation authentication still needs testing.
+
+| In installation order | RPMs if installed alone | Additional RPMs | Additional RPM bytes |
+| --- | ---: | ---: | ---: |
+| Rust | 15 | 15 | 180,271,123 |
+| Thunar | 64 | 64 | 20,620,602 |
+| Ristretto | 30 | 1 | 329,725 |
+
+Thunar supplied all 29 of Ristretto’s prerequisites. All 54 recorded RPM callbacks returned zero. Rust compiled and ran a Persian greeting. Thunar and Ristretto opened windows under headless Sway. The original test filesystem already had an unpacked Thunar executable outside its RPM inventory. We verified the new package ownership and matched all three executable digests to signed RPMs. The original desktop database, manual repositories, file associations and test document stayed unchanged.
 
 ### Local search measurements
 
 The [reader](../essentials/catalog.py) starts when you search or open **All packages**. On a private Wayland display we observed no reader at launch, one during typing and paging, and none after its six-second idle timer. The results stayed visible. Page Down started a new reader, Page Up restored the first results, and typing `firefox` replaced the `python` results. Closing the window left no reader. DNF5 stayed stopped throughout.
 
-We timed 220 requests over the same JSON pipe used by Software, with Python 3.15 on a disconnected Fedora 45 filesystem. The shared machine had two virtual CPUs and competing workloads. Each column uses five new readers. The first `python` request includes process startup and decompression. Each subsequent row is the median of 15 requests to running readers. Times include the pipe and parsing the reply. The UI adds an 85 ms pause after typing before dispatch and takes additional time to draw results.
+We timed 220 requests in dev.1 over the same JSON pipe used by Software, with Python 3.15 on a disconnected Fedora 45 filesystem. The shared machine had two virtual CPUs and competing workloads. Each column uses five new readers. The first `python` request includes process startup and decompression. Each subsequent row is the median of 15 requests to running readers. Times include the pipe and parsing the reply. The UI adds an 85 ms pause after typing before dispatch and takes additional time to draw results.
 
 | Operation | Release names | Names and descriptions |
 | --- | ---: | ---: |
@@ -84,6 +113,20 @@ We timed 220 requests over the same JSON pipe used by Software, with Python 3.15
 | Peak reader memory, highest observed | 15.8 MiB | 26.6 MiB |
 
 Median CPU time per 22-request run was 420 ms and 793 ms respectively. The reader reused its expanded list without writing the cache. The contents of `essentials/`, the two launch views and the shared host totaled 28 files and 498,000 bytes including the compressed list. This excludes icons, shared controls, the runtime and DNF5’s own caches. These measurements cover the search process only. Whole-window response and memory on a workstation still need measurement.
+
+We also measured three dev.1 Software windows under headless Sway at 946 × 778 using Qt 6.11.2, Quickshell 0.3.2, software rendering and AT-SPI. Median combined proportional memory (PSS) of the window and any active search reader was **79.6 MiB** on Discover, **103.0 MiB** in All packages, **105.2 MiB** during a Python search and **82.7 MiB** with the same results after the reader exited. No window CPU ticks accrued during three idle samples of about three seconds each. The sample excludes the compositor, portals and test clients. Longer-term power use remains unmeasured.
+
+### Reproducing the first catalog build
+
+For [0.6.0-dev.1](https://github.com/mobjakdebug/korsi/releases/tag/v0.6.0-dev.1) we checked all 491 files against the published tag. The source archive SHA-256 was `54b9ab26b70a6c4c4e1958002bf071bfd0dc9a8aeef0cce595798e1382d367f7`. The [RPM build input](../packaging/README.md#offline-rpm-builds) used `SOURCE_DATE_EPOCH=1798329600` and had SHA-256 `82388f4c7f97b398fb0269ef43ee83ad47a95e9cdbb44e370da7eb6b72a91a67`. Two independent offline builds with 533 Fedora RPMs and two jobs produced byte-identical outputs.
+
+| Unsigned local file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `korsi-0.6.0~dev.1-1.fc45.x86_64.rpm` | 4,454,322 | `bfc00099abb56a40c88813e4a9616333cb03d14cb9fdd296fe569c8d55952afe` |
+| `korsi-0.6.0~dev.1-1.fc45.src.rpm` | 13,923,134 | `58c779796e4018a5c080c948164ec14b9738fb493eb9ec690dd069afdd4213b3` |
+| `buildinfo.json` | 769 | `62982ca91bb6686e4ed20f3a5e3163e6f2dce4faace89d8f72cf157be7f5f26f` |
+
+The application RPM grew by 367,822 bytes from 0.5.0-dev.4 with identical required and suggested dependencies. We matched 309 packaged files to the source. GIO opened Catalog without a file and Install with a DEB. Both Qt 6.9.3 and Fedora Qt 6.11.2 passed 133 checks. One dev.1 Qt 6.9.3 run failed on a timer warning in Studio recovery. Five focused repeats and the full rerun passed. The underlying cause remains open.
 
 ## Software validation
 
@@ -739,11 +782,11 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.6.0-dev.1.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
+`./tools/build.sh --source` creates `build/korsi-0.6.0-dev.2.tar.gz` using Bash, GNU tar and gzip. It packages the preview, Software and Essentials windows, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for Storage and the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source
-sha256sum build/korsi-0.6.0-dev.1.tar.gz > build/source.sha256
+sha256sum build/korsi-0.6.0-dev.2.tar.gz > build/source.sha256
 ./tools/build.sh --source
 sha256sum --check build/source.sha256
 ```

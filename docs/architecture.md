@@ -1,6 +1,6 @@
 # Korsi Desktop 0.6 architecture
 
-This describes the `0.6.0-dev.1` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
+This describes the `0.6.0-dev.2` development build. The [roadmap](roadmap.md) lists the remaining workstation checks.
 
 ## Entry points
 
@@ -40,6 +40,7 @@ The RPM adds **Lahaf Studio**, the localized [Korsi Essentials entry](../packagi
 
 - [Apps.js](../essentials/Apps.js) supplies bilingual cards and categories immediately. The [name index](../essentials/fedora45.txt.gz) comes from the pinned release’s primary metadata. The [generator](../tools/fedora_catalog.py) checks the input, limits architectures to `x86_64` and `noarch`, removes duplicate names and sorts by lowercase name, then original case. The shipped list contains no version or executable data.
 - An explicit **Refresh** runs `dnf5 repoquery --available --latest-limit=1` through the same mirror routing as reviews. [catalog.py](../essentials/catalog.py) validates the output and stores a header with date, routes and count plus one row per name in `$XDG_CACHE_HOME/korsi/fedora45-v1.tsv.gz` (normally under `~/.cache`). It syncs a private file, checks preferences again, then replaces the index atomically. **Read cache** runs the same operation with `--cacheonly`. Safe mode uses only the bundled names. Missing or unreadable data falls back to the release list.
+- DNF5 applies its limit separately to `x86_64` and `noarch`. When both appear, [packages.py](../essentials/packages.py) compares epoch, version and release using RPM in batches of up to 64 comparisons. The newest build supplies the complete row. Ties retain the previous architecture and repository ordering. Refresh, package details, updates, estimates and the final review use the same selection rule. The search reader never calls RPM or DNF5.
 - The UI waits 85 ms after typing, starts a local reader on demand and sends one query at a time over a pipe. This reader reuses one expanded snapshot, detects file replacement and exits after six idle seconds. It ranks exact names, prefixes, other name matches and summaries, skips duplicate cards and sends at most 24 rows. The UI ignores replies for a different query, offset, card list or refresh. Neither the text nor the stored package metadata authorizes an installation.
 
 After approval for a DEB, the bridge checks that Podman is local and rootless. It refuses explicit remote connections and separate Distrobox home settings. It creates `korsi-ubuntu` only if absent. Before entering the box it checks the Ubuntu 24.04 image name, the Distrobox manager label and the container’s `HOME`, then rechecks the copy’s SHA-256. These checks help avoid changing an unrelated container. Image names and labels do not authenticate the image. Distrobox shares user files and can access host resources.
