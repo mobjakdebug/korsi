@@ -2,6 +2,10 @@
 
 **Aurora** is the codename for Korsi Linux 1.0. Fedora 45 on x86-64 UEFI remains the distribution target. You can try Korsi in a window or a nested Wayland session while keeping your existing desktop and login choices.
 
+## 0.5 · Korsi Essentials
+
+The [working plan and acceptance checks](essentials.md) cover mirror selection for users in Iran and elsewhere, installing applications, updates, storage, Persian first-run setup and launcher responsiveness. Development can proceed while the 0.4 hardware checks remain open.
+
 ## 0.4 · Daily use
 
 **Development build: `0.4.0-dev.3`.** The first development build added session controls, display trials, portal dialogs and assistive access. The second brought [Settings](../README.md#korsi-settings) to nested Niri. The third adds [Fedora 45 RPM build and lifecycle tools](../packaging/README.md), including a private Quickshell runtime. The [automated checks](testing.md) cover virtual displays and services. Physical workstation validation is still open.

@@ -21,6 +21,8 @@ Try it in a window, or run your installed apps inside a nested [Niri](https://gi
 
 The [offline installer](iso/README.md) is an experiment for disposable UEFI virtual machines. The 1.65 GiB image uses Fedora Anaconda and a pinned local repository. ISO and RPM files stay local while licensing and distribution are reviewed. See [package sizes](docs/testing.md#image-and-package-measurements), [nested idle measurements](docs/testing.md#nested-idle-measurements) and [menu response times](docs/testing.md#nested-timing-observations) for the test conditions.
 
+**Next: [0.5 · Korsi Essentials](docs/essentials.md).** Follow the work plan for Mirrors, Apps, Updates, Storage, Persian setup and performance, including the check for each step.
+
 ## Four layouts
 
 Pair any layout with any theme. These screenshots come from the Fedora 45 Wayland test session, with a test terminal and virtual devices. Select one to see it at full size.
