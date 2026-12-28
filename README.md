@@ -6,6 +6,7 @@
   <a href="#run-the-wayland-shell">Wayland shell</a> ·
   <a href="#korsi-settings">Settings</a> ·
   <a href="#session-and-displays">Session &amp; displays</a> ·
+  <a href="iso/README.md">Offline installer</a> ·
   <a href="#four-layouts">Screenshots</a> ·
   <a href="docs/design.md#wallpapers">Wallpapers</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
@@ -16,7 +17,9 @@
 
 Try it in a window, or run your installed apps inside a nested [Niri](https://github.com/niri-wm/niri) session. Both modes work offline without accounts, telemetry, advertising or bundled AI. Your current desktop and login options stay in place.
 
-**In development: 0.4 · Daily use** (`0.4.0-dev.3`). This build adds [Fedora 45 packaging](packaging/README.md) with a private Quickshell runtime. [Korsi Settings](#korsi-settings) lets you choose a keyboard layout, review your audio output or try high contrast inside the nested desktop. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending. There’s no installer or bootable ISO yet.
+**In development: 0.4 · Daily use** (`0.4.0-dev.3`). This build adds [Fedora 45 packaging](packaging/README.md) with a private Quickshell runtime. [Korsi Settings](#korsi-settings) lets you choose a keyboard layout, review your audio output or try high contrast inside the nested desktop. [0.3 · Lahaf](docs/roadmap.md#03--lahaf) is the previous milestone. **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. Physical workstation checks are pending.
+
+The [offline installer](iso/README.md) is an experiment for disposable UEFI virtual machines. The 1.65 GiB image uses Fedora Anaconda and a pinned local repository. ISO and RPM files stay local while licensing and distribution are reviewed. See [package sizes](docs/testing.md#image-and-package-measurements), [nested idle measurements](docs/testing.md#nested-idle-measurements) and [menu response times](docs/testing.md#nested-timing-observations) for the test conditions.
 
 ## Four layouts
 
@@ -162,6 +165,16 @@ Right-click a dock icon to change its pin. Click repeatedly to cycle through an 
 In the **system tray**, use **↑** and **↓** to move, **Home** and **End** to jump, or **Enter** to activate an item. **→** opens a menu. **←** or **Backspace** returns to your previous selection.
 
 </details>
+
+### Files, photos and the launcher
+
+Click the **folded K** or press **Alt+Space**. The launcher opens centered horizontally, with room for your bar. Use **↑** and **↓** to select a result. The current source keeps your selection when an unchanged app list finishes loading. [See how the two menus open](docs/testing.md#application-menus).
+
+| Drag from Thunar to Ristretto | Browse all six wallpapers |
+| :---: | :---: |
+| [![Two tiled windows with the dropped green picture open in Ristretto](docs/images/trial-drop.webp)](docs/images/trial-drop.webp) | [![Depth with six wallpaper thumbnails in the sidebar](docs/images/trial-wallpapers.webp)](docs/images/trial-wallpapers.webp) |
+
+Thunar, Ristretto and Tumbler are [optional apps we tested](docs/testing.md#files-and-images). Korsi leaves your defaults in place. In Thunar, **use Ctrl+C and Ctrl+V to copy**. Ctrl-drag moved the file in our tests. In Ristretto, click a thumbnail or press **→** to go to the next image.
 
 ## Try it in Lahaf Studio
 

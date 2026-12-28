@@ -1,0 +1,393 @@
+"""Check the offline installer harness without starting QEMU or using an ISO."""
+from contextlib import contextmanager
+import csv
+import hashlib
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'iso'))
+import image
+import image_inputs
+import measure
+import vm_test as installer
+
+
+def counters():
+    return {disk: dict.fromkeys(installer.WRITE_FIELDS, 0) for disk in installer.DISK_DEVICES}
+
+
+def qemu_stats(values):
+    return [{'device': name, 'stats': stats} for name, stats in values.items()]
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.work = Path(scratch.name)
+
+    def test_host_report_matches_sorted_guest_inventory(self):
+        tree = self.work / 'iso'
+        files = [tree / 'Packages/z/zeta.rpm', tree / 'Packages/a/alpha.rpm']
+        for path in files:
+            path.parent.mkdir(parents=True)
+            path.write_bytes(path.name.encode())
+        report = self.work / 'packages.tsv'
+        headers = [('zeta', '1:2-3', 'noarch', 'zeta-2-3.src.rpm', 'MIT AND ISC', '100'),
+                   ('alpha', '4-5', 'x86_64', 'alpha-4-5.src.rpm', 'MIT', '200')]
+        with patch.object(image, 'rpm_headers', return_value=headers):
+            names = image.package_inventory(tree, files, self.work / 'db', report)
+        self.assertEqual(names, {'alpha', 'zeta'})
+        self.assertFalse((tree / 'packages.tsv').exists())
+        with report.open(newline='') as data:
+            rows = list(csv.DictReader(data, delimiter='\t'))
+        self.assertEqual((tree / 'packages.txt').read_text(), 'alpha.x86_64 4-5\nzeta.noarch 1:2-3\n')
+        self.assertEqual([f"{r['name.arch']} {r['evr']}" for r in rows],
+                         (tree / 'packages.txt').read_text().splitlines())
+        self.assertEqual(rows[1]['sourcerpm'], 'zeta-2-3.src.rpm')
+        self.assertEqual(rows[1]['rpm_license'], 'MIT AND ISC')
+        self.assertEqual(rows[1]['logical_installed_bytes'], '100')
+        for path, row in zip(reversed(files), rows, strict=True):
+            self.assertEqual(row['iso_path'], path.relative_to(tree).as_posix())
+            self.assertEqual(int(row['rpm_bytes']), path.stat().st_size)
+            self.assertEqual(row['sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_incomplete_or_ambiguous_rpm_headers_fail_the_build(self):
+        package = self.work / 'one.rpm'
+        package.write_bytes(b'staged RPM')
+        good = ('one', '1-2', 'noarch', 'one-1-2.src.rpm', 'MIT', '123')
+        cases = [([], [package]), ([good, good], [package, package])]
+        for pos, value in [(2, 'aarch64'), (3, '(none)'), (4, '(none)'), (5, '-1')]:
+            row = list(good)
+            row[pos] = value
+            cases.append(([row], [package]))
+        for headers, files in cases:
+            with self.subTest(headers=headers), patch.object(image, 'rpm_headers', return_value=headers), \
+                    self.assertRaises(ValueError):
+                image.package_inventory(self.work, files, self.work / 'db', self.work / 'packages.tsv')
+        self.assertFalse((self.work / 'packages.txt').exists())
+        self.assertFalse((self.work / 'packages.tsv').exists())
+
+    def test_optional_app_cost_excludes_already_installed_and_shared_rpms(self):
+        def package(name, size):
+            return Mock(location=f'Packages/{name[0]}/{name}.rpm', downloadsize=size,
+                        installsize=3 * size, chksum=(0, hashlib.sha256(name.encode()).digest()))
+
+        base = package('base', 500)
+        viewer = package('viewer', 40)
+        shared = package('shared', 20)
+        candidates = {Path(pkg.location).name: {'location': pkg.location, 'bytes': pkg.downloadsize,
+                                               'sha256': pkg.chksum[1].hex()} for pkg in (viewer, shared)}
+        selected = [base, viewer, shared, shared]
+        self.assertEqual(image_inputs.additions([base], selected, candidates),
+                         {'count': 2, 'files': ['shared.rpm', 'viewer.rpm'],
+                          'rpm_bytes': 60, 'logical_bytes': 180})
+        with self.assertRaisesRegex(ValueError, 'dropped an installer package'):
+            image_inputs.additions([base], [viewer, shared], candidates)
+        with self.assertRaisesRegex(ValueError, 'candidate lock'):
+            image_inputs.additions([base], selected, {})
+        for field, value in [('bytes', 41), ('sha256', '0' * 64), ('location', 'elsewhere/viewer.rpm')]:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'candidate lock'):
+                changed = {**candidates, 'viewer.rpm': {**candidates['viewer.rpm'], field: value}}
+                image_inputs.additions([base], selected, changed)
+
+    def test_both_grub_entries_leave_destination_and_confirmation_to_the_user(self):
+        grub = (image.HERE / 'grub.cfg').read_text()
+        kernels = [line.split() for line in grub.splitlines() if line.lstrip().startswith('linux ')]
+        self.assertEqual(len(kernels), 2)
+        for args in kernels:
+            self.assertIn('inst.ksstrict', args)
+            self.assertIn('inst.pauseatsummary', args)
+            self.assertIn(f'inst.ks=hd:LABEL={image.LABEL}:/korsi.ks', args)
+            self.assertIn(f'inst.stage2=hd:LABEL={image.LABEL}', args)
+            self.assertNotIn('inst.cmdline', args)
+        config = (image.HERE / 'kickstart.ks').read_text().split('%packages')[0]
+        commands = {line.split()[0] for line in config.splitlines() if line.strip()}
+        self.assertTrue(commands.isdisjoint({'autopart', 'clearpart', 'part', 'partition', 'ignoredisk',
+                                            'zerombr', 'bootloader', 'reqpart', 'user'}))
+
+    def test_kickstart_checks_all_staged_packages_with_separate_keys(self):
+        needed = {'packages.txt', 'repodata/repomd.xml', 'verify/fedora45.asc',
+                  'verify/korsi-local.asc', 'verify/rpmkeys'}
+        fedora = {'Packages/f/fedora.rpm', 'Packages/z/z.rpm'}
+        private = {'Packages/k/korsi.rpm', 'Packages/k/korsi-quickshell.rpm'}
+        for name in needed | fedora | private:
+            path = self.work / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+        image.kickstart(self.work, fedora, private)
+        config = (self.work / 'korsi.ks').read_text()
+        for name in needed | fedora | private:
+            self.assertIn(f'{hashlib.sha256(name.encode()).hexdigest()}  {name}\n', config)
+        for files, key in [(fedora, 'fedora45'), (private, 'korsi-local')]:
+            self.assertIn(f'verify verify/{key}.asc ' + ' '.join(sorted(files)), config.splitlines())
+        for section in ('pre', 'post'):
+            command, _, body = config.split(f'%{section} ', 1)[1].partition('\n')
+            self.assertIn('--erroronfail', command)
+            sp.run(['bash', '-n'], input=body.split('%end', 1)[0], text=True, check=True)
+
+    def test_markers_match_complete_lines(self):
+        log = self.work / 'serial.log'
+        for marker in (installer.MEDIA_VERIFIED, installer.MEDIA_REJECTED,
+                       installer.INSTALLATION_VERIFIED):
+            log.write_bytes(b'prefix ' + marker + b'\r\n' + marker + b'_EXTRA\r\n')
+            self.assertFalse(installer.verified(log, marker))
+            with log.open('ab') as stream:
+                stream.write(marker + b'\r\n')
+            self.assertTrue(installer.verified(log, marker))
+
+    def test_requires_every_disk_and_counter(self):
+        cases = [None, [], {}, {'target': counters()['target']}]
+        for name in installer.WRITE_FIELDS:
+            for value in (1, -1, False, None, '0'):
+                row = counters()
+                row['other'][name] = value
+                cases.append(row)
+        row = counters()
+        del row['target']['wr_bytes']
+        cases.append(row)
+        for case in cases:
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                installer.require_zero_writes(case)
+        installer.require_zero_writes(counters())
+
+    def test_records_only_verified_zero_writes(self):
+        log = self.work / 'install.serial.log'
+        evidence = self.work / installer.PRECONFIRMATION
+        values = counters()
+
+        @contextmanager
+        def qmp(work):
+            self.assertEqual(work, self.work)
+
+            def command(name):
+                self.assertEqual(name, 'query-blockstats')
+                return qemu_stats(values)
+
+            yield command
+
+        with patch.object(installer, 'qmp', qmp), patch('sys.stdout', new=StringIO()):
+            with self.assertRaisesRegex(ValueError, 'verify the media'):
+                installer.check_before_confirmation(self.work)
+            log.write_bytes(installer.MEDIA_VERIFIED + b'\r\n')
+            values['other']['unmap_operations'] = 1
+            with self.assertRaisesRegex(ValueError, 'writes or discards'):
+                installer.check_before_confirmation(self.work)
+            self.assertFalse(evidence.exists())
+            values['other']['unmap_operations'] = 0
+            installer.check_before_confirmation(self.work)
+            self.assertEqual(json.loads(evidence.read_text()), counters())
+            with self.assertRaises(FileExistsError):
+                installer.check_before_confirmation(self.work)
+
+    def test_stops_rejected_guest_before_querying_writes(self):
+        log = self.work / 'reject.serial.log'
+        log.write_bytes(installer.MEDIA_REJECTED + b'\r\n')
+        proc = Mock(spec=sp.Popen, **{'poll.return_value': None, 'wait.return_value': 0})
+        order = []
+
+        @contextmanager
+        def qmp(work):
+            self.assertEqual(work, self.work)
+
+            def command(name):
+                order.append(name)
+                if name == 'query-blockstats':
+                    return qemu_stats(counters())
+
+            yield command
+
+        with patch.object(installer, 'qmp', qmp), patch('sys.stdout', new=StringIO()):
+            installer.reject(self.work, proc, log, timeout=1)
+        self.assertEqual(order, ['stop', 'query-blockstats', 'quit'])
+        proc.wait.assert_called_once_with(timeout=10)
+
+    def test_qemu_is_offline_and_boot_has_no_iso(self):
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        image = self.work / 'installer,lab.iso'
+        with patch.object(installer, 'locate_firmware', return_value=firmware):
+            installed = installer.qemu_command(None, 2304, 'boot.log', 'none')
+            accelerated = installer.qemu_command(None, 2304, 'boot.log', 'gtk', virgl=True)
+            live = installer.qemu_command(image, 2304, 'install.log', 'none')
+        for args in (installed, accelerated, live):
+            self.assertIn('-nodefaults', args)
+            self.assertEqual(args[args.index('-nic') + 1], 'none')
+            self.assertNotIn('-fw_cfg', args)
+        for args in (installed, accelerated):
+            self.assertFalse(any('id=iso' in arg for arg in args))
+        self.assertIn('virtio-vga,romfile=', live)
+        self.assertIn('virtio-vga-gl,romfile=', accelerated)
+        self.assertEqual(accelerated[accelerated.index('-display') + 1], 'gtk,gl=on')
+        escaped = str(image).replace(',', ',,')
+        self.assertIn(f'if=none,id=iso,format=raw,file={escaped},readonly=on', live)
+
+    def test_sampler_is_an_opt_in_firmware_file_for_installed_boots_only(self):
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        sampler = self.work / 'lab,copy' / 'measure.py'
+        sampler.parent.mkdir()
+        sampler.write_bytes(installer.SAMPLER.read_bytes())
+        with patch.object(installer, 'locate_firmware', return_value=firmware), \
+                patch.object(installer, 'SAMPLER', sampler):
+            plain = installer.qemu_command(None, 2304, 'boot.log', 'gtk', virgl=True)
+            args = installer.qemu_command(None, 2304, 'boot.log', 'gtk', virgl=True, with_sampler=True)
+            start = args.index('-fw_cfg')
+            self.assertEqual(args[start + 1], 'name=opt/org.korsi/measure.py,file=' +
+                             str(sampler).replace(',', ',,'))
+            self.assertEqual(args[:start] + args[start + 2:], plain)
+            with self.assertRaisesRegex(ValueError, 'installed boots'):
+                installer.qemu_command(self.work / 'installer.iso', 2304, 'install.log', 'none',
+                                       with_sampler=True)
+            sampler.unlink()
+            with self.assertRaisesRegex(ValueError, 'regular file'):
+                installer.qemu_command(None, 2304, 'boot.log', 'none', with_sampler=True)
+            sampler.symlink_to(__file__)
+            with self.assertRaisesRegex(ValueError, 'regular file'):
+                installer.qemu_command(None, 2304, 'boot.log', 'none', with_sampler=True)
+
+    def test_instruction_counted_clock_uses_single_threaded_tcg(self):
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        image = self.work / 'installer.iso'
+        with patch.object(installer, 'locate_firmware', return_value=firmware):
+            default = installer.qemu_command(image, 2304, 'install.log', 'none')
+            timed = installer.qemu_command(image, 2304, 'install.log', 'none', icount=True)
+        self.assertEqual(default[default.index('-accel') + 1], 'tcg,thread=multi')
+        self.assertNotIn('-icount', default)
+        self.assertEqual(timed[timed.index('-accel') + 1], 'tcg,thread=single')
+        self.assertEqual(timed[timed.index('-icount') + 1], 'shift=0,align=off,sleep=on')
+        self.assertEqual(timed[timed.index('-rtc') + 1], 'clock=vm')
+        self.assertEqual(timed[timed.index('-nic') + 1], 'none')
+
+    def test_file_backed_ram_uses_the_private_work_directory_without_an_extra_disk(self):
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        with patch.object(installer, 'locate_firmware', return_value=firmware):
+            for image in (None, self.work / 'install.iso'):
+                args = (image, 1792, 'serial.log', 'none')
+                default = installer.qemu_command(*args)
+                mapped = installer.qemu_command(*args, file_ram=True)
+                self.assertNotIn('-object', default)
+                self.assertEqual(mapped[mapped.index('-machine') + 1], 'q35,memory-backend=ram')
+                start = mapped.index('-object')
+                self.assertEqual(mapped[start + 1], 'memory-backend-file,id=ram,size=1792M,mem-path=.,'
+                                                     'share=on,discard-data=on,dump=off')
+                del mapped[start:start + 2]
+                mapped[mapped.index('-machine') + 1] = 'q35'
+                self.assertEqual(mapped, default)
+
+    def test_storage_counts_btrfs_subvolumes_once(self):
+        data = {'/': ('/dev/vda3', 'btrfs', 1300), '/home': ('/dev/vda3', 'btrfs', 1301),
+                '/boot': ('/dev/vda2', 'ext4', 110), '/boot/efi': ('/dev/vda1', 'vfat', 9)}
+
+        def findmnt(command, timeout):
+            self.assertEqual(command[0], 'findmnt')
+            self.assertIn('--nofsroot', command)
+            self.assertIn('--bytes', command)
+            target = command[command.index('--target') + 1]
+            source, fstype, used = data[target]
+            return json.dumps({'filesystems': [{'source': source, 'target': target, 'fstype': fstype,
+                                                'size': 2048, 'used': used, 'avail': 100}]})
+
+        with patch.object(measure.sp, 'check_output', findmnt):
+            report = measure.storage()
+            self.assertEqual(report['used_bytes'], 1419)
+            self.assertEqual([fs['paths'] for fs in report['filesystems']], [['/', '/home'], ['/boot'], ['/boot/efi']])
+            data['/home'] = ('/dev/vda4', 'ext4', 60)
+            self.assertEqual(measure.storage()['used_bytes'], 1479)
+            data['/home'] = ('/dev/vda3', 'ext4', 60)
+            with self.assertRaisesRegex(ValueError, 'Inconsistent'):
+                measure.storage()
+            data['/home'] = ('/dev/vda4', 'ext4', None)
+            with self.assertRaisesRegex(ValueError, 'Missing filesystem statistics'):
+                measure.storage()
+
+    def test_storage_fails_on_unmounted_efi_or_non_device_root(self):
+        row = {'target': '/', 'source': '/dev/vda2', 'fstype': 'ext4', 'size': 99, 'used': 66, 'avail': 32}
+        with patch.object(measure.sp, 'check_output', return_value=json.dumps({'filesystems': [row]})):
+            with self.assertRaisesRegex(ValueError, 'Mount the EFI'):
+                measure.storage()
+        row.update(source='overlay', fstype='overlay')
+        with patch.object(measure.sp, 'check_output', return_value=json.dumps({'filesystems': [row]})):
+            with self.assertRaisesRegex(ValueError, 'installed filesystem'):
+                measure.storage()
+
+    def test_idle_sampler_parses_linux_counters(self):
+        proc = self.work
+        (proc / 'meminfo').write_text('MemTotal: 2176000 kB\nMemFree: 1000 kB\n'
+                                    'MemAvailable: 1900000 kB\nSwapTotal: 1000000 kB\nSwapFree: 998000 kB\n')
+        (proc / 'stat').write_text('cpu 150 2 17 400 1 0 2 4 120 3\ncpu0 50 0 2 180 1 0 1 2 60 1\n')
+        self.assertEqual(measure.memory(proc), {'total_kib': 2176000, 'available_kib': 1900000,
+                                                'used_kib': 276000, 'swap_total_kib': 1000000,
+                                                'swap_used_kib': 2000})
+        self.assertEqual(measure.cpu_work(dict.fromkeys(measure.CPU_FIELDS, 0), measure.cpu(proc)),
+                         {'active_percent': 29.69, 'iowait_percent': 0.17, 'steal_percent': 0.69})
+        (proc / '24').mkdir()
+        stat = proc / '24/stat'
+        tail = 'S 0 0 0 0 0 0 0 0 0 0 14 15 0 0 0 0 0 0 228 0 0'
+        stat.write_text(f'24 (foo ) bar) {tail}\n')
+        rollup = proc / '24/smaps_rollup'
+        rollup.write_text('Rss: 2000 kB\nPss: 123 kB\nPss_Anon: 81 kB\nSwap: 88 kB\nSwapPss: 61 kB\n')
+        self.assertEqual(measure.identity(stat), (228, 29))
+        self.assertEqual(measure.task(proc, 24, 228), {'pss_kib': 123, 'swap_pss_kib': 61, 'ticks': 29})
+        self.assertIsNone(measure.task(proc, 24, 227))
+        rollup.write_text('Pss: 123 kB\nSwap: 99 kB\n')
+        self.assertEqual(measure.task(proc, 24, 228), {'pss_kib': 123, 'swap_pss_kib': None, 'ticks': 29})
+        rollup.unlink()
+        self.assertEqual(measure.task(proc, 24, 228), {'pss_kib': None, 'swap_pss_kib': None, 'ticks': 29})
+        stat.unlink()
+        self.assertIsNone(measure.task(proc, 24, 228))
+
+    def test_missing_measurements_do_not_count_as_zero(self):
+        self.assertEqual(measure.summarize([None, None]), {'samples': 0})
+        self.assertEqual(measure.summarize([None, 0, 42, None]),
+                         {'samples': 2, 'min': 0, 'median': 21, 'max': 42})
+        ticks = dict.fromkeys(measure.CPU_FIELDS, 0)
+        self.assertIsNone(measure.cpu_work(ticks, ticks))
+        self.assertIsNone(measure.cpu_work(dict(ticks, iowait=8), dict(ticks, user=20)))
+        with patch.object(measure, 'identity', return_value=(1, 10)), \
+                patch.object(measure, 'task', side_effect=[{'ticks': 10, 'pss_kib': 30, 'swap_pss_kib': 0},
+                                                           None]):
+            result = measure.measure(Path('/proc'), [24], 2, 0.01)['summary']['processes'][24]
+        self.assertEqual(result['pss_kib']['samples'], 1)
+        self.assertEqual(result['swap_pss_kib']['median'], 0)
+        self.assertIsNone(result['one_cpu_percent'])
+
+    def test_process_group_sums_concurrent_readings_and_skips_partial_totals(self):
+        def reading(pss, swap, ticks):
+            return {'pss_kib': pss, 'swap_pss_kib': swap, 'ticks': ticks}
+
+        rows = [{'seconds': 0, 'processes': {1: reading(100, 0, 1), 2: reading(70, 2, 4)}},
+                {'seconds': 1, 'processes': {1: reading(20, 1, 3), 2: reading(90, None, 6)}},
+                {'seconds': 2, 'processes': {1: reading(45, 2, 5), 2: reading(120, 4, 7)}}]
+        report = measure.process_summary(rows, [1, 2], 100)
+        # The individual medians sum to 135 KiB; the median of the totals is 165.
+        self.assertEqual(report['pss_kib'], {'samples': 3, 'median': 165, 'min': 110, 'max': 170})
+        self.assertEqual(report['swap_pss_kib'], {'samples': 2, 'median': 4, 'min': 2, 'max': 6})
+        self.assertEqual(report['one_cpu_percent'], 3.5)
+        rows[2]['processes'][1] = None
+        report = measure.process_summary(rows, [1, 2], 100)
+        self.assertEqual(report['pss_kib']['median'], 140)
+        self.assertEqual(report['swap_pss_kib']['samples'], 1)
+        self.assertIsNone(report['one_cpu_percent'])
+        self.assertIsNone(measure.process_summary(rows, [], 100))
+
+    def test_idle_sampler_accepts_a_live_process(self):
+        pid = os.getpid()
+        report = measure.measure(Path('/proc'), [pid], 2, 0.02)
+        summary = report['summary']
+        self.assertEqual(len(report['samples']), 2)
+        self.assertEqual(report['interval_seconds'], 0.02)
+        self.assertGreater(report['online_cpus'], 0)
+        self.assertEqual(summary['selected_processes'], summary['processes'][pid])
+        self.assertGreater(summary['seconds'], 0)
+        self.assertEqual(summary['used_kib']['samples'], 2)
+        self.assertGreaterEqual(summary['processes'][pid]['one_cpu_percent'], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

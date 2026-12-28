@@ -1,0 +1,70 @@
+#version=F45
+text
+url --url=file:///run/install/repo
+lang en_US.UTF-8
+keyboard --vckeymap=us --xlayouts=us
+timezone Etc/UTC --utc
+timesource --ntp-disable
+rootpw --lock
+selinux --enforcing
+firewall --enabled
+firstboot --disable
+shutdown
+
+%packages --nocore --exclude-weakdeps
+@^korsi-desktop-environment
+%end
+
+%pre --interpreter=/usr/bin/bash --erroronfail --log=/tmp/pre-anaconda-logs/korsi-verify.log
+set -euo pipefail
+export LC_ALL=C
+work=
+finish() {
+    local status=$?
+    if (( status != 0 )); then
+        echo 'KORSI_MEDIA_REJECTED (see /tmp/pre-anaconda-logs/korsi-verify.log)' > /dev/console
+    fi
+    if [[ -n $work ]]; then rm -rf -- "$work"; fi
+}
+trap finish EXIT
+cd /run/install/repo
+mount=$(findmnt --noheadings --raw --output SOURCE,FSTYPE,OPTIONS --mountpoint "$PWD")
+read -r device filesystem options <<< "$mount"
+if [[ $filesystem != iso9660 || ,$options, != *,ro,* ]]; then
+    echo "Korsi needs read-only ISO9660 installation media: $mount" >&2
+    exit 1
+fi
+printf 'Korsi installation source: %s on %s (%s, %s)\n' "$device" "$PWD" "$filesystem" "$options"
+sha256sum --strict --quiet --check - <<'KORSI_CHECKSUMS'
+@CHECKSUMS@
+KORSI_CHECKSUMS
+work=$(mktemp -d /run/korsi-rpm.XXXXXXXX)
+cp -- verify/rpmkeys "$work/rpmkeys"
+chmod 0700 "$work/rpmkeys"
+verify() {
+    local key=$1 db
+    shift
+    db=$(mktemp -d "$work/db.XXXXXXXX")
+    "$work/rpmkeys" --dbpath "$db" --import "$key"
+    "$work/rpmkeys" --dbpath "$db" --define '_pkgverify_level all' -K "$@"
+}
+verify verify/fedora45.asc @FEDORA_RPMS@
+verify verify/korsi-local.asc @KORSI_RPMS@
+echo KORSI_MEDIA_VERIFIED | tee /dev/console
+%end
+
+%post --nochroot --interpreter=/usr/bin/bash --erroronfail
+set -euo pipefail
+export LC_ALL=C
+work=$(mktemp -d /run/korsi-inventory.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+chroot /mnt/sysroot /usr/bin/rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' > "$work/packages"
+awk '!/^gpg-pubkey\./' "$work/packages" | sort > "$work/inventory"
+comm --check-order -3 /run/install/repo/packages.txt "$work/inventory" > "$work/diff"
+if [ -s "$work/diff" ]; then
+    echo 'The installed RPM inventory differs from the pinned repository.' >&2
+    cat "$work/diff" >&2
+    exit 1
+fi
+echo KORSI_INSTALLATION_VERIFIED | tee /dev/console
+%end

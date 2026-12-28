@@ -1,5 +1,143 @@
-# Image builds
+# Offline Fedora 45 installer
 
-Reserved for the future Fedora 45 x86-64 UEFI live image. Korsi runs inside an existing graphical session, either as a preview or in nested Niri. There is no installer, bootable image or disk-writing script in this directory. The boot and installer SVGs in [assets/brand](../assets/brand/) are design assets.
+This experimental image installs Fedora 45 and Lahaf Studio in a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies the Studio application and the optional `korsi session` command.
 
-Image work starts with a reproducible package manifest and isolated virtual-machine boot and rollback tests. See the [integration gates](../docs/roadmap.md).
+**Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
+
+## Prepare the cache and build offline
+
+From the repository root, use a regular user account. Prepare the two unsigned release-1 RPMs using the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds), then sign copies using [`sign-test`](../packaging/README.md#disposable-uefi-lifecycle-test). Use the same cache for the image inputs. The input tool needs Python 3.12+ with `hawkey`, GnuPG and RPM tools. The image builder also needs `rpm2cpio`, `cpio`, `xorriso`, `createrepo_c`, `mkfs.fat` and `mtools`.
+
+The tested app RPM was built from source commit `989c40664518debff16b4a105030077cdd5be319`, before the [launcher selection fix](../docs/testing.md#application-menus) and the installer sources were added. To reproduce that unsigned RPM, build the source archive from that commit with `SOURCE_DATE_EPOCH=1798329600`, then pass it to the RPM builder with `--source`. Its SHA-256 is `058cb2d779ee97c4c56299cea2632b372c313de8b43f415552ec04cc540f62f9`. To test the latest source, build both application releases from the current checkout and expect different digests.
+
+```sh
+cache=build/fedora45
+a="$cache/build-a"
+python3 -B iso/image_inputs.py --cache "$cache" --fetch
+```
+
+Omit `--fetch` to verify an existing cache without networking. The tool checks the Fedora netinst image against Fedora's signed checksum, resolves the installed package set against the [pinned release metadata](../packaging/fedora/inputs.json) with weak dependencies disabled, and verifies RPM signatures and digests. The [installer pins](inputs.json) record the netinst image, the requested packages and the SHA-256 of the exact package lock. The ISO uses unmodified Fedora boot and stage2 binaries and includes their notices.
+
+Build twice with the same tools and **the same signed RPM copies**. Each `sign-test` run generates a fresh key and signatures. Use new output directories.
+
+```sh
+iso=korsi-0.4.0-dev.3-fedora45-x86_64-uefi-lab.iso
+for run in a b; do
+  python3 -B iso/image.py --cache "$cache" --signed "$cache/signed" \
+    --app "$a/korsi-0.4.0~dev.3-1.fc45.x86_64.rpm" \
+    --runtime "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm" \
+    "$cache/installer-$run" || exit 1
+done
+for file in "$iso" SHA256SUMS packages.txt packages.tsv buildinfo.json; do
+  cmp "$cache/installer-a/$file" "$cache/installer-b/$file" || exit 1
+done
+(cd "$cache/installer-a" && sha256sum --check SHA256SUMS)
+```
+
+`buildinfo.json` records the Fedora inputs, test key fingerprint, unsigned and signed Korsi package digests, inventory digest and ISO digest. `packages.txt` records the expected `name.arch` and epoch, version and release of each installed package. The host-side `packages.tsv` lists the source RPM and license tags, ISO path, SHA-256, RPM file size and logical installed size for each package. Use it to start a source and license review. `SHA256SUMS` covers the ISO and all three reports. The ISO has a UEFI El Torito entry and an EFI system partition. Legacy BIOS and Secure Boot are outside this test.
+
+See the [testing record](../docs/testing.md#fedora-45-rpm-and-installer-validation) for the pinned digests and validation scope.
+
+### Compare optional applications
+
+To reproduce the [file manager and image viewer size estimates](../docs/testing.md#files-and-images), prepare the optional Fedora cache once, then compare the three selections offline:
+
+```sh
+python3 -B packaging/fedora/inputs.py --cache "$cache" --fetch candidates
+python3 -B iso/image_inputs.py --cache "$cache" --compare-apps
+```
+
+The JSON lists each selection's extra RPMs, compressed bytes (`rpm_bytes`) and logical installed bytes (`logical_bytes`). Each comparison keeps the pinned installer packages, checks the additional packages against the candidate lock and verifies their signatures. Shared dependencies count once within a selection. The comparison leaves the ISO, package locks and application defaults unchanged.
+
+## Test installation on disposable disks
+
+Install QEMU, `qemu-img`, x86-64 OVMF, `sfdisk` and `mke2fs`. Set `OVMF_CODE` and `OVMF_VARS` together if the firmware is installed outside the usual paths. The [VM harness](vm_test.py) uses software emulation and gives the guest two new disks and no network adapter. Use short, new work paths for the local sockets. The 20 GiB target is sparse; the second disk contains a filesystem and a preservation marker.
+
+The GRUB menu is on the firmware console. **Install Korsi on Fedora 45** uses the display. The QEMU harness selects **Install Korsi on Fedora 45 (serial console)** with the virtual keyboard so it can verify Anaconda's output on `ttyS0`.
+
+On a heavily contended software emulation host, run one guest at a time. If Anaconda times out starting its services, retry in a fresh work directory with `--icount` before `install` or `reject`. This switches to single-threaded TCG and an instruction-counted guest clock. `--timeout` sets the wait in host seconds; the default is 3,600. Use the default clock mode for installed guest measurements and record the emulator and host conditions.
+
+If the host is short on RAM and swap, `--file-ram` lets QEMU back guest RAM with a temporary file in the private VM directory. Use a local disk with enough free space for guest RAM as well as the disk images. QEMU unlinks this file after opening it; memory contents can reach host storage during the test. Use only disposable accounts and data. This option can increase disk I/O and affect timings, so record it with the test conditions.
+
+```sh
+media="$cache/installer-a/$iso"
+work=build/korsi-install
+python3 -B iso/vm_test.py install "$media" "$work"
+```
+
+In a second local terminal, attach to the serial console once the harness prints the socket instructions. Press **Ctrl+]** to detach. The serial log keeps the output from before you attached.
+
+```sh
+python3 -B iso/vm_test.py attach "$work"
+```
+
+1. Wait for the Anaconda summary. The Kickstart checks that the source is mounted read-only as ISO9660, compares the RPM and repository file digests, and verifies Fedora and Korsi RPM signatures in separate keyrings. `KORSI_MEDIA_VERIFIED` in `install.serial.log` records success. A failed check stops installation in `%pre`; see `/tmp/pre-anaconda-logs/korsi-verify.log` in the guest.
+2. Open **Installation Destination**. Choose only the empty **20 GiB** disk and leave the **512 MiB** disk unchecked. Select **Use Free Space**, then review the **Btrfs** scheme. In **User creation**, enable **Create user**, set a user name, enable **Use password**, enter the password twice and check **Administrator**. In the summary, check that the source and software selection are ready, the administrator will be created and Anaconda is waiting for **b**.
+3. Before pressing **b**, run `python3 -B iso/vm_test.py check-writes "$work"` in another terminal. The command records zero writes and discards on both disks in `before-install.json`. Stop if it fails. Press **b** only after reviewing the target and the summary.
+4. Wait for installation. Anaconda compares the installed inventory with `packages.txt`, excluding RPM key records. When Anaconda shows **Installation complete. Press ENTER to quit**, press **Enter** to let the Kickstart power the guest off. The harness requires both verification messages, clean poweroff, a changed target disk and an unchanged hash for the unselected disk. It writes `install.passed` after those checks.
+
+### Reject altered media
+
+```sh
+python3 -B iso/vm_test.py corrupt "$media" "$cache/installer-altered.iso"
+python3 -B iso/vm_test.py reject "$cache/installer-altered.iso" build/korsi-reject
+```
+
+The first command makes a copy and changes one byte in the Korsi RPM. The second requires the live `%pre` rejection message, zero guest writes and discards, and identical hashes for both disks. Keep `reject.serial.log` as evidence. The ISO digest is useful for comparing trusted builds and detecting changes in transit. The checks embedded in the ISO begin only after trusted boot media is selected; they do not authenticate the entire ISO.
+
+### Boot with the ISO detached
+
+```sh
+python3 -B iso/vm_test.py --display gtk --virgl boot "$work"
+```
+
+The guest boots the installed target with no ISO or network adapter. This graphics test uses QEMU's GTK and OpenGL support with VirGL. Use a QEMU build with those modules and a working OpenGL context on the host. For a console-only check, omit `--virgl`. Log in on the VGA console and verify the installed RPM inventory:
+
+```sh
+rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' |
+  LC_ALL=C awk '!/^gpg-pubkey\./' | LC_ALL=C sort | sha256sum
+```
+
+Compare the digest with `sha256sum "$cache/installer-a/packages.txt"` on the host. Then run `niri-session` in the guest. Press **Super+D**, type **Lahaf Studio**, and open it. To open Foot, use **Super+D** and search for **Foot**. From Foot you can run `korsi` to open Studio, or `korsi session` to open the separate nested desktop.
+
+The lab image preserves Fedora's Niri defaults. The default configuration attempts to start Waybar and binds **Super+T** to Alacritty; the image supplies Fuzzel and Foot. This image uses console login and installs no display manager. Quit Niri with **Super+Shift+E**, confirm with **Enter**, and run `systemctl poweroff` from the console. To capture the current display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`.
+
+### Measure the installed guest
+
+For a measurement run, add `--with-sampler` **after** `boot` on the host:
+
+```sh
+python3 -B iso/vm_test.py --display gtk --virgl boot --with-sampler "$work"
+```
+
+This exposes only [`measure.py`](measure.py) through a read-only QEMU firmware entry and prints its SHA-256. The guest still has two disks, no ISO and no network adapter. The script runs only when you start it. Inside the guest, copy it to a private runtime directory and compare its digest with the host output before running it:
+
+```sh
+sudo modprobe qemu_fw_cfg
+lab=$(mktemp -d "$XDG_RUNTIME_DIR/korsi-lab.XXXXXXXX")
+sudo cat /sys/firmware/qemu_fw_cfg/by_name/opt/org.korsi/measure.py/raw > "$lab/measure.py"
+sha256sum "$lab/measure.py"
+```
+
+After first login, record the installed filesystems and startup phases. Count each distinct filesystem once; Fedora's Btrfs `/` and `/home` can share the same storage. Keep these numbers separate from [ISO and RPM sizes](../docs/testing.md#image-and-package-measurements).
+
+```sh
+lsblk -o NAME,SIZE,FSTYPE,UUID,MOUNTPOINTS
+findmnt -n -o SOURCE,UUID,FSTYPE -T /home
+df -B1 --output=source,fstype,size,used,avail,target / /home /boot /boot/efi
+python3 -IB "$lab/measure.py" --storage
+systemd-analyze time
+```
+
+`--storage` reports the first `findmnt` reading for each device across those four paths, omitting Btrfs subvolume suffixes. Compare the devices with `lsblk` and the byte counts with `df`. This check assumes the lab's single installation disk and a mounted EFI system partition. The total includes other data on the same filesystems.
+
+For an idle Niri session, dismiss the help overlay and close application windows. In a separate guest serial login as the same user, set `lab` to the private directory printed by `echo "$lab"` in the original shell. Identify the compositor, allow 30 seconds to settle and take 31 readings one second apart. Use `--pid` once per process; omit it to sample only whole-system counters. For a nested Korsi test record the outer session separately and select the inner Niri, private Quickshell and `korsi-core` processes.
+
+```sh
+ps -u "$USER" -o pid,comm,args | grep -E 'niri|quickshell|korsi-core'
+pid=$(systemctl --user show niri.service -p MainPID --value)
+sleep 30
+python3 -IB "$lab/measure.py" --pid "$pid" > "$lab/idle-niri.json"
+```
+
+Record the QEMU version, CPU and clock mode, RAM, renderer, output size and scale, open windows, PIDs, sample interval and host load. Whole-guest CPU includes the sampler. Process CPU is relative to one CPU. `summary.processes` reports each PID, and `summary.selected_processes` sums the selected processes at each reading before computing the medians. An incomplete total is excluded for that metric. Check the sample counts and the actual elapsed time before using any result. See [measurement definitions and limitations](../docs/testing.md#image-and-package-measurements). Save any results before powering off; the runtime directory is temporary.

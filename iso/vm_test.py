@@ -1,0 +1,384 @@
+"""Run the installer on new disposable disks in an offline x86-64 OVMF guest."""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import socket
+import subprocess as sp
+import sys
+import termios
+import time
+import tty
+
+from image_inputs import require
+from image import ARCH, RELEASE, VERSION
+from inputs import digest
+from vm import locate_firmware
+
+TARGET = 'install.qcow2'
+OTHER = 'keep.raw'
+CONSOLE = 'console.sock'
+MONITOR = 'qmp.sock'
+VARS = 'uefi-vars.fd'
+SAMPLER = Path(__file__).resolve().with_name('measure.py')
+SAMPLER_ITEM = 'opt/org.korsi/measure.py'
+SERIAL_ENTRY = b'Install Korsi on Fedora 45 (serial console)'
+MEDIA_VERIFIED = b'KORSI_MEDIA_VERIFIED'
+MEDIA_REJECTED = b'KORSI_MEDIA_REJECTED (see /tmp/pre-anaconda-logs/korsi-verify.log)'
+INSTALLATION_VERIFIED = b'KORSI_INSTALLATION_VERIFIED'
+PRECONFIRMATION = 'before-install.json'
+DISK_DEVICES = ('target', 'other')
+WRITE_FIELDS = ('wr_operations', 'wr_bytes', 'unmap_operations', 'unmap_bytes', 'wr_highest_offset')
+
+
+def create_disk_files(work):
+    work.mkdir(parents=True, mode=0o700)
+    _, vars_ = locate_firmware()
+    shutil.copyfile(vars_, work / VARS)
+    sp.run(['qemu-img', 'create', '-q', '-f', 'qcow2', work / TARGET, '20G'], check=True)
+    other = work / OTHER
+    with other.open('xb') as data:
+        data.truncate(512 * 1024**2)
+    sp.run(['sfdisk', '--no-reread', '--no-tell-kernel', '--quiet', other], check=True,
+           input='label: gpt\nunit: sectors\n\nstart=2048, size=524288, type=L, name=Keep\n', text=True)
+    marker = work / 'files'
+    marker.mkdir()
+    (marker / 'KEEP.txt').write_text('This filesystem must survive installation.\n')
+    sp.run(['mke2fs', '-q', '-F', '-t', 'ext4', '-b', '4096', '-L', 'KORSI_KEEP',
+            '-d', marker, '-E', 'offset=1048576', other, '65536'], check=True)
+    (work / 'keep.sha256').write_text(digest(other) + '\n')
+
+
+def unchanged(work):
+    require(digest(work / OTHER) == (work / 'keep.sha256').read_text().strip(),
+            'The unselected disk changed')
+
+
+def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with_sampler=False,
+                 file_ram=False):
+    code, _ = locate_firmware()
+    args = ['qemu-system-x86_64']
+    if directory := os.environ.get('QEMU_DATA_DIR'):
+        args += ['-L', directory]
+    graphics = 'virtio-vga-gl' if virgl else 'virtio-vga'
+    display = display + ',gl=on' if virgl else display
+    accel = 'tcg,thread=single' if icount else 'tcg,thread=multi'
+    machine = 'q35'
+    if file_ram:
+        # The VM's working directory is private. Passing a directory lets QEMU
+        # unlink its temporary RAM file as soon as the mapping is created.
+        machine += ',memory-backend=ram'
+        args += ['-object', f'memory-backend-file,id=ram,size={memory}M,mem-path=.,'
+                 'share=on,discard-data=on,dump=off']
+    args += ['-nodefaults', '-no-user-config', '-machine', machine, '-accel', accel,
+             '-cpu', 'max', '-smp', '2', '-m', str(memory), '-display', display, '-monitor', 'none',
+             '-nic', 'none', '-no-reboot', '-device', f'{graphics},romfile=', '-device', 'virtio-rng-pci',
+             '-chardev', f'socket,id=console,path={CONSOLE},server=on,wait=off,logfile={log}',
+              '-serial', 'chardev:console', '-qmp', f'unix:{MONITOR},server=on,wait=off']
+    if icount:
+        args += ['-icount', 'shift=0,align=off,sleep=on', '-rtc', 'clock=vm']
+    if with_sampler:
+        require(image is None, 'The sampler is only available on installed boots')
+        require(SAMPLER.is_file() and not SAMPLER.is_symlink(), f'Missing regular file: {SAMPLER}')
+        # A read-only firmware item, without mounting a host directory or adding a disk.
+        file = str(SAMPLER).replace(',', ',,')
+        args += ['-fw_cfg', f'name={SAMPLER_ITEM},file={file}']
+
+    def drive(name, path, fmt, device, suffix='', readonly=False):
+        file = str(path).replace(',', ',,')
+        read = ',readonly=on' if readonly else ''
+        args.extend(['-drive', f'if=none,id={name},format={fmt},file={file}{read}',
+                     '-device', f'{device},drive={name}{suffix}'])
+
+    file = str(code.resolve()).replace(',', ',,')
+    args += ['-drive', f'if=pflash,unit=0,format=raw,readonly=on,file={file}',
+             '-drive', f'if=pflash,unit=1,format=raw,file={VARS}']
+    drive('target', TARGET, 'qcow2', 'virtio-blk-pci', ',serial=KORSI-INSTALL,bootindex=2')
+    drive('other', OTHER, 'raw', 'virtio-blk-pci', ',serial=KORSI-KEEP')
+    if image:
+        drive('iso', image, 'raw', 'ide-cd', ',bus=ide.1,bootindex=1', readonly=True)
+    return args
+
+
+@contextmanager
+def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_sampler=False,
+          file_ram=False):
+    with (work / '.guest.lock').open('ab') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(f'The test guest is already running in {work}') from None
+        for name in (CONSOLE, MONITOR):
+            (work / name).unlink(missing_ok=True)
+        log = f'{tag}.serial.log'
+        (work / log).unlink(missing_ok=True)
+        command = qemu_command(image, memory, log, display, virgl=virgl, icount=icount,
+                               with_sampler=with_sampler, file_ram=file_ram)
+        try:
+            with (work / f'{tag}.qemu.log').open('wb') as diagnostics:
+                proc = sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=diagnostics, stderr=sp.STDOUT)
+                try:
+                    yield proc, work / log
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=10)
+                        except sp.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+        finally:
+            for name in (CONSOLE, MONITOR):
+                (work / name).unlink(missing_ok=True)
+
+
+def console(work, path=CONSOLE):
+    client = socket.socket(socket.AF_UNIX)
+    try:
+        client.connect(str(work / path))
+    except BaseException:
+        client.close()
+        raise
+    return client
+
+
+@contextmanager
+def qmp(work):
+    with console(work, MONITOR) as client:
+        client.settimeout(10)
+        with client.makefile('rb') as stream:
+            require('QMP' in json.loads(stream.readline()), 'Missing QEMU monitor greeting')
+
+            def command(name, **arguments):
+                request = {'execute': name, 'arguments': arguments, 'id': name}
+                client.sendall((json.dumps(request) + '\r\n').encode())
+                for line in stream:
+                    response = json.loads(line)
+                    if response.get('id') == name:
+                        require('return' in response, f'QEMU monitor: {response.get("error")}')
+                        return response['return']
+                raise EOFError(f'No QEMU monitor reply for {name}')
+
+            command('qmp_capabilities')
+            yield command
+
+
+def require_zero_writes(result):
+    require(isinstance(result, dict) and result.keys() == set(DISK_DEVICES) and
+            all(isinstance(row, dict) and row.keys() == set(WRITE_FIELDS) and
+                all(type(value) is int for value in row.values()) for row in result.values()),
+            'Expected QEMU write and discard counters for both guest disks')
+    require(all(value == 0 for row in result.values() for value in row.values()),
+            'A guest disk has already received writes or discards')
+
+
+def zero_writes(command):
+    stats = {node.get('device'): node['stats'] for node in command('query-blockstats')}
+    result = {name: {field: stats.get(name, {}).get(field) for field in WRITE_FIELDS}
+              for name in DISK_DEVICES}
+    require_zero_writes(result)
+    print(json.dumps(result, sort_keys=True), flush=True)
+    return result
+
+
+def check_before_confirmation(work):
+    log = work / 'install.serial.log'
+    require(verified(log, MEDIA_VERIFIED), 'Wait for Anaconda to verify the media')
+    with qmp(work) as command:
+        result = zero_writes(command)
+    with (work / PRECONFIRMATION).open('x', encoding='utf-8') as evidence:
+        json.dump(result, evidence, indent=2, sort_keys=True)
+        evidence.write('\n')
+
+
+def screenshot(work, path):
+    with qmp(work) as command:
+        command('screendump', filename=str(path.resolve()))
+
+
+def select_serial(work, proc, log):
+    start = time.monotonic()
+    # OVMF mirrors its firmware console to the emulated serial port. Use its
+    # virtual keyboard to select the entry before GRUB's default boots.
+    while time.monotonic() - start < 180 and proc.poll() is None:
+        if log.is_file() and SERIAL_ENTRY in log.read_bytes():
+            with qmp(work) as command:
+                for key in ('down', 'ret'):
+                    command('send-key', keys=[{'type': 'qcode', 'data': key}], **{'hold-time': 80})
+                    time.sleep(0.2)
+            print('Selected the serial GRUB entry.', flush=True)
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f'Did not see the GRUB menu on the OVMF console; see {log}')
+
+
+def corrupt(image, altered):
+    member = f'/Packages/k/korsi-{VERSION.replace("-", "~")}-1.fc{RELEASE}.{ARCH}.rpm'
+    layout = sp.check_output(['xorriso', '-indev', image, '-find', member, '-exec', 'report_lba', '--'],
+                             text=True, env=dict(os.environ, LC_ALL='C'))
+    extents = re.findall(r'^File data lba:\s*0\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,',
+                         layout, re.M)
+    require(len(extents) == 1, f'Expected an ISO file extent for {member}')
+    block, blocks, size = map(int, extents[0])
+    position = 30000
+    require(position < size <= blocks * 2048, 'Unexpected application RPM size')
+    offset = block * 2048 + position
+    with image.open('rb') as source:
+        require(offset < os.fstat(source.fileno()).st_size, 'RPM extent exceeds image size')
+        with altered.open('xb+') as output:
+            shutil.copyfileobj(source, output)
+            output.seek(offset)
+            byte = output.read(1)[0]
+            output.seek(offset)
+            output.write(bytes([byte ^ 1]))
+    altered.chmod(0o444)
+    print(f'Changed one byte in {member} at ISO offset {offset}; wrote {altered}')
+
+
+def attach(work):
+    """Forward an interactive local terminal to a running guest's serial port."""
+    fd = sys.stdin.fileno()
+    prev = termios.tcgetattr(fd)
+    with console(work) as client:
+        try:
+            tty.setraw(fd)
+            while True:
+                ready, _, _ = select.select([fd, client], [], [])
+                if fd in ready:
+                    keys = os.read(fd, 1024)
+                    if not keys or b'\x1d' in keys:  # Ctrl+]
+                        break
+                    client.sendall(keys)
+                if client in ready:
+                    data = client.recv(65536)
+                    if not data:
+                        break
+                    sys.stdout.buffer.write(data)
+                    sys.stdout.buffer.flush()
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, prev)
+
+
+def poweroff(proc, log, timeout):
+    code = proc.wait(timeout=timeout)
+    require(code == 0 and log.is_file() and b'reboot: Power down' in log.read_bytes(),
+            f'Expected a clean poweroff (QEMU {code}); see {log} and the QEMU log')
+
+
+def verified(log, marker):
+    return log.is_file() and marker in (line.strip() for line in log.read_bytes().splitlines())
+
+
+def reject(work, proc, log, timeout):
+    start = time.monotonic()
+    position = 0
+    pending = b''
+    while time.monotonic() - start < timeout and proc.poll() is None:
+        if log.is_file():
+            with log.open('rb') as data:
+                data.seek(position)
+                pending += data.read()
+                position = data.tell()
+            lines = pending.split(b'\n')
+            pending = lines.pop()
+            if any(MEDIA_REJECTED == line.strip() for line in lines):
+                require(not verified(log, MEDIA_VERIFIED), 'Altered media passed verification')
+                with qmp(work) as command:
+                    command('stop')
+                    zero_writes(command)
+                    command('quit')
+                require(proc.wait(timeout=10) == 0, 'QEMU failed to stop the rejection guest')
+                return
+        time.sleep(0.5)
+    raise RuntimeError(f'Did not observe an early rejection; see {log}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--memory', type=int, default=2304, help='guest RAM in MiB')
+    parser.add_argument('--timeout', type=int, default=3600, help='host seconds per guest')
+    parser.add_argument('--display', choices=('none', 'gtk', 'sdl'), default='none',
+                        help='QEMU display; use gtk or sdl for the VGA console')
+    parser.add_argument('--virgl', action='store_true',
+                        help='enable OpenGL for the installed Niri guest (requires gtk or sdl)')
+    parser.add_argument('--icount', action='store_true',
+                        help='use an instruction-counted guest clock on slow emulation hosts')
+    parser.add_argument('--file-ram', action='store_true',
+                        help='back guest RAM with a temporary file in the VM work directory')
+    actions = parser.add_subparsers(dest='action', required=True)
+    install = actions.add_parser('install', help='boot the serial installer with two new disposable disks')
+    altered = actions.add_parser('reject', help='require the serial installer to reject altered media')
+    corrupt_media = actions.add_parser('corrupt', help='copy the ISO and change one byte in the app RPM')
+    corrupt_media.add_argument('original', type=Path)
+    corrupt_media.add_argument('copy', type=Path)
+    for action in (install, altered):
+        action.add_argument('image', type=Path)
+    shot = actions.add_parser('screenshot', help='save the screen of the running test guest as PPM')
+    shot.add_argument('file', type=Path)
+    boot = actions.add_parser('boot', help='boot without the ISO')
+    boot.add_argument('--with-sampler', action='store_true',
+                      help='expose iso/measure.py read-only through QEMU firmware configuration')
+    for action in (install, altered, shot, boot,
+                   actions.add_parser('attach', help='open the serial port of the running test guest'),
+                   actions.add_parser('check-writes', help='check writes before confirming installation')):
+        action.add_argument('work', type=Path)
+    args = parser.parse_args()
+    require(os.geteuid() != 0, 'Run the VM as a regular user')
+    if args.virgl and (args.action != 'boot' or args.display == 'none'):
+        parser.error('--virgl requires boot with --display gtk or --display sdl')
+    if args.action == 'corrupt':
+        return corrupt(args.original, args.copy)
+    work = args.work.resolve()
+    if args.action == 'attach':
+        return attach(work)
+    if args.action == 'screenshot':
+        return screenshot(work, args.file)
+    if args.action == 'check-writes':
+        return check_before_confirmation(work)
+    image = args.image.resolve(strict=True) if args.action in {'install', 'reject'} else None
+    before = None
+    if image:
+        require(image.is_file(), 'Use a local ISO file')
+        create_disk_files(work)
+        before = digest(work / TARGET)
+    else:
+        require((work / 'install.passed').is_file(), 'Complete the interactive installation first')
+        unchanged(work)
+    start = time.monotonic()
+    with_sampler = args.action == 'boot' and args.with_sampler
+    with guest(work, image, args.memory, args.action, args.display, virgl=args.virgl,
+               icount=args.icount, with_sampler=with_sampler, file_ram=args.file_ram) as (proc, log):
+        print(f'Connect to the serial console: {sys.argv[0]} attach {work}\n'
+              f'Log: {log}', flush=True)
+        if with_sampler:
+            print(f'Guest sampler: /sys/firmware/qemu_fw_cfg/by_name/{SAMPLER_ITEM}/raw\n'
+                  f'SHA-256: {digest(SAMPLER)}', flush=True)
+        if image:
+            select_serial(work, proc, log)
+        if args.action == 'reject':
+            reject(work, proc, log, args.timeout)
+        else:
+            poweroff(proc, log, args.timeout)
+    unchanged(work)
+    if args.action == 'reject':
+        require(digest(work / TARGET) == before, 'The target disk changed after early rejection')
+        print('Altered media rejected; both disks unchanged', flush=True)
+        return
+    if image:
+        for marker in (MEDIA_VERIFIED, INSTALLATION_VERIFIED):
+            require(verified(log, marker), f'Missing {marker.decode()}; see {log}')
+        evidence = work / PRECONFIRMATION
+        require(evidence.is_file(), 'Missing the pre-installation disk write check')
+        require_zero_writes(json.loads(evidence.read_text(encoding='utf-8')))
+        require(digest(work / TARGET) != before, 'The target disk is still empty')
+        (work / 'install.passed').touch(exist_ok=False)
+    print(f'Clean poweroff after {time.monotonic() - start:.0f}s; unselected disk unchanged', flush=True)
+
+
+if __name__ == '__main__':
+    main()

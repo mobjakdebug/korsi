@@ -10,6 +10,7 @@ esac
 
 ./tools/catalog.sh --check
 python3 -I tests/launcher.py
+python3 -IB tests/installer.py
 scripts=(korsi tools/*.sh session/*.sh session/bin/korsi-panel packaging/fedora/*.sh)
 for script in "${scripts[@]}"; do bash -n "$script"; done
 if command -v shellcheck &>/dev/null; then shellcheck "${scripts[@]}"; fi

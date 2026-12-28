@@ -9,7 +9,7 @@ Run these commands from the repository root. The checks use disposable configura
 ./tools/build.sh
 ```
 
-- `check.sh` compares the generated QML catalog with the JSON and terminal art, checks Bash syntax and runs ShellCheck when installed. The Rust checks require Cargo, rustfmt and Clippy. The Qt checks default to the `offscreen` platform and software renderer. For just one side, run `./tools/check.sh qml` or `./tools/check.sh rust`.
+- `check.sh` compares the generated QML catalog with the JSON and terminal art, runs the Python launcher and installer harness checks, checks Bash syntax and runs ShellCheck when installed. The Rust checks require Cargo, rustfmt and Clippy. The Qt checks default to the `offscreen` platform and software renderer. For just one side, run `./tools/check.sh qml` or `./tools/check.sh rust`.
 - For Qt Quick tests use Qt 6.8+ with Qt Test, Quick Test, Quick Controls Basic, Templates, Layouts, SVG and WebP. The script looks for `qmltestrunner` on the path, in the optional local prefix and in common Linux Qt 6 directories. It can also run via PySide6 Essentials installed in `.venv` as described in the [quick start](../README.md#start-here).
 - `qmllint` runs with a zero-warning limit when available. For `shell.qml` and `session.qml` it also needs Quickshell type metadata. Set `QS_QML_IMPORT_PATH` to the directory **containing** `Quickshell/qmldir` if the metadata lives outside `build/qt/qml`. The script detects each optional service module separately. `Process.onExited` handlers and `PanelWindow` declarations have local suppressions for Quickshell 0.3.1’s incomplete type metadata. The integration checks exercise these types at runtime.
 - `build.sh` checks the catalog and builds the Rust helper with the locked dependencies. It is required for the Wayland shell and optional for the preview. Cargo can download the crates on first build. Set `CARGO_NET_OFFLINE=true` when they are cached. The launcher uses the installed helper if present. In a source checkout it selects the most recently built matching helper under `CARGO_TARGET_DIR` or `target/`.
@@ -20,11 +20,12 @@ Run these commands from the repository root. The checks use disposable configura
 | [`tst_forma.qml`](../tests/tst_forma.qml) | Font loading and pointer/keyboard control interaction |
 | [`tst_models.qml`](../tests/tst_models.qml) | Catalog, strict JSON, schema migration, grouped edits, bounded history, widget fitting, library limits, rollback, measurement lifecycle, notifications, tasks and calculator grammar |
 | [`tst_desktop.qml`](../tests/tst_desktop.qml) | Preview comparison, dragging, keyboard alternatives, returning to open profile editors, Settings search and conflicts, history, measurement, modal focus, launcher, apps, notes, workspaces, dock positions and compact Studio |
-| [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, gestures, bar and dock, recent documents, notification and device focus, Settings and Studio confirmations, audio preference and hotplug, portal handoff, session actions, lock hints, interrupted scale changes, keyboard navigation and screen removal |
+| [`tst_live.qml`](../tests/tst_live.qml) | Compositor state, gestures, bar and dock, launcher position and focus, catalog refresh during selection, recent documents, notification and device focus, Settings and Studio confirmations, audio preference and hotplug, portal handoff, session actions, lock hints, interrupted scale changes, keyboard navigation and screen removal |
 | [`core/tests/profiles.rs`](../core/tests/profiles.rs) | CLI round trips, version 1 migration, invalid JSON, size limits, permissions, no-overwrite exports, concurrent writers, stale confirmations, staging failures and recovery diagnostics |
 | [`core/tests/session.rs`](../core/tests/session.rs) | XDG app discovery, GIO arguments, dock recovery, XBEL privacy filters, Niri event stream, actions, large IDs, output filtering, scale guard isolation and rollback, accent and shortcut KDL generation |
 | [`core/src/performance.rs`](../core/src/performance.rs) | Linux CPU tick and proportional memory parsing, including missing fields |
 | [`tests/launcher.py`](../tests/launcher.py) | Symlinked installs, private runtime precedence, fallback to Qt, incompatible helpers and Quickshell version checks |
+| [`tests/installer.py`](../tests/installer.py) | Package inventory, optional app costs, GRUB confirmation flags, Kickstart checksums and key selection, serial markers, disk write and discard counters, rejection order, offline boot, guest clock, file-backed RAM, shared Btrfs storage and Linux resource counters |
 
 For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. These are functional checks, not hardware performance measurements.
 
@@ -129,6 +130,169 @@ PATH="$PWD/build/niri-test/target/release:$PATH" ./tools/hotplug-check.sh --niri
 
 This mode drives **Focus display**, **Move window here** and the scale controls by keyboard and checks the result through Niri’s IPC. It disconnects the second output during a trial and verifies that its previous scale returns after a quick reconnection. The test binary accepts output changes over a private pipe. It creates no login session and the backend does not render screenshots. Use both modes for coverage of the compositor’s state and the visible results. [Rust IPC fixtures](../core/tests/session.rs) cover additional failures, including replaced displays and lost replies.
 
+## Fedora 45 RPM and installer validation
+
+The unsigned release-1 application and private Quickshell RPMs and SRPMs matched byte for byte across two offline builds, as did their respective `buildinfo.json` files. We then signed disposable copies for the guest tests. The application RPMs use the source archive from commit `989c406` at epoch `1798329600` (SHA-256 `058cb2d779ee97c4c56299cea2632b372c313de8b43f415552ec04cc540f62f9`). See the [offline RPM build instructions](../packaging/README.md#offline-rpm-builds).
+
+The [signed-package lifecycle](../packaging/README.md#disposable-uefi-lifecycle-test) passed in a disposable Fedora 45 Cloud guest under OVMF with no network adapter. It started with the pinned 448-RPM Cloud inventory, installed and launched Lahaf Studio, upgraded to app release 2, downgraded to release 1, and removed Korsi. It checked the installed inventory, preserved profiles, pins, manually maintained files and login choices, and ran the optional Fedora Niri phase on Sway with a Wayland app. The guest emitted `KORSI_LIFECYCLE_PASS` and powered off cleanly.
+
+Two [offline installer builds](../iso/README.md#prepare-the-cache-and-build-offline) using the same locally signed RPMs produced identical ISOs, `buildinfo.json`, `packages.txt` and `SHA256SUMS`. After adding a host-side `packages.tsv` report we rebuilt with umasks `022` and `077`. Both builds matched the original ISO, inventory and `buildinfo.json` byte for byte. The new report and expanded `SHA256SUMS` also matched each other across the two builds. The host tools included RPM 4.18.2, createrepo_c 0.17.3, xorriso 1.5.6, mkfs.fat 4.2 and mtools 4.0.43.
+
+The image is 1,768,556,544 bytes and contains 492 Fedora RPMs and two Korsi RPMs. It uses a UEFI El Torito boot entry and a GPT EFI partition. The Fedora 45 Kickstart parser accepted the generated file with warnings treated as errors. In the verified Fedora installer runtime, the clean image passed the `%pre` digest and signature checks; a one-byte change in the app RPM failed the digest check. With an empty target root and no network, that runtime's libdnf5 resolved the local Korsi environment to exactly the 494 pinned RPMs.
+
+**Offline package transaction, December 28.** We mounted the ISO and its matching `images/install.img` read-only in a private namespace. We ran the ISO's `%pre`, installed `@^korsi-desktop-environment` with dnf5 5.4.6.0 into a fresh directory on ext4 and ran the ISO's `%post`. We used only the local repository, enabled package signature checking and disabled weak dependencies. All 494 signatures passed. The installed inventory matched `packages.txt` byte for byte, `%post` emitted `KORSI_INSTALLATION_VERIFIED`, and `rpm -V korsi korsi-quickshell` reported no differences. The target had one Wayland session entry, `niri.desktop`, and one Korsi application, Lahaf Studio. Removing just the Korsi application record from this disposable RPM database made `%post` report the missing version and exit unsuccessfully without emitting the success marker.
+
+An initial test wrapper used `install`, which the installer runtime lacks. The repeat used `cp` and `chmod` like the Kickstart. During the transaction RPM reported early group and password file lookup failures and systemd could not preset the absent `systemd-portabled.service`. The transaction completed. This exercise covers package installation and inventory checks. Anaconda's partitioning, bootloader setup and first boot require the VM test.
+
+In a live OVMF guest with two virtual CPUs, 2,304 MiB of RAM and no network adapter, Anaconda 45.30-1.fc45 emitted `KORSI_MEDIA_REJECTED` for the altered ISO during `%pre`. The harness paused QEMU and recorded zero writes and discards on both virtual disks, then stopped QEMU with exit status 0 and verified both disk hashes were unchanged. An earlier run with the default TCG clock timed out activating Anaconda's Services module before `%pre`. The successful retry used QEMU 8.2.2 with the instruction-counted clock; its elapsed host time reflects a heavily contended emulator.
+
+With the clean ISO, live Anaconda emitted `KORSI_MEDIA_VERIFIED`. The host exhausted its memory and swap and killed this QEMU process before disk selection. Both disk hashes still matched their initial values. We started a fresh test with `--icount --file-ram` so the host could reclaim memory through a temporary file. No other guest disks, host directories or network adapters were added.
+
+| Installer artifact | SHA-256 |
+| --- | --- |
+| ISO | `3d1b00414e22666d0a4cf28c09b7749f3864dbc86b3d20061dd66ed98594edf9` |
+| Fedora package lock | `68c48379faa9efbecbd6c01c35e9cd52ca1a5762025e785424a8ef709e0ed361` |
+| Expected installed RPM inventory | `56ad8c1c6e48d14fe41fa4820f0d8a68155bfefb5e51626c56695e4d211d1c58` |
+| `packages.tsv` | `fa41b7ab81ee726e558ac007f6670b28f3c39040b0c603c9bbcd8bbb2abd1fa8` |
+| `buildinfo.json` | `16f1a9f20049c293424f0525156e2de2382aeddceab0231798b55cfa757a945b` |
+
+The ISO and the test signing key are for local use. Rebuilding with a fresh disposable key changes the ISO digest; compare builds made with the same signed RPMs. These checks cover virtual machines. Secure Boot, physical installation and workstation behavior remain unverified.
+
+### Image and package measurements
+
+On 2026-12-27 we measured the ISO, summed the sizes of the signed RPM files and queried each RPM's installed size. The ISO also contains the installer runtime, boot files and repository metadata.
+
+| Packages | RPM files, bytes | Logical installed size, bytes |
+| --- | ---: | ---: |
+| Fedora (492) | 504,996,715 | 1,389,206,088 |
+| Korsi application | 4,023,027 | 5,919,941 |
+| Private Quickshell | 1,603,794 | 8,902,470 |
+| **All 494** | **510,623,536 (487.0 MiB)** | **1,404,028,499 (1.31 GiB)** |
+
+The ISO occupies **1.65 GiB**. The two Korsi packages account for **14.1 MiB** of logical installed files, excluding system dependencies. Filesystem allocation also depends on compression, shared files, generated initramfs images, logs, metadata and caches.
+
+In the **isolated ext4 transaction** above, `du -x -s -B1 /` inside the fresh target reported **1,594,327,040 allocated bytes (1.48 GiB)**. With `--apparent-size` it reported 1,487,429,741 bytes. This includes generated files such as the initramfs, with `/boot` on the same filesystem. It excludes other mounts, the installer's own storage and free space. An installed VM with separate boot partitions and Btrfs needs its own measurements.
+
+The `packages.tsv` records match an independent query of the cached and locally signed RPMs. All 494 records include a license tag and together name 366 distinct source RPMs. This identifies the sources to review; see [distribution requirements](../THIRD_PARTY.md#local-installer-image).
+
+[`iso/measure.py`](../iso/measure.py) samples used RAM (`MemTotal − MemAvailable`), swap and each selected process's share of resident and swapped memory (PSS and SwapPss). Aggregate CPU activity excludes idle, I/O wait and steal; process CPU is relative to one CPU. Missing readings are `null` and excluded from medians. Record the environment, renderer, CPU mode, RAM, process IDs, idle period and sampling interval. The [installed guest instructions](../iso/README.md#measure-the-installed-guest) cover transferring the script offline. For a nested Korsi session, substitute the actual PIDs:
+
+```sh
+python3 -B iso/measure.py --samples 31 --interval 1 \
+  --pid "$NIRI_PID" --pid "$QUICKSHELL_PID" --pid "$CORE_PID" > idle-measurement.json
+```
+
+### Optional desktop workflows
+
+These checks ran in a disposable Fedora 45 Bubblewrap environment on the host, with private D-Bus, AT-SPI and Xvfb. Niri 26.04 provided a 1280 × 800 `winit` output. Mesa and Qt Quick used software rendering with Quickshell 0.3.2 and Qt 6.11.2. The host's two virtual CPUs were heavily contended. Only the installer used QEMU TCG in these experiments. The test environment included additional applications and used local GIO; FUSE, PipeWire and a second sandbox for Glycin were unavailable. We used generated images, copies of Korsi wallpapers and disposable files.
+
+#### Files and images
+
+| [Thunar 4.20.10](images/trial-thunar.webp) | [Ristretto 0.14.0 and Tumbler 4.20.2](images/trial-gallery.webp) |
+| :---: | :---: |
+| [![Two tiled file managers during a drag, with a green outline around the destination](images/trial-thunar.webp)](images/trial-thunar.webp) | [![Three thumbnails on the left and the selected blue checkerboard on the right](images/trial-gallery.webp)](images/trial-gallery.webp) |
+
+**Use Ctrl+C and Ctrl+V to copy.** In two tiled Thunar windows on the same filesystem, this kept identical copies at both paths. A plain left-button drag moved a second file. Shift-drag also moved it when we first selected that file alone. Ctrl+Z in the destination undid a plain drag and restored both folders. Across filesystems, a plain drag copied one file and then, in a separate trial, two selected files. We verified the different filesystem device IDs and checked the filenames and contents on both sides. Thunar's AT-SPI icon view exposed no individual file children, so we used the rendered icon positions.
+
+Three Ctrl-drag attempts **moved** the file, including one where we pressed Ctrl after starting the drag. The Wayland trace offered both copy and move and negotiated move. We undid the move in the late-Ctrl trial.
+
+Two right-button attempts opened the source context menu and **Send To** without starting a drag; the originals stayed in place and the destinations stayed empty. In a third attempt we selected the file first and sent a series of short pointer movements immediately after pressing the right button. This opened a [drop menu](images/trial-thunar-menu.webp) with **Copy Here**, **Move Here** and **Cancel**. Choosing **Copy Here** produced identical files at both paths. Completed runs preserved the directory and PNG associations and created no `mimeapps.list`; the earlier failed trials stopped before those final checks.
+
+Ristretto displayed three distinct Tumbler thumbnails in a vertical gallery. For each generated 320 × 220 PNG we checked the cached thumbnail's dimensions, source URI and visible colors. **Right** rendered the second image; clicking the third thumbnail rendered the third image. These packages remain optional candidates outside the ISO.
+
+**Six WebP wallpapers.** We opened copies of Depth, Dune, Fold, Mist, Orbit and Prism at 2560 × 1440. Tumbler made a 128 × 72 thumbnail with the correct source URI for each one. We used **Right** to reach Dune, Mist and Orbit, and clicked the thumbnails for Fold and Prism. For every selection we compared the cached image, visible thumbnail and main picture with the corresponding original after reducing each to 64 × 36. The mean absolute difference stayed below 3 levels per RGB channel on a 0–255 scale. All six files kept their original names and contents. Directory, PNG and WebP associations stayed unchanged.
+
+[![Ristretto showing Depth at 42.8% with all six Korsi wallpaper thumbnails down the left side](images/trial-wallpapers.webp)](images/trial-wallpapers.webp)
+
+The first run timed out after 60 seconds waiting for Depth's thumbnail. That file appeared later. The next attempt hit the test's 20-second D-Bus activation timeout. We started Tumbler explicitly in the disposable session, waited for its bus name and allowed up to 300 seconds per completed thumbnail. The gallery checks then passed. We repeated the test in a fresh home after the first successful check's shell wrapper failed on exit. The repeat also passed and exited cleanly. Automatic service startup under load still needs testing.
+
+**Dropping an image into the viewer.** We dragged `01 نمونه.png` from Thunar onto the picture in a running Ristretto window. The Wayland trace showed a `text/uri-list` transfer. Ristretto gained focus, opened the green image and showed all three pictures from its folder. **Right** selected the blue image. Both folders retained their original filenames and bytes. Directory, PNG and WebP associations stayed unchanged.
+
+[![Thunar beside Ristretto, with the same green image selected in both windows and three visible thumbnails](images/trial-drop.webp)](images/trial-drop.webp)
+
+In the first attempt Thunar timed out starting Tumbler and showed generic icons. That test stopped before dragging. We retried in a new temporary home, starting Tumbler through D-Bus first and exposing the installer's Noto Sans Arabic font to Fontconfig for Persian text.
+
+For each [optional selection](../iso/README.md#compare-optional-applications), we asked Hawkey to keep all 492 Fedora packages in the installer and add the named applications with weak dependencies disabled. We used the pinned release metadata, verified the additional RPMs against the [candidate lock](../packaging/fedora/inputs.json) and summed their installed size tags. The Thunar and viewer selections shared 29 RPMs. Thunar already pulled in Tumbler and `xfce4-panel`; adding Ristretto to that set required only one additional RPM. All three sets of filenames and byte counts matched an independent calculation.
+
+| Optional selection | Extra RPMs | RPM files | Logical installed size |
+| --- | ---: | ---: | ---: |
+| Thunar | 64 | 19.7 MiB | 83.5 MiB |
+| Ristretto + Tumbler | 30 | 11.4 MiB | 45.3 MiB |
+| All three | 65 | 20.0 MiB | 84.6 MiB |
+
+#### Application menus
+
+| Korsi · Alt+Space | Fedora Niri · Fuzzel 1.14.1 |
+| :---: | :---: |
+| [![Dark launcher over Fold with a search field, Applications and Recent tabs, rows and pins](images/trial-launcher.webp)](images/trial-launcher.webp) | [![Centered cream Fuzzel list with a search prompt, icons and Lahaf Studio](images/trial-fuzzel.webp)](images/trial-fuzzel.webp) |
+| 572 × 474 at (354, 172) | 382 × 386 at (449, 207) |
+
+Coordinates give the top-left corner in pixels. **Korsi** centers the rounded panel horizontally. [PanelScene](../session/PanelScene.qml) reserves space by the bar and places 44% of the remaining vertical gap above the panel. The footer offers Customize, Overview and session controls. Typing `ristretto` reduced the list to one result. Enter dismissed the launcher and opened a focused, painted Ristretto window.
+
+In the [Qt Quick test](../tests/tst_live.qml), clicking the folded K at 1280 × 800 opened the launcher at (354, 172) in Flow and Canvas, (354, 167) in Focus and (354, 126) in Edge. Filtering to one result kept the panel in place. At 520 × 500, the panel fit between the bar and the screen edges, and Enter still launched the selected test entry. These checks passed on Qt 6.9.3 and Fedora’s Qt 6.11.2.
+
+**A late refresh could change the selection.** We held back a real `korsi-core apps list` response, pressed **↓** and then released the unchanged nine-entry list. In the original RPM this moved the highlight from Fcitx 5 Configuration back to Bulk Rename. With the [source fix](../shell/models/Live.qml) in commit `b89c8fc`, the second row stayed selected. We compared the rendered rows before and after the refresh. The Qt tests also check that Enter activates the selected result, and that changed IDs, names, search terms, icons, window classes and ordering still reach the launcher. The frozen RPMs and ISO used for the installer checks predate this fix.
+
+**Fuzzel** opened at the screen center with a rounded dark border and a highlighted first row. Fedora's default Niri configuration uses **Alt+D** when nested and **Super+D** on a TTY. Searches for `lahaf` and `foot` each closed the menu and opened the expected application in a tile on the left. We checked focus and rendered content, ran a command in Foot and closed both windows.
+
+Foot warned that Noto Sans Regular did not appear to be monospace. In a second disposable home we linked the bundled JetBrains Mono file into `$XDG_DATA_HOME/fonts`. Fontconfig then chose JetBrains Mono for `monospace` and retained Noto Sans for `sans-serif`. Foot accepted input without the warning and Fuzzel remained centered at (449, 215), 382 × 370. The ISO and host font settings stayed unchanged.
+
+#### Nested timing observations
+
+| Host wall-clock interval | Observations |
+| --- | --- |
+| Start a fresh `korsi session` process to the first Niri IPC response listing `korsi-bar` | 10 starts, median 17.850 s, range 15.172–22.472 s |
+| Send Alt+Space to the first Quickshell IPC response with `panel=launcher` and `interactive=true` | 3 runs × 8 openings, median 2.957 s, range 2.037–4.103 s |
+| Send Alt+D to confirmed Fuzzel geometry and a painted list | 3.221 and 1.572 s with the default font; 3.613 and 2.382 s with the opt-in |
+
+The probes include input dispatch, scheduling and IPC. Korsi's readiness check includes the opening transition and ends before the pixel checks. Fuzzel's check includes at least two frame captures and a compositor query. These intervals have different endpoints. The caches were not flushed between starts.
+
+**Keyboard to visible response.** On December 28 we ran a separate comparison with matching probes. Each menu started on an empty nested desktop, at 1280 × 800, 60 Hz and scale 1. We sent ten sequences using XTest on the private Xvfb server: open the menu, press **↓**, then **Esc**. Both menus listed Bulk Rename and Fcitx 5 Configuration first. Times below are host milliseconds, **median (minimum–maximum)**.
+
+| First frame in which we observed… | Fedora Niri + Fuzzel | Korsi · Flow, Eclipse |
+| --- | ---: | ---: |
+| Two labeled rows, first highlighted, after Alt+D or Alt+Space | 659 (609–1,119) | 2,421 (1,875–3,379) |
+| Highlight on the second row after ↓ | 109 (89–298) | 663 (551–1,216) |
+| Original desktop colors after Esc | 71 (56–109) | 478 (161–1,043) |
+
+We timed from before the first key event through the first matching `XGetImage` capture. The 600 × 260 crop began at (340, 160). We checked the menu colors, label pixels and the highlight on both rows. For dismissal we compared 20 points with the original desktop. Between unsuccessful captures we waited 30 ms. Taking and scheduling the captures adds time: the gap from the start of the preceding probe to the end of the first match reached 88 ms.
+
+Fuzzel responded sooner in these runs. Korsi’s default opening and selection animations were enabled. The runs were sequential, with software graphics, an installer VM running in parallel, and the host’s ten-second CPU pressure average (`some`) between 98.6% and 99.4%. Memory pressure changed between runs. Repeat on a workstation before estimating everyday latency or the effect of any one setting.
+
+**Repeat with pointer and reduced motion.** We ran ten more sequences per row in the order below, each row in a fresh temporary home. The source runs used the `b89c8fc` launcher fix over the same RPM payload. The click test sent a left-button press and release on the folded K at (41, 31). The other Korsi runs used Alt+Space. All used the same pixel checks and **↓**, then **Esc**. Values are host milliseconds, **median (minimum–maximum)**.
+
+| Nested menu and input | Open | Highlight second row | Close |
+| --- | ---: | ---: | ---: |
+| Korsi source · keys | 2,467 (1,759–3,482) | 853 (413–1,389) | 574 (406–864) |
+| Korsi source · click | 2,005 (1,405–2,500) | 644 (417–1,384) | 375 (260–826) |
+| Korsi source · keys, Reduce motion | 1,843 (1,606–1,985) | 497 (253–754) | 213 (116–842) |
+| Original RPM · keys, Reduce motion | 1,819 (1,518–2,277) | 672 (354–1,168) | 242 (150–560) |
+| Original RPM · keys | 2,481 (1,769–2,984) | 603 (519–1,068) | 395 (261–900) |
+| Fedora Niri + Fuzzel · Alt+D | 475 (404–998) | 84 (56–247) | 56 (50–170) |
+
+We checked first and last captures for both highlighted rows in every series. The largest observation gap was 114 ms. CPU pressure (`some avg10`) ranged from 97.07% to 99.69%, memory pressure from 0.41% to 45.85%. Both runs with Reduce motion had lower median opening times than their respective defaults. The changing load and sequential order prevent attributing that difference to motion alone. The identical-list fix addresses wrong selections; these runs show no clear speedup from that fix.
+
+#### Nested idle measurements
+
+On 2026-12-27 we started a fresh nested session for each run, closed the welcome overlay if present and checked for an empty workspace. Korsi showed the wallpaper, bar and dock; bare Fedora Niri had no shell layers. The 1280 × 800 output ran at 60 Hz and scale 1.0. After **30 seconds** to settle, we took **31 readings one second apart** and checked the workspace again. The two Korsi starts in this series took 27.786 and 20.991 seconds to the bar IPC response, separately from the ten starts above.
+
+| Session and sampled processes | Median PSS | SwapPss | CPU ticks, start → end | % of one CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Korsi, first: Niri + Quickshell | 195.2 MiB | 34.9 → 34.5 MiB | 269 → 269 | 0.00% |
+| Bare Niri, first | 85.2 MiB | 0 → 0 MiB | 189 → 189 | 0.00% |
+| **Korsi, repeat: Niri + Quickshell + `korsi-core`** | **164.9 MiB** | **70.5 MiB median** | **286 → 299** | **0.43%** |
+| Bare Niri, repeat | 99.3 MiB | 0 MiB median | 182 → 183 | 0.03% |
+
+The first pair recorded SwapPss only at the endpoints and omitted the running `korsi-core` helper from sampling. The repeat sampled all three processes and both memory counters throughout. We summed each reading before taking the median. Combined PSS ranged from 161,296 to 204,020 KiB; SwapPss ranged from 37,028 to 78,236 KiB.
+
+| Korsi repeat | Median PSS, KiB | Median SwapPss, KiB | CPU ticks | % of one CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Niri | 103,817 | 53,216 | 177 → 188 | 0.37% |
+| Quickshell | 64,578 | 18,452 | 109 → 111 | 0.07% |
+| `korsi-core` | 973 | 12 | 0 → 0 | 0.00% |
+
+The host kernel (`7.0.0-1015-aws`) reports 100 ticks per second. A zero means the counters did not advance over this short interval. CPU contention and swapping changed between runs. The figures cover only the named processes, excluding portals, buses, the test display and the rest of the OS. The container shares the host's system counters, so these runs cannot establish installed guest RAM use or the cost of enabling Korsi on a workstation.
+
 ## Workstation validation
 
 The following checks are **pending**. Use a spare machine or approved test account. Save work, keep an independent route back to the host desktop and record the initial settings. Do not disable the network that provides your only administrative access. Use a local keyboard for Bluetooth tests and avoid sharing serial numbers, network names or private text in logs.
@@ -178,7 +342,7 @@ python3 -m venv .venv
 
 ## Source archive
 
-`./tools/build.sh --source` creates `build/korsi-0.4.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages both QML hosts, session scripts and Niri configuration, the Rust workspace, Fedora packaging, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
+`./tools/build.sh --source` creates `build/korsi-0.4.0-dev.3.tar.gz` using Bash, GNU tar and gzip. It packages both QML hosts, session scripts and Niri configuration, the Rust workspace, Fedora packaging, the offline installer scripts, documentation, tests, tools, notices and artwork. The source list excludes development binaries, the vendored Cargo archive, caches, the Git directory and local user profiles. Run the preview directly from an extracted tree or build the helper for the nested session. The archive uses a fixed timestamp by default; set `SOURCE_DATE_EPOCH` to select another timestamp. See [Fedora packaging](../packaging/README.md) for the offline builders, local test signatures and the UEFI lifecycle fixture.
 
 ```sh
 ./tools/build.sh --source

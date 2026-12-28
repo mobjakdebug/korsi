@@ -1,0 +1,32 @@
+{
+  "netinst": {
+    "name": "Fedora-Everything-netinst-x86_64-45-1.4.iso",
+    "bytes": 1261156352,
+    "sha256": "42abc36792f91575b2f541db19110cc661864819031e57cd5f5c9ec764ebbddf",
+    "checksum": {
+      "name": "Fedora-Everything-45-1.4-x86_64-CHECKSUM",
+      "bytes": 1066,
+      "sha256": "e65ccec772e2eb51fcc28dcd3908c949f49be3fee30bd428586b6e4d38d5f233"
+    }
+  },
+  "packages": [
+    "NetworkManager", "NetworkManager-wifi", "audit", "bash", "bash-completion",
+    "btrfs-progs", "coreutils", "cryptsetup", "dbus-broker", "dhcp-client", "dnf5",
+    "dosfstools", "dracut-config-generic", "e2fsprogs", "efibootmgr", "fedora-release",
+    "firewalld", "filesystem", "glibc-langpack-en", "glibc-langpack-fa", "grub2-efi-x64",
+    "grub2-tools", "grub2-tools-extra", "grubby", "hostname", "iproute", "iputils",
+    "kbd", "kernel", "kernel-modules-extra", "less", "linux-firmware", "lvm2", "man-db",
+    "ncurses", "parted", "pciutils", "policycoreutils", "procps-ng",
+    "rootfiles", "rpm", "rpm-plugin-selinux", "selinux-policy-targeted", "setup",
+    "shadow-utils", "shim-x64", "sudo", "systemd", "systemd-pam", "systemd-resolved",
+    "util-linux", "vim-minimal", "xz", "zram-generator-defaults",
+    "adwaita-icon-theme", "at-spi2-core", "brightnessctl", "dbus-daemon", "dbus-tools",
+    "foot", "fuzzel", "gnome-keyring", "google-noto-sans-vf-fonts",
+    "google-noto-sans-arabic-vf-fonts", "grim", "mesa-dri-drivers", "mesa-libEGL",
+    "mesa-libGL", "niri", "pipewire", "pipewire-pulseaudio", "pipewire-utils", "polkit",
+    "power-profiles-daemon", "python3-gobject-base", "swaylock", "wireplumber",
+    "xdg-desktop-portal-gtk", "xdg-user-dirs", "xdg-utils", "xkeyboard-config", "xmessage",
+    "xorg-x11-server-Xwayland", "xwayland-satellite"
+  ],
+  "lock": "68c48379faa9efbecbd6c01c35e9cd52ca1a5762025e785424a8ef709e0ed361"
+}
