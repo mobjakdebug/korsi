@@ -6,6 +6,8 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -83,6 +85,109 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse((tree / 'EFI/BOOT/grub.cfg').exists())
         (tree / 'EFI/BOOT/grub.cfg').write_text('new menu')
 
+    def test_preview_extracts_only_pinned_efi_files_and_never_an_installer(self):
+        old = self.work / 'old.iso'
+        cache = self.work / 'cache'
+        with self.assertRaisesRegex(ValueError, 'invalid input'):
+            image.preview_media(cache, old, self.work)
+
+        def write(tree, scratch, dest):
+            self.assertEqual(tree, self.work / 'iso')
+            self.assertEqual(scratch, self.work)
+            dest.write_bytes(b'preview')
+
+        with patch.object(image, 'installer_media', return_value=old) as pin, \
+                patch.object(image, 'run') as run, patch.object(image, 'write_iso', side_effect=write):
+            media = image.preview_media(cache, old, self.work)
+        pin.assert_called_once_with(cache, old)
+        self.assertEqual(media.read_bytes(), b'preview')
+        self.assertEqual(media.stat().st_mode & 0o777, 0o444)
+        args = run.call_args.args
+        self.assertEqual(args[args.index('-indev') + 1], old)
+        self.assertEqual(args[args.index('-extract') + 1::3],
+                         ('/EFI/BOOT/BOOTX64.EFI', '/EFI/BOOT/grubx64.efi',
+                          '/EFI/BOOT/mmx64.efi', '/EFI/BOOT/fonts/unicode.pf2'))
+
+    def test_menu_stages_both_configurations_all_assets_and_notices(self):
+        boot = self.work / 'EFI/BOOT'
+        boot.mkdir(parents=True)
+        image.stage_menu(self.work)
+        for name in ('grub.cfg', 'BOOT.conf'):
+            self.assertEqual((boot / name).read_bytes(), (image.HERE / 'grub.cfg').read_bytes())
+        source = image.HERE / 'theme'
+        files = {p.relative_to(source).as_posix() for p in source.rglob('*') if p.is_file()}
+        self.assertEqual(set(image.THEME_FILES), files)
+        for name in files:
+            self.assertEqual((boot / 'theme' / name).read_bytes(), (source / name).read_bytes())
+        self.assertEqual({p.name for p in (self.work / 'licenses').iterdir()},
+                         {'Inter-OFL.txt', 'Vazirmatn-OFL.txt', 'Lucide-LICENSE', 'Lucide-FEATHER-LICENSE'})
+
+    def test_boot_menu_keeps_help_separate_and_waits_for_input(self):
+        grub = (image.HERE / 'grub.cfg').read_text()
+        entries = re.findall(r"^(?:menuentry|submenu) '([^']+)' --class (\S+) \{", grub, re.M)
+        self.assertEqual([name for name, _ in entries], ['Install Korsi on Fedora 45',
+                         installer.SERIAL_ENTRY.decode(), 'Before you install', 'Power off'])
+        for _, icon in entries:
+            self.assertIn(f'icons/{icon}.png', image.THEME_FILES)
+        self.assertEqual(re.findall(r'^\s*set timeout=(\S+)', grub, re.M), ['-1', '-1'])
+        help_page = grub.split("submenu 'Before you install'", 1)[1]
+        self.assertIn('cat /KORSI-README.txt', help_page)
+        self.assertIn('halt', help_page)
+        for instruction in ('linux ', 'initrd ', 'normal_exit', 'read ', 'configfile '):
+            self.assertNotIn(instruction, help_page)
+        self.assertIn('terminal_output --append serial_efi0', grub)
+        self.assertIn('if terminal_output gfxterm', grub)
+        guide = (image.HERE / 'media.txt').read_text(encoding='ascii').splitlines()
+        self.assertLessEqual(len(guide), 19)
+        self.assertLessEqual(max(map(len, guide)), 76)
+        if checker := shutil.which('grub-script-check'):
+            sp.run([checker, image.HERE / 'grub.cfg'], check=True)
+
+    def test_grub_layers_and_menu_rows_fit_the_panel(self):
+        theme = image.HERE / 'theme'
+        for name, count in [('menu', 4), ('guide', 1)]:
+            config = (theme / f'{name}.txt').read_text()
+            # GRUB paints a canvas in reverse component order.
+            self.assertLess(config.index('+ boot_menu'), config.index('+ image'))
+            rows = config.split('+ boot_menu {', 1)[1].split('}', 1)[0]
+            properties = dict(re.findall(r'^\s*(\w+) = "?([^"\n]+)', rows, re.M))
+            self.assertIn(properties['item_font'].encode() + b'\0', (theme / 'boot.pf2').read_bytes())
+            height = int(properties['item_height'])
+            spacing = int(properties.get('item_spacing', 0))
+            # PNG IHDR height of the extra top/bottom strips around the focus row.
+            border = sum(int.from_bytes((theme / f'active_{side}.png').read_bytes()[20:24], 'big')
+                         for side in ('n', 's'))
+            self.assertLessEqual(count * height + (count - 1) * spacing + border, int(properties['height']))
+
+    def test_serial_selection_requires_a_fresh_focus_change(self):
+        log = self.work / 'install.serial.log'
+        log.write_bytes(b'*' + installer.SERIAL_ENTRY)
+        proc = Mock(**{'poll.return_value': None})
+        keys = []
+
+        @contextmanager
+        def qmp(work):
+            def send(name, **args):
+                self.assertEqual(name, 'send-key')
+                keys.append(args['keys'][0]['data'])
+                with log.open('ab') as stream:
+                    stream.write(reply)
+            yield send
+
+        with patch.object(installer, 'qmp', qmp), patch('time.sleep'), patch('sys.stdout', new=StringIO()):
+            reply = b'error: unreadable font'
+            with self.assertRaisesRegex(ValueError, 'GRUB error'):
+                installer.select_serial(self.work, proc, log)
+            self.assertEqual(keys, ['down'])
+            log.write_bytes(b'*' + installer.SERIAL_ENTRY)
+            reply = b' ' + installer.SERIAL_ENTRY
+            with patch('time.monotonic', side_effect=[0, 0, 0, 181]), self.assertRaises(RuntimeError):
+                installer.select_serial(self.work, proc, log)
+            self.assertEqual(keys, ['down', 'down'])
+            reply = b'*' + installer.SERIAL_ENTRY
+            installer.select_serial(self.work, proc, log)
+            self.assertEqual(keys[-2:], ['down', 'ret'])
+
     def test_menu_stops_without_selecting_an_entry(self):
         log = self.work / 'menu.serial.log'
         log.write_bytes(installer.SERIAL_ENTRY)
@@ -103,6 +208,53 @@ class InstallerTest(unittest.TestCase):
             installer.menu_only(self.work, proc, log, timeout=1)
         self.assertEqual(order, ['stop', 'query-blockstats', 'screendump', 'quit'])
         self.assertFalse((self.work / 'install.passed').exists())
+
+    def test_preview_requires_visible_selection_return_and_untouched_disks(self):
+        log = self.work / 'preview.serial.log'
+        proc = Mock(**{'poll.return_value': None, 'wait.return_value': 0})
+        frames = {'menu.ppm': b'menu', 'selected.ppm': b'selected', 'back.ppm': b'menu',
+                  'guide.ppm': b'guide', 'text.ppm': b'text'}
+        replies = [b'*' + installer.SERIAL_ENTRY, b'*Before you install', b'*Read text guide',
+                   b'Press Esc again for the boot menu.', b'*Read text guide', b'Power off',
+                   b'*Power off', b'']
+        keys = []
+        values = counters()
+
+        @contextmanager
+        def qmp(work):
+            keys.clear()
+            log.write_bytes(b'Power off')
+
+            def command(name, **args):
+                if name == 'send-key':
+                    with log.open('ab') as data:
+                        data.write(replies[len(keys)])
+                    keys.append(args['keys'][0]['data'])
+                elif name == 'screendump':
+                    path = Path(args['filename'])
+                    self.assertEqual(path.parent, work)
+                    path.write_bytes(frames[path.name])
+                else:
+                    self.assertEqual(name, 'query-blockstats')
+                    return qemu_stats(values)
+            yield command
+
+        log.write_bytes(b'Power off')
+        with patch.object(installer, 'qmp', qmp), patch('time.sleep'), patch('sys.stdout', new=StringIO()):
+            for name, message in [('selected.ppm', 'selection'), ('back.ppm', 'restore'),
+                                  ('guide.ppm', 'different screens')]:
+                with self.subTest(name=name), patch.dict(frames, {name: b'text' if name == 'back.ppm' else b'menu'}), \
+                        self.assertRaisesRegex(ValueError, message):
+                    installer.exercise_guide(self.work, proc, log, 1)
+            values['target']['wr_bytes'] = 1
+            with self.assertRaisesRegex(ValueError, 'writes or discards'):
+                installer.exercise_guide(self.work, proc, log, 1)
+            self.assertEqual(keys[-1], 'end')
+            values['target']['wr_bytes'] = 0
+            installer.exercise_guide(self.work, proc, log, 1)
+            self.assertEqual(keys, ['down', 'down', 'ret', 'ret', 'esc', 'esc', 'end', 'ret'])
+            proc.wait.assert_called_once()
+            self.assertFalse((self.work / 'install.passed').exists())
 
     def test_packages_only_fetch_key_and_verify_retained_lock_offline(self):
         with patch.object(image_inputs, 'netinst', side_effect=AssertionError('unexpected ISO access')), \

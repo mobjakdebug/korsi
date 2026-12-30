@@ -2,7 +2,7 @@
 
 Run these commands from the repository root. The checks use disposable configuration paths. There is no requirement to replace your session or change real device settings.
 
-[Clipboard history](#clipboard-history) · [Fedora software catalog](#fedora-software-catalog) · [Software validation](#software-validation) · [Upgrades and rollback](#signed-upgrades-and-rollback) · [Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
+[UEFI boot menu](#uefi-boot-menu) · [Clipboard history](#clipboard-history) · [Fedora software catalog](#fedora-software-catalog) · [Software validation](#software-validation) · [Upgrades and rollback](#signed-upgrades-and-rollback) · [Essentials validation](#essentials-validation) · [Launcher comparison](#launcher-comparison) · [Nested desktop](#nested-niri-session) · [0.4 installer evidence](#fedora-45-rpm-and-installer-validation) · [Workstation checklist](#workstation-validation) · [Source archive](#source-archive)
 
 ## Routine checks
 
@@ -583,6 +583,21 @@ PATH="$PWD/build/niri-test/target/release:$PATH" ./tools/hotplug-check.sh --niri
 ```
 
 This mode drives **Focus display**, **Move window here** and the scale controls by keyboard and checks the result through Niri’s IPC. It disconnects the second output during a trial and verifies that its previous scale returns after a quick reconnection. The test binary accepts output changes over a private pipe. It creates no login session and the backend does not render screenshots. Use both modes for coverage of the compositor’s state and the visible results. [Rust IPC fixtures](../core/tests/session.rs) cover additional failures, including replaced displays and lost replies.
+
+## UEFI boot menu
+
+On December 30, 2026 we used the [menu preview](../iso/README.md#preview-the-boot-menu) to test the first 0.7 installer changes under QEMU 8.2.2, OVMF and Fedora’s GRUB 2.12. The guest had two emulated CPUs, 192 MiB of RAM, VirtIO graphics, two new virtual disks and no network adapter. This memory figure covers firmware and the menu alone. The preview omits Linux, Anaconda and the installed packages.
+
+| Check | Result |
+| --- | --- |
+| [Main menu](images/boot-menu.webp), 1280 × 800 | Four choices. Moving to the serial option and then to the guide changed the focus on screen and on the serial terminal. No automatic selection. |
+| [English and Persian guide](images/boot-guide.webp) | Enter opened the text instructions. Two presses of Esc returned to a pixel-identical main menu. Power off exited QEMU successfully. Both disks recorded zero writes and discards and retained their original hashes. |
+| Small display and fallback | A separate preview forced 640 × 480. The inner 488 × 400 pixels of both panels matched the larger display exactly. With the theme directory omitted, the firmware menu, text instructions and return path worked. |
+| Reproduction | Two previews from the pinned 0.4 lab ISO with umasks `077` and `022` produced the same 26,085,376-byte temporary image (SHA-256 `c5cb690a81c53c64fc3fd4929e7c896f1b9e206f27159552e64d57cb1bcf02f7`). A separate readback matched all 25 files on the FAT partition against the staging tree. |
+
+An early version painted the panel over the menu entries. GRUB paints the first canvas component last. The [theme](../iso/theme/menu.txt) now places the menu first. The guide uses a native submenu so Esc returns to its parent. The [harness](../iso/vm_test.py) checks fresh focus changes before pressing Enter and compares screenshots. A serial transcript by itself can miss a blank display.
+
+The two theme definitions and 17 generated files total 295,686 bytes. To regenerate the artwork, install Pillow with libraqm, CairoSVG (see [versions](../tools/requirements-art.txt)) and `grub-mkfont`, then run `python3 tools/boot_art.py`. Pillow 13.0.0, libraqm 0.11.0, CairoSVG 2.9.1 and `grub-mkfont` 2.12-1ubuntu7.3 reproduced all 17 files byte for byte. `grub-mkfont` warned about unsupported font feature parameters; all 95 printable ASCII glyphs were present. The Persian guidance uses pre-rendered Vazirmatn. The console and text page use Fedora’s Unifont.
 
 ## Fedora 45 RPM and installer validation
 

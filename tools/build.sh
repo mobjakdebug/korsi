@@ -29,6 +29,7 @@ files=(
     assets/wallpapers/*.webp assets/wallpapers/previews/*.webp
     {iso,storage,packaging}/README.md
     iso/{grub.cfg,image.py,image_inputs.py,inputs.json,kickstart.ks,measure.py,media.txt,vm_test.py}
+    iso/theme/*.{txt,jpg,pf2,png} iso/theme/icons/*.png
     packaging/fedora/{*.spec,*.desktop,*.py,*.sh,inputs.json,cloud-packages.txt}
     docs/*.md docs/images/*.webp
     tests/*.{qml,py,rs,cpp} tools/*.{sh,py} tools/requirements-art.txt

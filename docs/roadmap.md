@@ -2,6 +2,30 @@
 
 **Aurora** is the codename for Korsi Linux 1.0. Fedora 45 on x86-64 UEFI remains the distribution target. You can try Korsi in a window or a nested Wayland session while keeping your existing desktop and login choices.
 
+## 0.7 · Installation
+
+**In progress.** The [latest source release](https://github.com/mobjakdebug/korsi/releases/tag/v0.6.0-dev.3) includes Super+V. Work on `main` now focuses on an offline installation that leaves the other disk alone. The first test uses the same desktop packages as the last release.
+
+| [UEFI menu](../iso/README.md#preview-the-boot-menu) | [Before you install · پیش از نصب](../iso/README.md#راهنمای-نصب-آزمایشی) |
+| :---: | :---: |
+| [![Korsi waiting for a boot choice](images/boot-menu.webp)](images/boot-menu.webp) | [![English and Persian guidance on selecting the destination and removing the ISO](images/boot-guide.webp)](images/boot-guide.webp) |
+
+- [x] **Boot menu.** Wait for explicit input, explain the disk choices in English and Persian, keep the serial and text paths, and allow power off. [UEFI test results](testing.md#uefi-boot-menu)
+- [ ] **Install offline.** Check the signed packages, select one blank virtual disk, create a local administrator and require zero writes or discards on both disks before confirmation. Compare the installed packages and the unselected disk with their originals.
+- [ ] **First boot.** Remove the ISO, log in without networking, verify the inventory, launch Niri and the Korsi tools, test recovery and measure the installed system.
+- [ ] **Try and install.** Prototype a live desktop, a Forma installation flow and a boot splash. Test cancellation, partition choices and recovery on disposable disks before considering dual boot or physical machines.
+- [ ] **Experimental download.** Publish a pre-1.0 ISO only after installation, boot and recovery pass and the [license, matching sources, firmware, notices, trademarks and signing review](../THIRD_PARTY.md#local-installer-image) is complete.
+
+### Toward Aurora
+
+| Milestone | Planned work |
+| --- | --- |
+| 0.8 · Desktop | Offer a full desktop session alongside existing login choices. Connect first-run setup, default applications, language, accessibility and hardware controls. |
+| 0.9 · Stability | Measure startup, memory, CPU, storage and update sizes on installed systems. Test low-memory operation, interrupted upgrades and recovery. |
+| 1.0 · Aurora | Test release candidates on supported hardware, verify reproducible builds and publish signed images, sources, notices and recovery instructions. |
+
+Proposed size and idle targets: an ISO under 2 GB, a fresh install under 3 GB, less than 600 MB of RAM in use and under 1% total CPU at idle. Test 2 GB and 4 GB machines before setting a minimum or recommendation. [Nested desktop readings](testing.md#nested-idle-measurements) cover only selected processes; the [installed guest procedure](../iso/README.md#measure-the-installed-guest) measures the whole system.
+
 ## 0.6 · Software catalog
 
 **Development build: `0.6.0-dev.3`.** Try [Clipboard and emoji](clipboard.md) with **Super+V** in the nested desktop. [Software](software.md#browse-fedora) opens on the offline catalog. [Illustrated Persian guides](essentials-fa.md) · [Validation and measurements](testing.md#fedora-software-catalog)

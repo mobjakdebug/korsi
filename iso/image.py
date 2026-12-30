@@ -25,8 +25,11 @@ ENV = dict(os.environ, LC_ALL='C', TZ='UTC', SOURCE_DATE_EPOCH=str(EPOCH))
 TOOLS = ('rpm', 'rpmkeys', 'rpm2cpio', 'cpio', 'gpg', 'gpgv', 'xorriso', 'createrepo_c',
          'mkfs.fat', 'mmd', 'mcopy')
 FEDORA_FILES = ('.discinfo', 'Fedora-Legal-README.txt', 'LICENSE', 'images/install.img',
-                'images/pxeboot/vmlinuz', 'images/pxeboot/initrd.img', 'EFI/BOOT/BOOTX64.EFI',
-                'EFI/BOOT/grubx64.efi', 'EFI/BOOT/mmx64.efi', 'EFI/BOOT/fonts/unicode.pf2')
+                 'images/pxeboot/vmlinuz', 'images/pxeboot/initrd.img', 'EFI/BOOT/BOOTX64.EFI',
+                 'EFI/BOOT/grubx64.efi', 'EFI/BOOT/mmx64.efi', 'EFI/BOOT/fonts/unicode.pf2')
+THEME_FILES = ('menu.txt', 'guide.txt', 'boot.pf2', 'fold.jpg', 'panel.png', 'guide.png',
+               *(f'active_{part}.png' for part in 'nw n ne w c e sw s se'.split()),
+               *(f'icons/{icon}.png' for icon in ('monitor', 'square', 'book-open', 'power')))
 QUERY = '%{NAME}\t%{EVR}\t%{ARCH}\t%{SHA256HEADER}\t%{PAYLOADDIGEST}\n'
 REPORT_QUERY = '%{NAME}\t%{EVR}\t%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\t%{LONGSIZE}\n'
 
@@ -76,9 +79,11 @@ def stage_korsi(signed, originals, tree, scratch):
     return certs[0], info
 
 
-def extract_media(media, tree):
+def extract_media(media, tree, *, efi_only=False):
     command = ['xorriso', '-abort_on', 'FAILURE', '-osirrox', 'on', '-indev', media]
     for name in FEDORA_FILES:
+        if efi_only and not name.startswith('EFI/BOOT/'):
+            continue
         # The lab ISO has read-only directories. If xorriso creates them it
         # restores mode 0555, blocking later extracts and the new GRUB files.
         target = tree / name
@@ -175,22 +180,52 @@ def kickstart(tree, fedora, private):
     (tree / 'korsi.ks').write_text(template)
 
 
-def build_efi(tree, scratch):
+def stage_menu(tree):
     efi = tree / 'EFI/BOOT'
     config = (HERE / 'grub.cfg').read_bytes()
     require(config.count(LABEL.encode()) == 5, 'GRUB config does not match the image volume label')
     for name in ('grub.cfg', 'BOOT.conf'):
         (efi / name).write_bytes(config)
+    (efi / 'theme/icons').mkdir(parents=True)
+    for name in THEME_FILES:
+        source = HERE / 'theme' / name
+        require(source.is_file() and not source.is_symlink(), f'Missing boot menu asset: {name}')
+        shutil.copyfile(source, efi / 'theme' / name)
+    notices = tree / 'licenses'
+    notices.mkdir()
+    assets = HERE.parent / 'assets'
+    shutil.copyfile(assets / 'fonts/Inter-OFL.txt', notices / 'Inter-OFL.txt')
+    shutil.copyfile(assets / 'fonts/Vazirmatn-OFL.txt', notices / 'Vazirmatn-OFL.txt')
+    for name in ('LICENSE', 'FEATHER-LICENSE'):
+        shutil.copyfile(assets / 'icons/lucide' / name, notices / f'Lucide-{name}')
+
+
+def build_efi(tree, scratch):
+    stage_menu(tree)
+    efi = tree / 'EFI/BOOT'
     fat = scratch / 'efiboot.img'
     with fat.open('wb') as file:
         file.truncate(16 * 1024 * 1024)
     run('mkfs.fat', '--invariant', '-F', '16', '-n', 'KORSI_EFI', '-i', '4b4f5253', fat)
-    for name in ('EFI', 'EFI/BOOT', 'EFI/BOOT/fonts'):
+    for name in ('EFI', 'EFI/BOOT', 'EFI/BOOT/fonts', 'EFI/BOOT/theme', 'EFI/BOOT/theme/icons'):
         run('mmd', '-i', fat, '::/' + name)
     for file in sorted(efi.rglob('*')):
         if file.is_file():
             run('mcopy', '-i', fat, file, '::/' + str(file.relative_to(tree)))
     return fat
+
+
+def write_iso(tree, scratch, destination):
+    fat = build_efi(tree, scratch)
+    shutil.copyfile(HERE / 'media.txt', tree / 'KORSI-README.txt')
+    date = datetime.fromtimestamp(EPOCH, timezone.utc).strftime('%Y%m%d%H%M%S00')
+    run('xorriso', '-as', 'mkisofs', '-quiet', '-V', LABEL, '-r', '-J',
+        '-uid', '0', '-gid', '0', '-file-mode', '0444', '-dir-mode', '0555',
+        f'--modification-date={date}', '--set_all_file_dates', date,
+        '--gpt_disk_guid', DISK_GUID, '-partition_cyl_align', 'off', '-partition_offset', '16',
+        '--protective-msdos-label', '-append_partition', '2', EFI_GUID, fat,
+        '-appended_part_as_gpt', '--boot-catalog-hide', '-e',
+        '--interval:appended_partition_2:all::', '-no-emul-boot', '-o', destination, tree)
 
 
 def installer_media(cache, previous):
@@ -202,6 +237,17 @@ def installer_media(cache, previous):
     require(spec['netinst'] == SETTINGS['netinst']['sha256'], 'Lab image uses a different netinst')
     check(previous, spec)
     return previous
+
+
+def preview_media(cache, previous, scratch):
+    """Use the full image's EFI builder, without any kernel, installer or packages."""
+    media = installer_media(cache, previous)
+    tree = scratch / 'iso'
+    extract_media(media, tree, efi_only=True)
+    preview = scratch / 'menu-only.iso'
+    write_iso(tree, scratch, preview)
+    preview.chmod(0o444)
+    return preview
 
 
 def assemble(cache, args):
@@ -221,17 +267,8 @@ def assemble(cache, args):
             os.utime(path, (EPOCH, EPOCH))
         build_repository(tree, scratch, packages)
         kickstart(tree, fedora, set(private))
-        fat = build_efi(tree, scratch)
-        shutil.copyfile(HERE / 'media.txt', tree / 'KORSI-README.txt')
-        date = datetime.fromtimestamp(EPOCH, timezone.utc).strftime('%Y%m%d%H%M%S00')
         pending = scratch / NAME
-        run('xorriso', '-as', 'mkisofs', '-quiet', '-V', LABEL, '-r', '-J',
-            '-uid', '0', '-gid', '0', '-file-mode', '0444', '-dir-mode', '0555',
-            f'--modification-date={date}', '--set_all_file_dates', date,
-            '--gpt_disk_guid', DISK_GUID, '-partition_cyl_align', 'off', '-partition_offset', '16',
-            '--protective-msdos-label', '-append_partition', '2', EFI_GUID, fat,
-            '-appended_part_as_gpt', '--boot-catalog-hide', '-e',
-            '--interval:appended_partition_2:all::', '-no-emul-boot', '-o', pending, tree)
+        write_iso(tree, scratch, pending)
         info = {'fedora': RELEASE, 'architecture': ARCH, 'source_date_epoch': EPOCH,
                 'fedora_iso': SETTINGS['netinst']['sha256'], 'fedora_packages': SETTINGS['lock'],
                 'korsi_key': fingerprint, 'korsi_packages': private,

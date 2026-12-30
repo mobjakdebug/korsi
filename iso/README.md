@@ -1,8 +1,36 @@
 # Offline Fedora 45 installer
 
-This experimental image targets a disposable x86-64 UEFI VM. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials, Software and the optional `korsi session` command with [Super+V](../docs/clipboard.md). The current examples target **0.6.0-dev.3**. The [recorded Anaconda tests](../docs/testing.md#fedora-45-rpm-and-installer-validation) cover the earlier **0.4.0-dev.3** image, which predates Essentials and Software. A completed installation and first boot remain unverified.
+This experimental image targets a **disposable x86-64 UEFI VM**. It uses Fedora's Anaconda text installer and a pinned repository on the ISO. Fedora supplies the Niri session; Korsi supplies Lahaf Studio, Essentials, Software and the optional `korsi session` command with [Super+V](../docs/clipboard.md). [0.7 development](../docs/roadmap.md#07--installation) begins with the boot menu. The desktop RPM examples still target **0.6.0-dev.3**. Installation and first boot remain under test.
 
 **Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
+
+## Preview the boot menu
+
+| Choose with ↑ / ↓ and Enter | Before you install · پیش از نصب |
+| :---: | :---: |
+| [![Korsi UEFI boot menu in OVMF](../docs/images/boot-menu.webp)](../docs/images/boot-menu.webp) | [![Offline guide to the virtual disks, local administrator, confirmation and first boot](../docs/images/boot-guide.webp)](../docs/images/boot-guide.webp) |
+
+GRUB waits for a choice. **Before you install** opens the illustrated guide. **Enter** there opens the [text instructions](media.txt), also available on the serial console. **Esc** closes the text, then **Esc** returns to the main menu. **Power off** exits before Linux starts. If graphics are unavailable, use the firmware text menu. The full image’s two install choices start Anaconda on the display or serial console. There is no live desktop option yet.
+
+For menu development, `preview` uses only the four Fedora EFI files from the verified netinst cache or the exact pinned 0.4 lab ISO. It adds the same GRUB configuration, theme, instructions and notices as the full builder. The temporary image has **no Linux kernel, Kickstart, installer runtime or RPMs**. This avoids downloading or signing packages to change the menu. Use a regular user with `xorriso`, `mkfs.fat`, `mtools` and the [VM tools](#test-installation-on-disposable-disks). Choose one of these offline commands from the repository root:
+
+```sh
+python3 -B iso/vm_test.py --memory 256 preview --cache build/fedora45 build/preview
+# Or, with the original pinned lab ISO:
+python3 -B iso/vm_test.py --memory 256 preview --previous-media /path/to/old.iso build/preview-old
+```
+
+The harness uses two new virtual disks and no network. It checks keyboard focus on the serial output, opens both guides, returns to the original screen, checks write and discard counters, selects **Power off** and compares both disk hashes. Review `menu.ppm`, `selected.ppm`, `guide.ppm`, `text.ppm` and `back.ppm` in the new work directory. The temporary image is removed. This test cannot create `install.passed`. [Results and artwork instructions](../docs/testing.md#uefi-boot-menu)
+
+### راهنمای نصب آزمایشی
+
+<div dir="rtl" lang="fa">
+
+این نسخه فقط برای آزمایش در ماشین مجازی است. در منوی آغازین، گزینهٔ سوم، **Before you install**، راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
+
+در آزمون نصب، فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی را انتخاب کنید. دیسک ۵۱۲ مِبی‌بایتی را علامت نزنید. **Use Free Space** را انتخاب کنید، طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید. پیش از زدن کلید **b** مقصد را دوباره بررسی کنید. پس از خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
+
+</div>
 
 ## Prepare the cache and build offline
 
@@ -20,7 +48,7 @@ Omit `--fetch` to verify an existing cache without networking. The tool checks t
 
 If you retained the original 0.4.0-dev.3 lab ISO, you can avoid downloading the 1.26 GB netinst again. Add `--packages-only` to `image_inputs.py`, then pass `--previous-media /path/to/old.iso` to `image.py`. This option accepts only the exact [pinned lab image](inputs.json) made with this netinst. It reuses ten Fedora files, including the installer runtime, kernel, firmware boot tools and notices. The builder supplies new boot configuration, packages, verification keys and metadata, and records the previous image digest as `boot_files_from`. It never modifies the old ISO.
 
-**Using the 0.6.0-dev.3 source archive?** Use the updated [image builder](image.py) from this checkout for `--previous-media`. The archived builder lets `xorriso` copy the older ISO’s read-only directory modes into its staging tree, so extraction can fail with “Permission denied”. The fix creates writable staging directories before extraction. Keep running as a regular user.
+**Using the 0.6.0-dev.3 source archive?** Use [the matching corrected builder](https://github.com/mobjakdebug/korsi/blob/a44cd026d6718443f1f4cc56a57db95d8f32bad5/iso/image.py) for `--previous-media`. It fixes a staging permission error when extracting read-only directories. The newer builder requires the theme files from the same checkout. Keep running as a regular user.
 
 Build twice with the same tools and **the same signed RPM copies**. Each `sign-test` run generates a fresh key and signatures. Use new output directories.
 
@@ -65,7 +93,7 @@ python3 -B iso/vm_test.py --memory 1024 menu "$cache/installer-a/$iso" build/kor
 
 The `menu` command checks for the serial entry, pauses the guest, requires zero writes and discards to both disks, saves `menu.ppm`, shuts QEMU down and checks both disk hashes. It creates no installation pass marker. This check covers firmware and GRUB only. Use a **different new directory** for an installation.
 
-The GRUB menu is on the firmware console. **Install Korsi on Fedora 45** uses the display. For `install` and `reject`, the QEMU harness selects **Install Korsi on Fedora 45 (serial console)** with the virtual keyboard so it can verify Anaconda's output on `ttyS0`.
+**Install Korsi on Fedora 45** uses the display. For `install` and `reject`, the harness moves down one row, checks that **Install Korsi on Fedora 45 (serial console)** gained focus, then presses Enter. It verifies Anaconda's output on `ttyS0`.
 
 On a heavily contended software emulation host, run one guest at a time. If Anaconda times out starting its services, retry in a fresh work directory with `--icount` before `install` or `reject`. This switches to single-threaded TCG and an instruction-counted guest clock. `--timeout` sets the wait in host seconds; the default is 3,600. Use the default clock mode for installed guest measurements and record the emulator and host conditions.
 

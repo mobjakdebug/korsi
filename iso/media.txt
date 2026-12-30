@@ -1,9 +1,10 @@
-Korsi on Fedora Linux 45 — offline UEFI installer for x86-64 test VMs
+Korsi on Fedora Linux 45 - offline UEFI installer for x86-64 test VMs
 
 This image includes Fedora's Niri session, Lahaf Studio, Korsi Software and
 Korsi Essentials. It is an experimental installer, not a live desktop.
-Use a disposable virtual disk. Anaconda asks you to select a destination and
-confirm before installing. Create a local administrator with a password.
+Select only the empty virtual disk. Leave the other disk unchecked.
+Choose Use Free Space, review Btrfs, and create a local administrator
+with a password. Check the destination before pressing b to install.
 
 After installation, remove the media and boot from the installed disk.
 Log in on the local console and run `niri-session` to start Fedora's Niri

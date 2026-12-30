@@ -11,12 +11,13 @@ import shutil
 import socket
 import subprocess as sp
 import sys
+import tempfile
 import termios
 import time
 import tty
 
 from image_inputs import require
-from image import ARCH, RELEASE, VERSION
+from image import ARCH, DEFAULT_CACHE, RELEASE, VERSION, preview_media
 from inputs import digest
 from vm import locate_firmware
 
@@ -201,22 +202,40 @@ def screenshot(work, path):
         command('screendump', filename=str(path.resolve()))
 
 
-def wait_for_menu(proc, log, timeout=180):
-    start = time.monotonic()
-    # OVMF mirrors its firmware console to the emulated serial port.
-    while time.monotonic() - start < timeout and proc.poll() is None:
-        if log.is_file() and SERIAL_ENTRY in log.read_bytes():
-            return
+def wait_for_grub(proc, log, marker, deadline, offset=0):
+    # OVMF mirrors the firmware console. The themed menu adds serial_efi0.
+    while time.monotonic() < deadline and proc.poll() is None:
+        if log.is_file():
+            with log.open('rb') as stream:
+                stream.seek(offset)
+                data = stream.read()
+            require(b'grub rescue>' not in data and b'error:' not in data, f'GRUB error; see {log}')
+            if marker in data:
+                return
         time.sleep(0.1)
-    raise RuntimeError(f'Did not see the GRUB menu on the OVMF console; see {log}')
+    raise RuntimeError(f'Did not see {marker!r} in the GRUB menu; see {log}')
+
+
+def wait_for_menu(proc, log, timeout=180):
+    wait_for_grub(proc, log, SERIAL_ENTRY, time.monotonic() + timeout)
+
+
+def grub_key(command, proc, log, key, deadline, expect=None):
+    # A label in an old frame is not evidence that the selection changed.
+    offset = log.stat().st_size
+    command('send-key', keys=[{'type': 'qcode', 'data': key}], **{'hold-time': 80})
+    if expect:
+        wait_for_grub(proc, log, expect, deadline, offset)
+    # Let the virtual key release and the display refresh before the next action.
+    time.sleep(0.2)
 
 
 def select_serial(work, proc, log):
-    wait_for_menu(proc, log)
+    deadline = time.monotonic() + 180
+    wait_for_grub(proc, log, SERIAL_ENTRY, deadline)
     with qmp(work) as command:
-        for key in ('down', 'ret'):
-            command('send-key', keys=[{'type': 'qcode', 'data': key}], **{'hold-time': 80})
-            time.sleep(0.2)
+        grub_key(command, proc, log, 'down', deadline, b'*' + SERIAL_ENTRY)
+        grub_key(command, proc, log, 'ret', deadline)
     print('Selected the serial GRUB entry.', flush=True)
 
 
@@ -228,6 +247,53 @@ def menu_only(work, proc, log, timeout):
         command('screendump', filename=str((work / 'menu.ppm').resolve()))
         command('quit')
     require(proc.wait(timeout=10) == 0, 'QEMU failed to stop at GRUB')
+
+
+def exercise_guide(work, proc, log, timeout):
+    deadline = time.monotonic() + timeout
+    wait_for_grub(proc, log, b'Power off', deadline)
+    with qmp(work) as command:
+        def press(key, expect=None):
+            grub_key(command, proc, log, key, deadline, expect)
+
+        def capture(filename):
+            command('screendump', filename=str(work / filename))
+
+        capture('menu.ppm')
+        press('down', b'*' + SERIAL_ENTRY)
+        press('down', b'*Before you install')
+        capture('selected.ppm')
+        require(digest(work / 'menu.ppm') != digest(work / 'selected.ppm'),
+                'The selection did not move on the display')
+        press('ret', b'*Read text guide')
+        capture('guide.ppm')
+        press('ret', b'Press Esc again for the boot menu.')
+        capture('text.ppm')
+        press('esc', b'*Read text guide')
+        press('esc', b'Power off')
+        capture('back.ppm')
+        require(digest(work / 'menu.ppm') == digest(work / 'back.ppm'),
+                'Esc did not restore the original menu')
+        require(len({digest(work / name) for name in ('menu.ppm', 'guide.ppm', 'text.ppm')}) == 3,
+                'Expected three different screens for the menu and guides')
+        press('end', b'*Power off')
+        zero_writes(command)
+        press('ret')
+    require(proc.wait(timeout=max(1, deadline - time.monotonic())) == 0, 'GRUB power off failed')
+
+
+def preview(work, args):
+    create_disk_files(work)
+    before = digest(work / TARGET)
+    with tempfile.TemporaryDirectory(dir=work) as scratch:
+        media = preview_media(args.cache.resolve(), args.previous_media, Path(scratch))
+        print(f'EFI menu preview only: {media.stat().st_size} bytes, SHA-256: {digest(media)}', flush=True)
+        with guest(work, media, args.memory, 'preview', args.display, icount=args.icount,
+                   file_ram=args.file_ram) as (proc, log):
+            exercise_guide(work, proc, log, args.timeout)
+    unchanged(work)
+    require(digest(work / TARGET) == before, 'The target disk changed during the menu preview')
+    print('Guide, text, return and power off passed; both disks unchanged. No installer was present.')
 
 
 def corrupt(image, altered):
@@ -326,6 +392,9 @@ def main():
     actions = parser.add_subparsers(dest='action', required=True)
     install = actions.add_parser('install', help='boot the serial installer with two new disposable disks')
     menu = actions.add_parser('menu', help='stop at the UEFI GRUB menu, check both disks and save a screenshot')
+    demo = actions.add_parser('preview', help='build and exercise only the UEFI menu without an installer')
+    demo.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
+    demo.add_argument('--previous-media', type=Path, help='use EFI files from the pinned 0.4 lab ISO')
     altered = actions.add_parser('reject', help='require the serial installer to reject altered media')
     corrupt_media = actions.add_parser('corrupt', help='copy the ISO and change one byte in the app RPM')
     corrupt_media.add_argument('original', type=Path)
@@ -337,7 +406,7 @@ def main():
     boot = actions.add_parser('boot', help='boot without the ISO')
     boot.add_argument('--with-sampler', action='store_true',
                       help='expose iso/measure.py read-only through QEMU firmware configuration')
-    for action in (install, altered, menu, shot, boot,
+    for action in (install, altered, menu, demo, shot, boot,
                    actions.add_parser('attach', help='open the serial port of the running test guest'),
                    actions.add_parser('check-writes', help='check writes before confirming installation')):
         action.add_argument('work', type=Path)
@@ -348,6 +417,8 @@ def main():
     if args.action == 'corrupt':
         return corrupt(args.original, args.copy)
     work = args.work.resolve()
+    if args.action == 'preview':
+        return preview(work, args)
     if args.action == 'attach':
         return attach(work)
     if args.action == 'screenshot':

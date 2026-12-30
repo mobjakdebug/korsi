@@ -23,7 +23,7 @@ Try it in a window, or run your installed apps inside a nested [Niri](https://gi
 
 **New in `0.6.0-dev.3`: [Clipboard and emoji](#clipboard-and-emoji).** Press **Super+V** in the Korsi session to reuse text and images or find an emoji. The [Software catalog](docs/software.md#browse-fedora) also works offline with **67,222 Fedora package names**. [See the development plan](docs/roadmap.md#06--software-catalog). **Aurora**, the planned 1.0 release, targets Fedora 45 on x86-64 UEFI. [Workstation testing](docs/roadmap.md#04--daily-use) is still open.
 
-The [offline installer](iso/README.md) is a separate experiment for disposable UEFI virtual machines. The [original 1.65 GiB image](docs/testing.md#image-and-package-measurements) contains 0.4.0-dev.3. The updated builder targets 0.6.0-dev.3. A completed installation and first boot are pending. ISO and [RPM files](packaging/README.md) stay local during the licensing and distribution review.
+**In development: [0.7 · Installation](docs/roadmap.md#07--installation).** The [UEFI menu](docs/images/boot-menu.webp) waits for your choice and includes an [English and Persian guide](docs/images/boot-guide.webp). You can [test the menu](iso/README.md#preview-the-boot-menu) without starting an installer. The full experiment uses Fedora’s text installer with the 0.6.0-dev.3 packages in a disposable VM. Installation and first boot are under test. ISO and [RPM files](packaging/README.md) stay local during the [distribution review](THIRD_PARTY.md#local-installer-image).
 
 ## Four layouts
 

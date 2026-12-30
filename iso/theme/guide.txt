@@ -1,0 +1,30 @@
+title-text: ""
+terminal-font: "Unifont Regular 16"
+desktop-image: "fold.jpg"
+desktop-image-scale-method: "crop"
+desktop-color: "#14161B"
+
++ boot_menu {
+    left = 50%-113
+    top = 50%+150
+    width = 226
+    height = 50
+    item_height = 42
+    item_padding = 0
+    item_font = "Korsi Boot Regular 19"
+    item_color = "#E2E2EE"
+    selected_item_color = "#FFFFFF"
+    selected_item_pixmap_style = "active_*.png"
+    icon_width = 22
+    icon_height = 22
+    item_icon_space = 16
+    scrollbar = false
+}
+
++ image {
+    left = 50%-268
+    top = 50%-222
+    width = 536
+    height = 444
+    file = "guide.png"
+}
