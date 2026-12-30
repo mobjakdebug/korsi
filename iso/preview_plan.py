@@ -1,11 +1,13 @@
 """Preview the storage planner inside the offline Fedora installer runtime on a private filesystem."""
 import argparse
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess as sp
 import tempfile
+import uuid
 
 from boot_inventory import STAGE, boot_files
 from guest import PACKAGES
@@ -45,17 +47,50 @@ def stage2(media, mount):
         sp.run(['fusermount3', '-u', mount], check=True)
 
 
-def command(mount, repo, display):
-    # The only host socket exposed is the requested Wayland display. Keep the
-    # host's disks, sysfs, network interfaces, home and D-Bus sockets out.
-    return ['bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
-            '--uid', '65534', '--gid', '65534', '--cap-drop', 'ALL', '--ro-bind', mount, '/',
-            '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/run',
-            '--ro-bind', repo, '/run/install/repo', '--perms', '0700', '--dir', '/tmp/runtime',
-            '--ro-bind', display, '/tmp/runtime/wayland-0', '--chdir', '/tmp',
-            '--setenv', 'HOME', '/tmp', '--setenv', 'LC_ALL', 'C.UTF-8', '--setenv', 'PATH', '/usr/bin:/usr/sbin',
-            '--setenv', 'XDG_RUNTIME_DIR', '/tmp/runtime', '--setenv', 'WAYLAND_DISPLAY', 'wayland-0',
-            '--', '/usr/bin/python3', '-IB', '/run/install/repo/planner/guest.py', '--sample']
+def command(mount, repo, display=None, *, machine_id=None):
+    # The only optional host socket is the interactive preview's Wayland display.
+    # In headless mode use the pinned install-user account and two private buses.
+    require((display is None) != (machine_id is None), 'Choose one preview display mode')
+    uid = '65534' if display is not None else '1001'
+    cmd = ['bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
+           '--uid', uid, '--gid', uid, '--cap-drop', 'ALL', '--ro-bind', mount, '/',
+           '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/run',
+           '--ro-bind', repo, '/run/install/repo', '--perms', '0700', '--dir', '/tmp/runtime',
+           '--chdir', '/tmp', '--setenv', 'HOME', '/tmp', '--setenv', 'LC_ALL', 'C.UTF-8',
+           '--setenv', 'PATH', '/usr/bin:/usr/sbin', '--setenv', 'XDG_RUNTIME_DIR', '/tmp/runtime']
+    if display is not None:
+        cmd += ['--ro-bind', display, '/tmp/runtime/wayland-0', '--setenv', 'WAYLAND_DISPLAY', 'wayland-0', '--']
+    else:
+        cmd += ['--ro-bind', machine_id, '/etc/machine-id', '--setenv', 'GSETTINGS_BACKEND', 'memory',
+                '--setenv', 'XDG_DATA_DIRS', '/usr/share/anaconda/window-manager:/usr/share',
+                '--setenv', 'XDG_CONFIG_DIRS', '/usr/share/anaconda',
+                '--setenv', 'XDG_SESSION_TYPE', 'wayland', '--setenv', 'LIBGL_ALWAYS_SOFTWARE', '1',
+                '--setenv', 'LP_NUM_THREADS', '1', '--setenv', 'MESA_SHADER_CACHE_DISABLE', 'true',
+                '--', 'dbus-run-session', '--', '/usr/bin/bash', '-eu', '-c',
+                'DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address=1)\n'
+                'export DBUS_SYSTEM_BUS_ADDRESS\nexec "$@"', 'kiosk',
+                'gnome-kiosk', '--wayland', '--headless', '--no-x11', '--virtual-monitor=1024x768',
+                '--wayland-display=wayland-0', '--']
+    return [*cmd, '/usr/bin/python3', '-IB', '/run/install/repo/planner/guest.py', '--sample']
+
+
+def check_kiosk(mount, repo):
+    """Exercise the real planner component under stage2's compositor, without a host display."""
+    machine_id = repo.parent / 'machine-id'
+    machine_id.write_text(uuid.uuid4().hex + '\n')
+    # Only the temporary preview tree gets the test driver. It is never staged on the ISO.
+    planner = repo / 'planner'
+    scene = planner / 'planner.qml'
+    source = scene.read_text()
+    require(source.count('InstallPlan {') == 1, 'Expected one storage planner')
+    shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/KioskPlan.qml', planner / 'iso/KioskPlan.qml')
+    scene.write_text(source.replace('InstallPlan {', 'KioskPlan {'))
+    result = sp.run(command(mount, repo, machine_id=machine_id), check=True, stdin=sp.DEVNULL,
+                    stdout=sp.PIPE, text=True, timeout=120)
+    expected = {'sample': True, 'applied': False, 'destination': '/dev/vda', 'exclude': ['/dev/vdb'],
+                'space': 'free', 'scheme': 'btrfs'}
+    require(result.stdout.strip() == json.dumps(expected, sort_keys=True), 'Missing or unexpected sample plan')
+    print('GNOME Kiosk: English and Persian sample layouts passed. No plan applied.')
 
 
 def main():
@@ -65,12 +100,15 @@ def main():
     parser.add_argument('--signed', type=Path, required=True, help='directory from sign-test')
     parser.add_argument('--app', type=Path, required=True, help='original unsigned application RPM')
     parser.add_argument('--runtime', type=Path, required=True, help='original unsigned Quickshell RPM')
+    parser.add_argument('--check-kiosk', action='store_true',
+                        help='test both languages inside the installer’s headless GNOME Kiosk session')
     args = parser.parse_args()
     try:
         require(os.geteuid() != 0, 'Preview as a regular user')
-        require(os.environ.get('WAYLAND_DISPLAY') and os.environ.get('XDG_RUNTIME_DIR'), 'Use a Wayland session')
-        display = Path(os.environ['XDG_RUNTIME_DIR']) / os.environ['WAYLAND_DISPLAY']
-        require(display.is_absolute() and display.is_socket(), 'Expected the Wayland display socket')
+        if not args.check_kiosk:
+            require(os.environ.get('WAYLAND_DISPLAY') and os.environ.get('XDG_RUNTIME_DIR'), 'Use a Wayland session')
+            display = Path(os.environ['XDG_RUNTIME_DIR']) / os.environ['WAYLAND_DISPLAY']
+            require(display.is_absolute() and display.is_socket(), 'Expected the Wayland display socket')
         for tool in ('squashfuse', 'fusermount3', 'bwrap'):
             require(shutil.which(tool), f'Install {tool} to preview the installer runtime')
         cache = args.cache.resolve()
@@ -80,7 +118,10 @@ def main():
             mount, repo = scratch / 'stage2', scratch / 'repo'
             prepare(repo, cache, args.signed, args.app, args.runtime)
             with stage2(media, mount):
-                sp.run(command(mount, repo, display), check=True, stdin=sp.DEVNULL)
+                if args.check_kiosk:
+                    check_kiosk(mount, repo)
+                else:
+                    sp.run(command(mount, repo, display), check=True, stdin=sp.DEVNULL)
     except sp.CalledProcessError as error:
         parser.exit(1, f'Planner preview failed: {error.cmd[0]} exited with status {error.returncode}\n')
     except (OSError, ValueError, sp.SubprocessError) as error:

@@ -622,6 +622,8 @@ The first Fedora 45 compact-window test could focus the acknowledgement below th
 
 We replayed the first 165,897 bytes of the offline trial with the matching review reconstructed above. All 340 numbered installation messages were consecutive, each named a distinct package from `packages.txt`, and each reported a total of 494. The [English](images/install-progress-en.webp) and [Persian](images/install-progress-fa.webp) screenshots show that replay at `selinux-policy-targeted.noarch` on Qt 6.9.3. The original trial started with the older harness; its counters-only file stayed untouched.
 
+We repeated the check at the final package. Anaconda printed all **494** package names and architectures from the host inventory exactly once, in consecutive positions. Quickshell appeared at 443, Korsi at 450 and `rootfiles.noarch` at 494. The 188,791-byte transcript through that record had SHA-256 `b4fbf7fc949bb56d19be68c0744c239ce3caf5bf6000f648c4dcbda00c082241`. The progress command still reported `installing`. Only the later RPM database check can confirm the installed versions.
+
 The [progress command](../iso/README.md#follow-installation-progress) checks the reviewed prefix and confirmation first. The 47 installer tests include partial writes, conflicting package positions, changed totals, stale reviews, failure messages, an incomplete final marker and shutdown before verification. A simulated run through [both Qt windows](../tests/installation_window.py) checked file notifications, the complete package bar, inventory verification, the console prompt, shutdown, host verdict and replacement of the log. The test driver supplied the final messages and pass file. The progress window made no monitor calls and wrote no evidence.
 
 At 125% scale Page Up once left a 0.2-pixel offset in the compact review. Page navigation now snaps to an edge within one logical pixel. The seven review checks and four [progress checks](../tests/tst_installprogress.qml) passed in an isolated Fedora 45 root on Qt 6.11.2 at 100%, 125%, 150% and 200%. The PySide6 progress test also passed at those scales, including Persian at 380 × 350.
@@ -641,6 +643,12 @@ The optional planner added **26 files** (61,353 bytes) to the [themed image](#fu
 We read back the 84,838-byte Kickstart, planner files, repository metadata, keys and `rpmkeys` from that image and supplied the matching 494 RPMs in a read-only directory. Inside the disconnected installer filesystem, Fedora’s F45 Kickstart parser recognized the Korsi environment, two scripts and no automatic partition or user directives. We ran only the checksum and signature section of `%pre` after the mount test. All 494 RPMs passed. Appending one newline to a private copy of `InstallPlan.qml` made the checksum step fail before RPM verification. This isolated test omitted the ISO mount check and never ran `%post`.
 
 This establishes sample mode in the installer filesystem. The booted guest still needs a graphical session, live disk checks, a guarded handoff to Anaconda and a complete installation test. The current text path keeps its manual storage and account steps.
+
+### Installer compositor
+
+We ran the [headless planner check](../iso/README.md#preview-the-storage-planner) with GNOME Kiosk and Mutter 51.0 from the same Fedora installer filesystem. A private Bubblewrap namespace supplied temporary filesystems, a random machine ID, two local D-Bus instances and the installer’s unprivileged `install-user` identity. No host display, home directory, system bus, disk devices, GPU or external network were available. Mutter used its software renderer and a 1024 × 768 virtual monitor. It warned about the missing Adwaita background and color service. The Forma window filled the monitor.
+
+The [test component](../tests/KioskPlan.qml) advances on rendered frames. It requires an initially unselected disk and disabled layout button, opens the English layout, switches language and checks the Persian text, excluded disk and right-to-left button order before requesting a draft. The host accepts only the expected unapplied sample JSON. The test component stays out of the installer image. This test uses the host kernel and exercises the compositor without testing a virtual console, a real login session or live storage.
 
 ### Installed guest checks
 

@@ -102,6 +102,8 @@ class InstallerTest(unittest.TestCase):
         staged = image.stage_planner(self.work, paths)
         self.assertIn('planner/planner.qml', staged)
         self.assertIn('planner/iso/InstallDisks.qml', staged)
+        self.assertFalse(any('KioskPlan' in name for name in staged))
+        self.assertNotIn('KioskPlan', (self.work / 'planner/planner.qml').read_text())
         self.assertTrue(all(name.startswith('planner/') and not name.endswith(('.so', '.rpm')) for name in staged))
         records = json.loads((self.work / 'planner/runtime.json').read_text())
         self.assertEqual(set(records), set(guest.PACKAGES))
@@ -140,6 +142,50 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--uid') + 1], '65534')
         self.assertEqual(cmd[-2:], ['/run/install/repo/planner/guest.py', '--sample'])
         self.assertNotIn('--lab', cmd)
+
+    def test_kiosk_uses_its_own_compositor_and_buses_without_a_host_socket(self):
+        for kwargs in ({}, {'display': '/display', 'machine_id': '/id'}):
+            with self.assertRaisesRegex(ValueError, 'one preview display mode'):
+                preview_plan.command('/stage2', '/repo', **kwargs)
+        cmd = preview_plan.command('/stage2', '/repo', machine_id='/id')
+        self.assertEqual([cmd[i + 1] for i, arg in enumerate(cmd) if arg == '--ro-bind'],
+                         ['/stage2', '/repo', '/id'])
+        for arg in ('--unshare-all', '--clearenv', '--new-session', 'dbus-run-session', 'gnome-kiosk',
+                    '--headless', '--no-x11', '--virtual-monitor=1024x768'):
+            self.assertIn(arg, cmd)
+        self.assertEqual(cmd[cmd.index('--uid') + 1], '1001')
+        self.assertEqual(cmd[cmd.index('--cap-drop') + 1], 'ALL')
+        self.assertNotIn('--bind', cmd)
+        self.assertNotIn('--lab', cmd)
+        self.assertEqual(cmd[-2:], ['/run/install/repo/planner/guest.py', '--sample'])
+
+    def test_kiosk_requires_one_unapplied_sample_and_uses_only_a_private_copy(self):
+        original = Path(__file__).resolve().parents[1] / 'planner.qml'
+        source = original.read_bytes()
+        expected = {'sample': True, 'applied': False, 'destination': '/dev/vda', 'exclude': ['/dev/vdb'],
+                    'scheme': 'btrfs', 'space': 'free'}
+        plan = json.dumps(expected, sort_keys=True) + '\n'
+        outputs = (plan, '', plan * 2, 'invalid', json.dumps(dict(expected, applied=True), sort_keys=True),
+                   json.dumps(dict(expected, sample=False), sort_keys=True))
+        with patch.object(preview_plan.sp, 'run') as run, patch('sys.stdout', new=StringIO()) as out:
+            for i, result in enumerate(outputs):
+                repo = self.work / str(i) / 'repo'
+                (repo / 'planner/iso').mkdir(parents=True)
+                scene = repo / 'planner/planner.qml'
+                scene.write_bytes(source)
+                run.return_value.stdout = result
+                if i == 0:
+                    preview_plan.check_kiosk('/stage2', repo)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'sample plan'):
+                        preview_plan.check_kiosk('/stage2', repo)
+                self.assertEqual(original.read_bytes(), source)
+                self.assertIn('KioskPlan {', scene.read_text())
+                self.assertTrue((repo / 'planner/iso/KioskPlan.qml').is_file())
+                self.assertRegex((repo.parent / 'machine-id').read_text(), r'^[0-9a-f]{32}\n$')
+                self.assertTrue(run.call_args.kwargs['check'])
+                self.assertEqual(run.call_args.kwargs['timeout'], 120)
+            self.assertEqual(out.getvalue().count('passed'), 1)
 
     def planner_disks(self):
         target = dict(name='vda', type='disk', serial='KORSI-INSTALL', size=20 * 1024**3, ro=False,
