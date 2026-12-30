@@ -43,6 +43,17 @@ def exercise(mode, work):
     def drive():
         try:
             window, = [w for w in QGuiApplication.topLevelWindows() if isinstance(w, QQuickWindow)]
+            if mode == 'guide':
+                assert window.property('standaloneGuide') and window.property('phase') == 'guide'
+                assert window.title() == 'Korsi · First login'
+                assert window.activeFocusItem().objectName() == 'progress-close'
+                window.resize(380, 350)
+                QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                assert 'نخستین ورود' in window.title()
+                QTest.keyClick(window, Qt.Key_PageDown)
+                assert window.findChild(QObject, 'progress-content').property('contentY') > 0
+                QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+                return
             if mode == 'progress':
                 def expect(phase):
                     if window.property('phase') != phase:
@@ -94,11 +105,14 @@ def exercise(mode, work):
                 expect('finish')
                 append(b'reboot: Power down\r\n')
                 expect('poweroff')
+                assert not window.property('showGuide')
                 assert not (work / 'install.passed').exists()
                 (work / 'install.passed').touch()
                 expect('passed')
+                assert window.property('showGuide') and not window.property('standaloneGuide')
                 log.write_bytes(b'other guest')
                 expect('unavailable')
+                assert not window.property('showGuide')
                 QTest.keyClick(window, Qt.Key_Escape)
                 return
             assert window.isVisible() and window.property('preview') == (mode == 'preview')
@@ -145,6 +159,12 @@ def exercise(mode, work):
             return code
 
     with patch.object(installer, 'qmp', monitor), patch('PySide6.QtGui.QGuiApplication', Host):
+        if mode == 'guide':
+            with patch('PySide6.QtCore.QFileSystemWatcher', side_effect=AssertionError('Unexpected watcher')):
+                assert review.first_login()
+            assert not probes and not proof.exists() and log.read_bytes() == raw
+            print('Installation window: offline guide passed')
+            return
         if mode == 'progress':
             record = json.dumps({'disks': counters(), 'serial_bytes': len(raw),
                                  'serial_sha256': hashlib.sha256(raw).hexdigest()})
@@ -174,7 +194,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept', 'progress'):
+        for mode in ('preview', 'cancel', 'changed', 'accept', 'progress', 'guide'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

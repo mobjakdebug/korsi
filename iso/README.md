@@ -50,6 +50,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. بعد از شروع نصب می‌توانید [روند نصب](#follow-installation-progress) را با دستور `progress --forma` ببینید. نوار پیشرفت فقط تعداد بسته‌ها را نشان می‌دهد. بستن پنجره نصب را متوقف نمی‌کند. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
 
+برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
+
 </div>
 
 ## Review the disks in Forma
@@ -346,9 +348,21 @@ rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' |
   LC_ALL=C awk '!/^gpg-pubkey\./' | LC_ALL=C sort | sha256sum
 ```
 
-Compare the digest with `sha256sum "$cache/installer-a/packages.txt"` on the host. Then run `niri-session` in the guest. Press **Super+D**, type **Lahaf Studio**, and open it. To open Foot, use **Super+D** and search for **Foot**. From Foot you can run `korsi` to open Studio, or `korsi session` to open the separate nested desktop.
+Compare the digest with `sha256sum "$cache/installer-a/packages.txt"` on the host. For the full lab test, follow the [measurement procedure](#measure-the-installed-guest) before launching applications.
 
-The lab image preserves Fedora's Niri defaults. The default configuration attempts to start Waybar and binds **Super+T** to Alacritty; the image supplies Fuzzel and Foot. This image uses console login and installs no display manager. Quit Niri with **Super+Shift+E**, confirm with **Enter**, and run `systemctl poweroff` from the console. To capture the current display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`.
+### First login guide
+
+| From the console to Korsi | نخستین ورود و تایپ فارسی |
+| :---: | :---: |
+| [![First login guide with Niri, Foot and Korsi commands](../docs/images/install-login-en.webp)](../docs/images/install-login-en.webp) | [![راهنمای نخستین ورود از کنسول و تغییر چیدمان صفحه‌کلید](../docs/images/install-login-fa.webp)](../docs/images/install-login-fa.webp) |
+
+The host [progress window](#follow-installation-progress) shows the guide after the checks pass. To read it separately, even without a VM or logs, run `.venv/bin/python -IB iso/review.py --first-login` on the host. **Ctrl+L** switches the guide’s language. **Page Up/Down** scroll. The standalone guide shows instructions only. [Test coverage](../docs/testing.md#first-login-guide)
+
+1. **VM console:** the lab uses English, a US keyboard layout and UTC. Log in with the local account you created. Run `niri-session`. This image has no display manager.
+2. **Fedora Niri:** press **Super+D** to open Fuzzel. Search for **Foot**, choose **Foot** and press **Enter**. Fedora’s default **Super+T** shortcut targets Alacritty and its startup configuration calls Waybar. Both are absent from this image. Run `korsi` in Foot to try Lahaf Studio.
+3. **Essentials:** run `korsi setup` in Foot. Choose low-data mode if needed. **Ctrl+L** changes the language of Essentials and Software. The system locale and keyboard stay the same. Installed packages come from the ISO. Check for updates when you have a connection and choose to use it.
+4. **Korsi:** close setup, run `korsi session` in Foot and focus the new window. **Alt+Shift+Space** switches English and Persian input inside that desktop. Try typing `سلام` in a text field.
+5. Save your work. Leave Korsi with **Alt+Shift+E** and **Enter**. Exit Foot, quit Niri with **Super+Shift+E** and **Enter**, then run `systemctl poweroff` from the console. To capture the current display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`.
 
 ### Measure the installed guest
 

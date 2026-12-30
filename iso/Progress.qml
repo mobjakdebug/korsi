@@ -8,17 +8,20 @@ Window {
     required property var progress
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
     readonly property string phase: progress.phase || "unavailable"
+    readonly property bool standaloneGuide: phase === "guide"
+    readonly property bool showGuide: standaloneGuide || phase === "passed"
     readonly property bool compact: width < 560 || height < 480
     readonly property int pad: compact ? 16 : 30
     readonly property bool warning: phase === "unavailable" || phase === "attention"
     readonly property bool packages: phase === "installing" && progress.total > 0
     function tr(en: string, persian: string): string { return fa ? persian : en }
     function number(n: int): string { return n.toLocaleString(Qt.locale(fa ? "fa_IR" : "en_US"), "f", 0) }
-    title: tr("Korsi · Installation progress", "کرسی · روند نصب")
+    title: standaloneGuide ? tr("Korsi · First login", "کرسی · نخستین ورود")
+                           : tr("Korsi · Installation progress", "کرسی · روند نصب")
     color: F.Style.bg
     minimumWidth: 380; minimumHeight: 350
     width: Math.max(minimumWidth, Math.min(720, Screen.width - 48))
-    height: Math.max(minimumHeight, Math.min(520, Screen.height - 80))
+    height: Math.max(minimumHeight, Math.min(standaloneGuide ? 760 : 520, Screen.height - 80))
     visible: true
     Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
     Shortcut { sequence: "Ctrl+W"; onActivated: root.close() }
@@ -37,14 +40,15 @@ Window {
         InstallBanner {
             id: banner
             width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
-            subtitle: root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
+            subtitle: root.showGuide ? root.tr("First login  ·  Test VM", "نخستین ورود  ·  ماشین مجازی آزمایشی")
+                                     : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
             onSwitchLanguage: root.fa = !root.fa
         }
         F.ScrollPane {
             id: pane
             objectName: "progress-content"
             anchors { left: parent.left; right: parent.right; top: banner.bottom; bottom: footer.top }
-            inset: root.pad; bottomInset: 12; spacing: root.compact ? 12 : 18
+            inset: root.pad; bottomInset: 12; spacing: root.compact || root.showGuide ? 12 : 18
             Copy {
                 objectName: "progress-heading"
                 Accessible.role: Accessible.Heading
@@ -52,6 +56,7 @@ Window {
                 size: root.compact ? 22 : 27; weight: Font.DemiBold
                 text: {
                     switch (root.phase) {
+                    case "guide": return root.tr("Start your desktop", "راه‌اندازی میزکار")
                     case "preparing": return root.tr("Preparing the installation", "آماده‌سازی برای نصب")
                     case "storage": return root.tr("Setting up the disk", "آماده‌سازی دیسک")
                     case "reading": return root.tr("Reading packages from the ISO", "خواندن بسته‌ها از فایل ایزو")
@@ -121,6 +126,8 @@ Window {
                 objectName: "progress-note"
                 text: root.warning ? root.tr("Check the VM and host terminal for details. This window cannot resume or stop installation.",
                                              "جزئیات را در ماشین مجازی و پایانهٔ میزبان ببینید. از این پنجره نمی‌توان نصب را ادامه داد یا متوقف کرد.")
+                    : root.standaloneGuide ? root.tr("After the checks pass and the VM shuts down, remove the ISO and boot from disk.",
+                                                      "پس از تأیید نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و از دیسک نصب‌شده راه‌اندازی کنید.")
                     : root.phase === "passed" ? root.tr("The guest powered off and the second disk is unchanged. Boot the installed disk with the ISO detached.",
                                                          "ماشین مجازی خاموش شد و دیسک دوم تغییری نکرد. فایل ایزو را جدا کنید و از دیسک نصب‌شده راه‌اندازی کنید.")
                     : root.phase === "finish" ? root.tr("The package list matches. If Anaconda is asking you to press Enter to quit, do so in its console. Wait for the host to check the second disk.",
@@ -137,6 +144,11 @@ Window {
                     : root.tr("Korsi is installing from the local ISO. Follow any prompts in Anaconda.",
                               "کرسی از فایل ایزوی محلی نصب می‌شود. پیام‌های آناکوندا را دنبال کنید.")
             }
+            Loader {
+                objectName: "progress-guide"
+                width: parent.width; active: root.showGuide; visible: active
+                sourceComponent: FirstLogin { fa: root.fa }
+            }
         }
         Rectangle {
             id: footer
@@ -146,7 +158,9 @@ Window {
             Copy {
                 anchors { left: parent.left; leftMargin: root.pad; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 size: 13
-                text: root.tr("Closing this window does not stop the VM.", "بستن این پنجره اثری بر ماشین مجازی ندارد.")
+                text: root.showGuide ? root.tr("Page Up / Down to scroll. These steps work offline.",
+                                               "با \u2066Page Up / Down\u2069 پیمایش کنید. این مراحل آفلاین‌اند.")
+                                     : root.tr("Closing this window does not stop the VM.", "بستن این پنجره اثری بر ماشین مجازی ندارد.")
             }
             F.Action {
                 id: dismiss

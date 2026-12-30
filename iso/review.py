@@ -1,4 +1,4 @@
-"""Optional Qt host for the disposable VM review. Run directly for sample data only."""
+"""Optional Qt host for the VM review, progress monitor and offline first-login guide."""
 import os
 from pathlib import Path
 import sys
@@ -75,10 +75,17 @@ def follow(work, read):
         raise RuntimeError('Installation progress window closed unexpectedly')
 
 
+def first_login():
+    # A standalone guide uses no installation log, watcher or success state.
+    app, engine, window = open_window('Progress.qml', {'progress': {'phase': 'guide'}})
+    return app.exec() == 0
+
+
 if __name__ == '__main__':
-    if len(sys.argv) != 1 or os.geteuid() == 0:
-        sys.exit('Run python3 -IB iso/review.py as a regular user for a preview with sample disks.')
+    if sys.argv[1:] not in ([], ['--first-login']) or os.geteuid() == 0:
+        sys.exit('Run python3 -IB iso/review.py [--first-login] as a regular user.')
     try:
-        sys.exit(0 if show('aurora', None) else 1)
+        ok = first_login() if sys.argv[1:] else show('aurora', None)
+        sys.exit(0 if ok else 1)
     except (ImportError, RuntimeError) as error:
         sys.exit(f'Cannot open the installation preview: {error}')

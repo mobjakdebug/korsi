@@ -9,7 +9,7 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 1. Reproduce the starting state and check the two virtual disks.
 - [x] 2. Study Parch's image, installer, localization, welcome, mirrors and recovery. Compare other distributions. Choose what fits Fedora and Korsi.
 - [x] 3. Show what happens after the package count reaches 494 in English and Persian. Check real output, errors and interrupted records.
-- [ ] 4. Help people get from the console to a terminal, Korsi and Persian input without a network. Check the instructions against shipped files and test both languages.
+- [x] 4. Help people get from the console to a terminal, Korsi and Persian input without a network. Check the instructions against shipped files and test both languages.
 - [ ] 5. Check the offline installation, shutdown and second disk. Once verified, boot the installed drive without the ISO, test login, applications and recovery.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -56,3 +56,9 @@ Follow a Persian-speaking user from the [installation guide in Persian](https://
 **Checked.** The [progress monitor](../iso/README.md#follow-installation-progress) now translates the bootloader, certificate, system, network, user, add-on, startup image and final script tasks. The [real replay](testing.md#installation-progress) covered eight complete lines through `Generating initramfs`. Withholding each newline kept the previous message. Final scripts, errors, shutdown and the pass file were simulated. Both GRUB menus, 91 Python tests, 19 Qt checks and the PySide6 windows passed with `--replay` and `--windows` in 14.9 seconds.
 
 **Plan review.** Waiting for the startup image can leave the console quiet for a long time. Keep the last known task visible and make no time estimate. Also keep first-login help available independently: the original guest predates the current review format and a tester may have closed the progress window.
+
+## 4. From the console to Persian typing
+
+**Checked.** [Open the new guide](../iso/README.md#first-login-guide) without a VM or after the host reports success. We checked eight RPMs against the installation manifest and [exercised the desktop in isolation](testing.md#first-login-guide). Fuzzel opened Foot, `korsi` opened Studio and **Ctrl+L** switched Essentials to Persian. Inside `korsi session` the keyboard shortcut changed the layout and the terminal received `سلام`. We returned to English and exited both sessions. After correcting the timing of a layout test, 91 Python tests, all 21 installer Qt checks and the six host window cases passed. Fedora Qt passed at four scales.
+
+**Plan review.** Keep `niri-session` and the installed VM login open in step 5. The isolated test used a private Wayland display and a temporary modifier override to simulate the outer session. While Anaconda works, review the already verified source RPMs for the 21 groups without binary notices. This can proceed offline without another VM or the full source download.

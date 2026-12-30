@@ -76,6 +76,51 @@ TestCase {
             compare(part("heading").text, headings[0])
         }
     }
+    function test_guide_needs_a_host_pass_and_disappears_if_the_log_changes() {
+        const guide = part("guide")
+        for (const phase of ["installing", "configuring", "verified", "finish", "poweroff", "attention"]) {
+            view.progress = {phase: phase}
+            verify(!guide.active && !guide.item)
+        }
+        view.progress = {phase: "passed"}
+        verify(guide.visible && guide.item && !view.standaloneGuide)
+        compare(part("heading").text, "Installation checks passed")
+        view.progress = {phase: "unavailable"}
+        verify(!guide.visible && !guide.item && view.warning)
+    }
+    function test_standalone_guide_has_no_verdict_and_keeps_literal_keys_in_both_languages() {
+        view.width = 380; view.height = 350
+        view.progress = {phase: "guide"}
+        compare(part("heading").text, "Start your desktop")
+        verify(view.standaloneGuide && !part("bar").visible && !view.warning)
+        const pane = part("content")
+        const guide = part("guide").item
+        const commands = ["niri-session", "Super+D", "korsi setup", "korsi session"]
+        for (const fa of [false, true]) {
+            view.fa = fa
+            verify(waitForPolish(view))
+            const quit = findChild(guide, "login-quit")
+            verify(quit.y > 0 && pane.contentHeight > pane.height)
+            for (let i = 0; i < commands.length; ++i) {
+                const command = findChild(guide, "login-command-" + (i + 1))
+                const detail = findChild(guide, "login-detail-" + (i + 1))
+                compare(command.text, "\u2066" + commands[i] + "\u2069")
+                compare(command.Accessible.name, commands[i])
+                compare(/[\u0600-\u06ff]/.test(detail.text), fa)
+                verify(!command.truncated && !detail.truncated)
+                tryCompare(command, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
+            }
+            verify(findChild(guide, "login-detail-2").text.includes("Foot"))
+            verify(findChild(guide, "login-detail-3").text.includes("Ctrl+L"))
+            verify(findChild(guide, "login-detail-4").text.includes("Alt+Shift+Space"))
+            verify(quit.text.includes("Alt+Shift+E") && quit.text.includes("Super+Shift+E"))
+            const pages = Math.ceil(pane.contentHeight / (pane.height * 0.8))
+            for (let i = 0; i < pages; ++i) pane.pageScroll(1)
+            verify(quit.mapToItem(pane, 0, quit.height).y <= pane.height + 1)
+            for (let i = 0; i < pages; ++i) pane.pageScroll(-1)
+            compare(pane.contentY, 0)
+        }
+    }
     function test_compact_persian_progress_is_mirrored_with_a_literal_package_name() {
         view.width = 380; view.height = 350
         const rpm = "google-noto-sans-arabic-vf-fonts.noarch"
