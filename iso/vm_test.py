@@ -37,6 +37,11 @@ PLANNER_STOPPED = b'KORSI_PLANNER_STOPPED'
 MEDIA_VERIFIED = b'KORSI_MEDIA_VERIFIED'
 MEDIA_REJECTED = b'KORSI_MEDIA_REJECTED (see /tmp/pre-anaconda-logs/korsi-verify.log)'
 INSTALLATION_VERIFIED = b'KORSI_INSTALLATION_VERIFIED'
+# Fedora 45 on ttyS0 can repaint the 80×24 display just before %post writes
+# to /dev/console. Allow that exact prefix, never controls inside the message.
+ANACONDA_REDRAW = b'\x1b[K\x1b[1;24r\x1b[23;1H\x1b[?25l\x1b[?25h'
+INVENTORY_LINE = re.compile(rb'^[ \t]*(?:' + re.escape(ANACONDA_REDRAW) + rb')?'
+                            + INSTALLATION_VERIFIED + rb'[ \t]*\r?\n', re.M)
 PRECONFIRMATION = 'before-install.json'
 DISK_DEVICES = ('target', 'other')
 WRITE_FIELDS = ('wr_operations', 'wr_bytes', 'unmap_operations', 'unmap_bytes', 'wr_highest_offset')
@@ -446,8 +451,10 @@ def installation_progress(work):
                 result = {'phase': 'configuring', 'package': package[1].decode('ascii')}
     # Require a complete %post message on its own console line. Neither the last
     # package nor a message saying that the installer is done is a host verdict.
-    marker = re.search(rb'(?m)^[ \t]*' + INSTALLATION_VERIFIED + rb'[ \t]*\r?\n', tail)
+    marker = INVENTORY_LINE.search(tail)
     if marker:
+        if INVENTORY_LINE.search(tail, marker.end()):
+            return {'phase': 'attention'}
         after = serial_text(tail[marker.end():])
         if b'reboot: Power down' in after:
             return {'phase': 'passed' if (work / 'install.passed').is_file() else 'poweroff'}
@@ -624,7 +631,25 @@ def poweroff(proc, log, timeout):
 
 
 def verified(log, marker):
-    return log.is_file() and marker in (line.strip() for line in log.read_bytes().splitlines())
+    if not log.is_file():
+        return False
+    raw = log.read_bytes()
+    if marker == INSTALLATION_VERIFIED:
+        return len(INVENTORY_LINE.findall(raw)) == 1
+    return marker in (line.strip() for line in raw.split(b'\n')[:-1])
+
+
+def check_installation(work, before, evidence, *, with_planner=False):
+    """Recheck the original review and both disks after a clean QEMU exit."""
+    raw = (work / 'install.serial.log').read_bytes()
+    check_confirmation(evidence, raw, with_planner=with_planner)
+    tail = raw[evidence['serial_bytes']:]
+    marker = INVENTORY_LINE.search(tail)
+    require(marker and not INVENTORY_LINE.search(tail, marker.end()), 'Expected one installed inventory check')
+    require(not INSTALL_ERROR.search(serial_text(tail)), 'The installer reported an error')
+    require(b'reboot: Power down' in tail[marker.end():], 'Expected poweroff after inventory verification')
+    unchanged(work)
+    require(digest(work / TARGET) != before, 'The target disk is still empty')
 
 
 def wait_for_record(proc, log, timeout, markers):
@@ -795,19 +820,18 @@ def main():
             reject(work, proc, log, args.timeout)
         else:
             poweroff(proc, log, args.timeout)
-    unchanged(work)
     if args.action == 'reject':
+        unchanged(work)
         require(digest(work / TARGET) == before, 'The target disk changed after early rejection')
         print('Altered media rejected; both disks unchanged', flush=True)
         return
     if image:
-        for marker in (MEDIA_VERIFIED, INSTALLATION_VERIFIED):
-            require(verified(log, marker), f'Missing {marker.decode()}; see {log}')
         evidence = work / PRECONFIRMATION
         require(evidence.is_file(), 'Missing the pre-installation disk write check')
-        check_confirmation(json.loads(evidence.read_text(encoding='utf-8')), log.read_bytes(), with_planner=planner)
-        require(digest(work / TARGET) != before, 'The target disk is still empty')
+        check_installation(work, before, json.loads(evidence.read_text(encoding='utf-8')), with_planner=planner)
         (work / 'install.passed').touch(exist_ok=False)
+    else:
+        unchanged(work)
     print(f'Clean poweroff after {time.monotonic() - start:.0f}s; unselected disk unchanged', flush=True)
 
 

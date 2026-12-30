@@ -53,6 +53,8 @@ def install_drives():
 # Anaconda on ttyS0: wrapped labels, cursor movement and two rows of separators.
 PAGE = b'=' * 80 + b'\x1b[20;1H' + b'=' * 80 + b'\r\n'
 PROGRESS = b'\x1b[22;18Hb\r\n' + PAGE + b'Progress\x1b[K\r\n'
+# The complete line from the disconnected Fedora 45 trial, including the console redraw.
+POST_LINE = b'\x1b[K\x1b[1;24r\x1b[23;1H\x1b[?25l\x1b[?25hKORSI_INSTALLATION_VERIFIED\n'
 
 
 def install_summary():
@@ -1475,6 +1477,50 @@ class InstallerTest(unittest.TestCase):
             with log.open('ab') as stream:
                 stream.write(marker + b'\r\n')
             self.assertTrue(installer.verified(log, marker))
+
+    def test_inventory_message_after_the_anaconda_redraw_is_still_one_complete_line(self):
+        log = self.work / 'install.serial.log'
+        setup = b'Installing rootfiles.noarch (494/494)\r\n\x1b[ARunning post-installation scripts\r\n'
+        marker = installer.INSTALLATION_VERIFIED
+        for bad in (POST_LINE[:-1], b'echo ' + POST_LINE, POST_LINE[:-1] + b'_EXTRA\n',
+                    POST_LINE.replace(b'23;1H', b'23;2H'), POST_LINE.replace(b'_VER', b'_\x1b[KVER'),
+                    b'\x1b[2J' + marker + b'\n', marker + b'\r'):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.progress(setup + bad), {'phase': 'configuring', 'task': 'scripts'})
+                self.assertFalse(installer.verified(log, marker))
+        self.assertEqual(self.progress(setup + POST_LINE + b'.\x1b[1;23r\x1b[23;1H\n\n\x1b[AFinalizing installation\x1b[K\r\n'),
+                         {'phase': 'verified'})
+        self.assertTrue(installer.verified(log, marker))
+        self.assertEqual(self.progress(setup + POST_LINE * 2), {'phase': 'attention'})
+        self.assertFalse(installer.verified(log, marker))
+
+    def test_post_install_verdict_requires_review_inventory_shutdown_and_both_disk_checks(self):
+        log = self.work / 'install.serial.log'
+        target, other = self.work / installer.TARGET, self.work / installer.OTHER
+        target.write_bytes(b'empty')
+        before = installer.digest(target)
+        other.write_bytes(b'keep')
+        (self.work / 'keep.sha256').write_text(installer.digest(other))
+        raw = install_summary()
+        proof = {'disks': counters(), 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()}
+        down = b'[ 500.0] reboot: Power down\r\n'
+        done = raw + PROGRESS + POST_LINE + down
+        log.write_bytes(done)
+        with self.assertRaisesRegex(ValueError, 'still empty'):
+            installer.check_installation(self.work, before, proof)
+        target.write_bytes(b'installed')
+        installer.check_installation(self.work, before, proof)
+        for bad in (done[:-len(down)], raw + PROGRESS + down + POST_LINE, done.replace(POST_LINE, b''),
+                    done.replace(POST_LINE, POST_LINE * 2), done.replace(POST_LINE, b'Installation failed\n' + POST_LINE),
+                    done.replace(PROGRESS, b'r' + PROGRESS), done.replace(b'20 GiB', b'21 GiB')):
+            log.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                installer.check_installation(self.work, before, proof)
+        log.write_bytes(done)
+        other.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'unselected disk changed'):
+            installer.check_installation(self.work, before, proof)
+        self.assertFalse((self.work / 'install.passed').exists())
 
     def test_requires_every_disk_and_counter(self):
         cases = [None, [], {}, {'target': counters()['target']}]
