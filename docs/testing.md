@@ -733,6 +733,22 @@ The 38 installer tests passed on the development host and in an isolated Fedora 
 
 `df -B1` and `lsblk` confirmed the allocation and mount layout. The preservation disk was unmounted. Btrfs uses zstd compression. These figures describe this installed VM before desktop use. Compare with the distinct [package and image sizes](#image-and-package-measurements).
 
+### Repeat disk boot
+
+**Second detached start · recovered again.** We checked the saved disk and UEFI hashes and repeated the [first configuration](#first-disk-boot) with a CPU quota of 188% instead of 128%. Both disks had zero writes and discards at the firmware check. No input preceded emergency mode. The same early dracut warning appeared. The [boot report](../iso/README.md#check-a-boot-log) counted three timeouts and seven dependency failures. The installed udev service became active at 151.7 seconds and zram at 156.1. The journal reported emergency mode at 167.2 seconds.
+
+| UUID-backed device | Timeout in journal | Active by systemd monotonic timestamp | Mount after recovery |
+| --- | ---: | ---: | ---: |
+| `vda1` | 166.005 s | 181.430 s | `/boot/efi` at 259.294 s |
+| `vda2` | 166.245 s | 179.648 s | `/boot` at 256.960 s |
+| `vda3` | 166.213 s | 186.231 s | `/home` at 249.884 s |
+
+We compared `ActiveEnterTimestampMonotonic` for each `/dev/disk/by-uuid` unit with its underlying device unit. All three pairs agreed within one millisecond. `JobRunningTimeoutUSec` was 45 seconds for each. The devices became active before the emergency shell exited at 245.7 seconds following one Enter. The serial stream lacked the usual systemd mount messages after continuing, so `mounts_seen` was empty. The journal, `findmnt`, `lsblk` and the active mount units agreed on all three mounts. The [local getty](#local-console-login) started at 284.0 seconds, the multi-user target at 297.7. Both VGA and serial showed a login prompt. No manual service start was needed this time.
+
+After signing in on serial we checked the original Niri configuration, SELinux enforcing, loopback only and the 494-package inventory digest. One diagnostic mistyped RPM’s format string with double percent signs. We discarded those errors and repeated the [inventory command](../iso/README.md#boot-with-the-iso-detached) successfully. The system reported `running`. The serial helper lost the connection during shutdown before it could confirm another prompt. The independent harness confirmed a clean poweroff after 532 host seconds. The kernel reported power down, QEMU exited successfully, `qemu-img check` passed and the preservation disk was unchanged.
+
+SHA-256: first emergency prompt `8f67f30fffa7df766fe0bf98d1b82838e81579727b74bdccb4fa432e2ca27fa1`, first serial login `51725132d53826dccc2c0e6900c2610a37d2055ce0ee25b03264118e7ef6a6a8`, full 146,780-byte second log `55c806a8b3526ac72ef5eb8c90bb32952cc5cba7db07e6dbe86ef0ad855c76e1`. Both earlier prefixes matched the complete log.
+
 ### Local console login
 
 **A serial prompt masked a missing local login.** On the recovered VM, `serial-getty@ttyS0.service` was active and enabled at runtime. The [systemd generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) can provide this from `console=ttyS0`. `getty@tty1.service` was installed but inactive and disabled. Fedora’s `90-default.preset` enables `kmsconvt@.service` and disables `getty@.service`. The 494-package VM has no `kmsconvt@tty1.service`, `autovt@tty2.service` or display manager. The guest’s preset, system manager configuration, getty target and both getty templates matched signed `redhat-systemd-presets-common-102-3.fc45` and `systemd-262-3.fc45` file digests.

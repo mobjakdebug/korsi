@@ -18,7 +18,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5e. Boot without the ISO, test local login, verify the installed system and exercise recovery. The first attempt needed manual recovery; keep unattended boot open.
 - [x] 5e.1. Preserve each boot log and flag startup failures even if the guest reaches a login prompt later. Replay the first attempt and test the reports without a VM.
 - [x] 5e.2. Request and verify the tty1 login in both Kickstarts. Check Fedora’s installer task against disposable roots and compare the installed systemd units with the signed RPMs.
-- [ ] 5e.3. After a controlled shutdown, repeat the detached boot. Distinguish an uninterrupted startup from a recovery or a boot with different clock settings.
+- [x] 5e.3. Repeat the detached boot after a controlled shutdown and compare device and login timing. Both normal-clock starts required recovery.
+- [ ] 5e.4. Check the same guest without input under instruction-counted TCG. Keep unattended startup on a normal clock open separately.
 - [x] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
 - [x] 5f.1. Verify the console, launcher and first applications. Check the documented logout procedure. Update and recheck the guide in English and Persian.
 - [x] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
@@ -175,3 +176,9 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** GitHub `main` matched `936e920ae551`. The [installed Fedora timer](testing.md#offline-metadata-refresh) and service matched the signed RPM, including both aliases. We applied Anaconda’s actual service task twice per temporary root in disconnected stage2 and tested the preset and manual choices. Only the canonical timer in the disabled state passed alongside a persistent login. Both GRUB menus, 108 Python tests, 21 Qt checks, six host window cases and the real 494-package replay passed in 13.4 seconds.
 
 **Plan review.** Leave the existing guest’s timer as installed for comparisons. Keep 5g open for a fresh installation. The second detached boot has now reached emergency mode again. Investigate the timing before selecting a workaround. Separately, activating two copies of Fedora’s document portal on private buses with the same temporary runtime lost the first mount. Use real FUSE mounts for the next desktop check.
+
+## 5e.3. Repeat detached boot
+
+**Checked.** GitHub `main` matched `a46b42c7bb09`. Fedora repeated the 108 Python tests and all 21 Qt checks at four scales. With more CPU time, [three devices still timed out](testing.md#repeat-disk-boot). Each UUID device became active 13–21 seconds after its timeout and before we continued manually. The local login started without another service change. We rechecked the mounts, SELinux, 494-package digest, Niri configuration, clean shutdown and second disk. The first boot logs remained intact.
+
+**Plan review.** There is evidence of late device activation on this emulated host. Keep the 45-second Fedora setting, required mounts and locked root. Use `--icount` to see whether the same image can reach both prompts with no input under a different clock. Keep that result separate from startup speed, hardware support and a fresh installation. Keep the dracut warning open.
