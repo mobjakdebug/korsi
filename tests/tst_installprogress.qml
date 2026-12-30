@@ -58,6 +58,24 @@ TestCase {
         view.progress = {phase: "verified"}
         verify(!part("configuring").visible && !part("bar").visible)
     }
+    function test_setup_headings_change_in_both_languages_and_never_show_raw_tasks() {
+        view.width = 380; view.height = 350
+        for (const persian of [false, true]) {
+            view.fa = persian
+            const headings = []
+            for (const task of ["system", "bootloader", "certificates", "network", "users", "addons", "scripts", "initramfs"]) {
+                view.progress = {phase: "configuring", task: task}
+                const title = part("heading").text
+                verify(!headings.includes(title), title)
+                headings.push(title)
+                compare(/[\u0600-\u06ff]/.test(title), persian)
+                verify(!part("configuring").visible && !part("bar").visible)
+                compare(part("note").text.includes("initramfs"), task === "initramfs")
+            }
+            view.progress = {phase: "configuring", task: "unexpected message"}
+            compare(part("heading").text, headings[0])
+        }
+    }
     function test_compact_persian_progress_is_mirrored_with_a_literal_package_name() {
         view.width = 380; view.height = 350
         const rpm = "google-noto-sans-arabic-vf-fonts.noarch"

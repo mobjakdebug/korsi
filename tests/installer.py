@@ -1413,8 +1413,30 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.progress(tail), {'phase': 'configuring', 'package': 'grub2-common.noarch'})
         tail += b'Configuring fontconfig.x86_64\r\nConfiguring <b>html</b>.noarch\r\n'
         self.assertEqual(self.progress(tail), {'phase': 'configuring', 'package': 'fontconfig.x86_64'})
-        self.assertEqual(self.progress(tail + b'Installing boot loader\r\n'), {'phase': 'configuring'})
+        self.assertEqual(self.progress(tail + b'Installing boot loader\r\n'),
+                         {'phase': 'configuring', 'task': 'bootloader'})
         self.assertEqual(self.progress(tail + installer.INSTALLATION_VERIFIED + b'\r\n'), {'phase': 'verified'})
+
+    def test_setup_tasks_follow_complete_anaconda_lines_after_the_final_package(self):
+        tail = b'Installing app.noarch (1/2)\r\nGenerating initramfs\n'
+        self.assertEqual(self.progress(tail)['phase'], 'installing')
+        tail += b'Installing rootfiles.noarch (2/2)\r\nConfiguring man-db.x86_64\r\n'
+        previous = {'phase': 'configuring', 'package': 'man-db.x86_64'}
+        for line, task in ((b'Installing boot loader', 'bootloader'),
+                           (b'Performing post-installation setup tasks', 'system'),
+                           (b'Importing certificates', 'certificates'),
+                           (b'Configuring installed system', 'system'),
+                           (b'Writing network configuration', 'network'),
+                           (b'Creating users', 'users'), (b'Configuring addons', 'addons'),
+                           (b'Generating initramfs', 'initramfs'), (b'Running post-installation scripts', 'scripts')):
+            with self.subTest(task=task):
+                self.assertEqual(self.progress(tail + b'echo ' + line + b'\n' + line + b' private\n'), previous)
+                tail += b'.\n\n\x1b[A' + line + b'\x1b[K\r'
+                self.assertEqual(self.progress(tail), previous)
+                tail += b'\n'
+                previous = {'phase': 'configuring', 'task': task}
+                self.assertEqual(self.progress(tail), previous)
+        self.assertEqual(self.progress(tail + b'Installation failed\n'), {'phase': 'attention'})
 
     def test_progress_needs_inventory_poweroff_and_host_pass_in_order(self):
         last = b'Installing app.noarch (3/3)\n'
@@ -1422,7 +1444,7 @@ class InstallerTest(unittest.TestCase):
         setup = last + b'Installing boot loader\r\nRunning post-installation scripts\r\n'
         marker = installer.INSTALLATION_VERIFIED
         for incomplete in (marker, marker + b' EXTRA\n', b'echo ' + marker + b'\r\n'):
-            self.assertEqual(self.progress(setup + incomplete), {'phase': 'configuring'})
+            self.assertEqual(self.progress(setup + incomplete), {'phase': 'configuring', 'task': 'scripts'})
         verified = setup + marker + b'\r\n'
         self.assertEqual(self.progress(verified), {'phase': 'verified'})
         prompt = b'Installation complete. Press ENTER to quit\r\n'

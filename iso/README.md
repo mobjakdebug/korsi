@@ -322,7 +322,7 @@ python3 -B iso/vm_test.py progress "$work"
 
 The window follows local file changes. It never connects to the VM. **Ctrl+L** switches languages. **Page Up/Down** scroll on small displays. **Esc** or **Ctrl+W** closes the window without affecting installation. If updates stop, check Anaconda and the host terminal. A saved log can show an earlier stage even after a VM stops.
 
-Anaconda calls reading the local RPMs “Downloading”. The bar starts with the first **Installing** record and counts packages. After the last package, **Configuring the system** replaces the full bar and shows the package being configured when Anaconda reports one. Setup can still take a while. Wait for **Installation checks passed** (`phase: passed`) and the host command to finish successfully before [booting the installed disk](#boot-with-the-iso-detached). [Progress tests](../docs/testing.md#installation-progress)
+Anaconda calls reading the local RPMs “Downloading”. The bar starts with the first **Installing** record and counts packages. After the last package, **Configuring the system** replaces the full bar and shows the package being configured when Anaconda reports one. The heading then follows setup tasks such as bootloader installation, account creation and **Building the startup image** (`phase: configuring`, `task: initramfs`). Fedora can spend a long time preparing this image without sending another message. Wait for **Installation checks passed** (`phase: passed`) and the host command to finish successfully before [booting the installed disk](#boot-with-the-iso-detached). [Progress tests](../docs/testing.md#installation-progress)
 
 ### Reject altered media
 

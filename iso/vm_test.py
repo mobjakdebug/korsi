@@ -42,6 +42,17 @@ DISK_DEVICES = ('target', 'other')
 WRITE_FIELDS = ('wr_operations', 'wr_bytes', 'unmap_operations', 'unmap_bytes', 'wr_highest_offset')
 RPM_NAME = rb'([A-Za-z0-9_+.-]{1,100}\.(?:x86_64|noarch))'
 PACKAGE_RECORD = re.compile(rb'^Installing ' + RPM_NAME + rb' \(([0-9]{1,5})/([0-9]{1,5})\)\r?\n', re.M)
+SETUP_TASKS = {
+    b'Installing boot loader': 'bootloader',
+    b'Performing post-installation setup tasks': 'system',
+    b'Importing certificates': 'certificates',
+    b'Configuring installed system': 'system',
+    b'Writing network configuration': 'network',
+    b'Creating users': 'users',
+    b'Configuring addons': 'addons',
+    b'Generating initramfs': 'initramfs',
+    b'Running post-installation scripts': 'scripts',
+}
 INSTALL_ERROR = re.compile(rb'KORSI_MEDIA_REJECTED|Installation failed|Installer encountered|Press ENTER to exit|'
                            rb'Kernel panic|Traceback \(most recent call last\)', re.I)
 
@@ -427,10 +438,12 @@ def installation_progress(work):
     # Scriptlets also run between packages. Only show the final configuration
     # phase after the last numbered record and a subsequent complete message.
     if last_package is not None:
-        for setup in re.finditer(rb'^Configuring ' + RPM_NAME + rb'\r?\n', text[last_package:], re.M):
-            result = {'phase': 'configuring', 'package': setup[1].decode('ascii')}
-    if re.search(rb'Running post-installation|Installing (?:the )?boot ?loader|Generating initramfs', text, re.I):
-        result = {'phase': 'configuring'}
+        for line in text[last_package:].split(b'\n')[:-1]:
+            line = line.removesuffix(b'\r')
+            if task := SETUP_TASKS.get(line):
+                result = {'phase': 'configuring', 'task': task}
+            elif package := re.fullmatch(rb'Configuring ' + RPM_NAME, line):
+                result = {'phase': 'configuring', 'package': package[1].decode('ascii')}
     # Require a complete %post message on its own console line. Neither the last
     # package nor a message saying that the installer is done is a host verdict.
     marker = re.search(rb'(?m)^[ \t]*' + INSTALLATION_VERIFIED + rb'[ \t]*\r?\n', tail)

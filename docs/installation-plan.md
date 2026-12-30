@@ -8,7 +8,7 @@ After each step, record the check, its limits and what it changes in the plan. K
 
 - [x] 1. Reproduce the starting state and check the two virtual disks.
 - [x] 2. Study Parch's image, installer, localization, welcome, mirrors and recovery. Compare other distributions. Choose what fits Fedora and Korsi.
-- [ ] 3. Show what happens after the package count reaches 494 in English and Persian. Check real output, errors and interrupted records.
+- [x] 3. Show what happens after the package count reaches 494 in English and Persian. Check real output, errors and interrupted records.
 - [ ] 4. Help people get from the console to a terminal, Korsi and Persian input without a network. Check the instructions against shipped files and test both languages.
 - [ ] 5. Check the offline installation, shutdown and second disk. Once verified, boot the installed drive without the ISO, test login, applications and recovery.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
@@ -50,3 +50,9 @@ Follow a Persian-speaking user from the [installation guide in Persian](https://
 **Checks.** Read the pinned profiles, Calamares modules and application sources above. Cross-checked the documented snapshot and language defaults against the profile files. The exact combination on a downloaded Parch image remains untested.
 
 **Plan review.** Prioritize two concrete gaps in this build: visible work after package 494, then a bilingual path from the console to the desktop. Upstream [Niri startup](https://niri-wm.github.io/niri/Getting-Started.html) uses `niri-session` from a virtual terminal. Fedora's sample terminal binding names Alacritty, which is absent from the 494-package image. Verify the alternative using the exact RPMs. Keep new installer choices, native login, snapshot management and physical hardware claims open.
+
+## 3. After the last package
+
+**Checked.** The [progress monitor](../iso/README.md#follow-installation-progress) now translates the bootloader, certificate, system, network, user, add-on, startup image and final script tasks. The [real replay](testing.md#installation-progress) covered eight complete lines through `Generating initramfs`. Withholding each newline kept the previous message. Final scripts, errors, shutdown and the pass file were simulated. Both GRUB menus, 91 Python tests, 19 Qt checks and the PySide6 windows passed with `--replay` and `--windows` in 14.9 seconds.
+
+**Plan review.** Waiting for the startup image can leave the console quiet for a long time. Keep the last known task visible and make no time estimate. Also keep first-login help available independently: the original guest predates the current review format and a tester may have closed the progress window.

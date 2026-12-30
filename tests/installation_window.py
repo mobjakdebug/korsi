@@ -79,6 +79,14 @@ def exercise(mode, work):
                 package = window.findChild(QObject, 'progress-configuring')
                 assert not bar.isVisible() and package.isVisible()
                 assert package.property('text') == '\u2066grub2-common.noarch\u2069'
+                append(b'Installing boot loader\r\nGenerating initramfs\r')
+                assert QSignalSpy(window.progressChanged).wait(2500)
+                heading = window.findChild(QObject, 'progress-heading')
+                assert not package.isVisible() and heading.property('text') == 'نصب راه‌انداز سیستم'
+                append(b'\n')
+                assert QSignalSpy(window.progressChanged).wait(2500)
+                assert heading.property('text') == 'ساخت تصویر راه‌اندازی'
+                assert not bar.isVisible() and window.property('phase') == 'configuring'
                 append(installer.INSTALLATION_VERIFIED + b'\r\n')
                 expect('verified')
                 assert not bar.isVisible() and not package.isVisible()

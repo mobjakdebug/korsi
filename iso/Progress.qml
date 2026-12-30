@@ -56,7 +56,17 @@ Window {
                     case "storage": return root.tr("Setting up the disk", "آماده‌سازی دیسک")
                     case "reading": return root.tr("Reading packages from the ISO", "خواندن بسته‌ها از فایل ایزو")
                     case "installing": return root.tr("Installing packages", "نصب بسته‌ها")
-                    case "configuring": return root.tr("Configuring the system", "پیکربندی سیستم")
+                    case "configuring":
+                        switch (root.progress.task) {
+                        case "bootloader": return root.tr("Installing the bootloader", "نصب راه‌انداز سیستم")
+                        case "certificates": return root.tr("Importing certificates", "درون‌ریزی گواهی‌ها")
+                        case "network": return root.tr("Saving network settings", "ذخیرهٔ تنظیمات شبکه")
+                        case "users": return root.tr("Creating the local account", "ساخت حساب محلی")
+                        case "addons": return root.tr("Configuring add-ons", "پیکربندی افزونه‌ها")
+                        case "initramfs": return root.tr("Building the startup image", "ساخت تصویر راه‌اندازی")
+                        case "scripts": return root.tr("Running final setup scripts", "اجرای اسکریپت‌های پایانی نصب")
+                        default: return root.tr("Configuring the system", "پیکربندی سیستم")
+                        }
                     case "verified": return root.tr("Package list verified", "فهرست بسته‌ها تأیید شد")
                     case "finish": return root.tr("Finish in Anaconda", "پایان نصب در آناکوندا")
                     case "poweroff": return root.tr("Waiting for the disk check", "در انتظار بررسی دیسک")
@@ -119,6 +129,9 @@ Window {
                                                                                            "منتظر خاموش شدن ماشین مجازی و بررسی دیسک دوم روی میزبان بمانید. پیام‌های آناکوندا را دنبال کنید.")
                     : root.packages ? root.tr("This bar tracks packages only. System setup and the final checks follow.",
                                               "این نوار فقط روند نصب بسته‌ها را نشان می‌دهد. سپس سیستم پیکربندی و بررسی می‌شود.")
+                    : root.phase === "configuring" && root.progress.task === "initramfs" ? root.tr(
+                          "Fedora is preparing the files it needs to start from disk (initramfs). This can take a while without new messages. Keep the VM running.",
+                          "فدورا در حال آماده‌سازی فایل‌های لازم برای راه‌اندازی از دیسک (\u2066initramfs\u2069) است. شاید مدتی پیام تازه‌ای نبینید. ماشین مجازی را روشن نگه دارید.")
                     : root.phase === "configuring" ? root.tr("System setup can take a while after the last package. Keep the VM running until the package list is verified and the guest shuts down.",
                                                               "پس از آخرین بسته، پیکربندی سیستم ممکن است طول بکشد. تا تأیید فهرست بسته‌ها و خاموش شدن ماشین مجازی، آن را روشن نگه دارید.")
                     : root.tr("Korsi is installing from the local ISO. Follow any prompts in Anaconda.",
