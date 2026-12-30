@@ -20,7 +20,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5e.2. Request and verify the tty1 login in both Kickstarts. Check Fedora’s installer task against disposable roots and compare the installed systemd units with the signed RPMs.
 - [x] 5e.3. Repeat the detached boot after a controlled shutdown and compare device and login timing. Both normal-clock starts required recovery.
 - [x] 5e.4. Check the same guest without input under instruction-counted TCG. Hold the guest lock through the final disk check and host verdict.
-- [ ] 5e.5. Repeat normal-clock startup with the second boot’s settings. Keep graphics tests, builds and other guests off the host during startup. Record the first prompt before intervening.
+- [x] 5e.5. Repeat normal-clock startup with the second boot’s settings. Keep graphics tests, builds and other guests off the host during startup. Record the first prompt before intervening. The failure repeated.
+- [ ] 5e.6. Isolate TCG scheduling from the clock change. Try one normal-clock, single-threaded run with the same two virtual CPUs and capture both consoles before input. Keep the hardware test separate.
 - [x] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
 - [x] 5f.1. Verify the console, launcher and first applications. Check the documented logout procedure. Update and recheck the guide in English and Persian.
 - [x] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
@@ -29,6 +30,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5f.5. Test a fixed, non-secret keyboard exercise in Forma before account creation. Identify which window receives input. Keep the serial keyboard and desktop language independent.
 - [x] 5g.1. Rebuild the optional Forma image twice. Check every file, parse both Kickstarts in Fedora and reject a changed keyboard component. Test the five-row menu without an installer.
 - [ ] 5g.2. Exercise the booted review with fresh disposable disks. Check cancellation, acceptance, device identity and the return to manual Anaconda independently.
+- [x] 5g.3. Add a read-only check for the running tty1 service and DNF timer. Keep it optional for the original VM. Reject mismatched services. Test the new policy after a fresh installation in 5g.
+- [ ] 5g.4. Require the measured `/home` mount and Btrfs subvolumes during first-boot verification. Test a missing mount, a wrong subvolume and the installed layout. Keep the standalone storage measurement flexible.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -217,3 +220,21 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** The [five-row UEFI menu](images/boot-planner.webp) navigated to the new entry and powered off without touching either disk. Two [complete image builds](testing.md#updated-planner-image) matched across umasks. We checked 569 files, all 531 Kickstart checksums and 25 EFI files. Fedora parsed both scripts and verified all 494 RPMs. Changing just the keyboard file stopped verification before the RPM checks.
 
 **Plan review.** Keep the original dev.3 RPMs as the comparison set. This build tests the revised installer, tty1 and DNF policy. It cannot verify the later desktop portal change. Reserve fresh disks for the live Forma checks, keep the existing installed VM intact and leave the download gated on the [distribution review](../THIRD_PARTY.md#local-installer-image).
+
+## 5e.5. Normal-clock comparison
+
+**Research.** Parch’s Rust [fstab generator](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/core/src/disk/fstab.rs#L109-L133) adds `nofail` for `/boot` or `/boot/efi` when the corresponding secondary partitions exist. Our lab has one system disk. [systemd’s mount documentation](https://github.com/systemd/systemd/blob/v262/man/systemd.mount.xml#L500-L507) explains that `nofail` would allow startup without waiting for those filesystems. Keep them required. The Parch Calamares [target job](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/shellprocess-initramfs-build.conf#L18-L33) removes the live Archiso configuration and defines default and fallback images. Korsi uses Fedora’s dracut and must check the installed image separately from the ISO.
+
+**Method.** Check udev startup, device activation and mount times in the journal and `systemctl show`. [Device units depend on udev](https://github.com/systemd/systemd/blob/v262/man/systemd.device.xml#L42-L47), and [`systemd-analyze blame`](https://github.com/systemd/systemd/blob/v262/man/systemd-analyze.xml#L297-L306) can omit their wait times. Keep both logins, the 45-second timeout, the 188% quota and the second boot’s command line. Defer other VM runs, builds and graphical tests until the first prompt.
+
+**Checked.** GitHub `main` matched `710235420db7`. The [fourth start](testing.md#fourth-disk-boot) reproduced the second start’s three timeouts and seven dependency failures. The devices became active 9.7–19.2 seconds late. Both logins returned after one Enter. We checked the mounts, inventory, SELinux, Niri configuration, clean shutdown, prior log hashes and unchanged second disk. The independent disk check ran after the harness had finished.
+
+**Plan review.** Removing competing builds did not resolve startup. Three normal-clock attempts required manual recovery. The instruction-counted run also changed TCG threading. Isolate that difference next, without changing the installation, weakening mount requirements or adjusting Fedora’s timeout. A successful login after recovery cannot establish unattended startup.
+
+## 5g.3. Verify the running services
+
+**Research.** The Parch [Mini live console](https://github.com/parchlinux/parch-iso-mini/blob/5a7c292016a51417401fb0319a933af48201a3bb/iso/airootfs/etc/systemd/system/getty%40tty1.service.d/autologin.conf) and [Plasma live session](https://github.com/parchlinux/parch-iso-plasma/blob/37edeeb141235455363e448fcd08c81eac4c6f09/iso/airootfs/etc/plasmalogin.conf.d/autologin.conf) use different automatic logins. Parch’s [Calamares sequence](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/settings.conf#L44-L63) handles display managers, [optional service requests](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/services-systemd.conf#L7-L26) and live image cleanup separately. Its [Rust installer](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/src/pages/finished.rs#L80-L87) reserves reboot for successful real runs. Keep Korsi’s review, verified installation and first login separate. Start the console login service automatically and require the local account’s password.
+
+**Checked.** [The new optional test](testing.md#checking-services-after-login) rejected the original guest’s scheduled timer. Both GRUB menus, 111 Python tests, 23 Qt checks, six window cases and the saved 494-package replay passed in 15.4 seconds.
+
+**Plan review.** The fresh installed guest still has to pass. Inspecting the first-boot code also showed that a missing `/home` mount could pass if `findmnt` returned its parent on the same Btrfs device. Add a regression before using that check for another installation.

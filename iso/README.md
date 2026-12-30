@@ -475,7 +475,15 @@ python3 -IB "$lab/measure.py" --first-boot "$inventory"
 
 The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows, and checks that `/` and `/home` use the target’s Btrfs filesystem, `/boot` uses ext4 and `/boot/efi` uses FAT. The JSON includes the kernel, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
 
-**Optional recovery test.** Add `--check-recovery` to the `--first-boot` command above. After all read-only checks succeed, the installed Korsi tools create a sample design, a named copy and a dock pin in a separate temporary home. The test simulates three truncated files there, restores all three and compares the results and backups before removing the temporary home. It leaves your own settings alone. This checks application settings; system or bootloader recovery needs separate testing.
+**New installation policy.** For a trial with the revised Kickstarts, check both services before making any manual changes:
+
+```sh
+python3 -IB "$lab/measure.py" --first-boot "$inventory" --check-services
+```
+
+This reads the system manager after the first-boot checks. It requires a persistently enabled and running `getty@tty1.service` and a disabled, inactive `dnf-makecache.timer`. It changes neither. The [original guest](../docs/testing.md#checking-services-after-login) still uses Fedora’s enabled timer. Omit this option when checking that installation or after opting into scheduled refresh. Verify the actual login prompt and [startup log](#check-a-boot-log) separately.
+
+**Optional recovery test.** Add `--check-recovery` to either `--first-boot` command above. After all requested read-only checks succeed, the installed Korsi tools create a sample design, a named copy and a dock pin in a separate temporary home. The test simulates three truncated files there, restores all three and compares the results and backups before removing the temporary home. It leaves your own settings alone. This checks application settings; system or bootloader recovery needs separate testing.
 
 After first login, record the installed filesystems and startup phases. Count each distinct filesystem once; Fedora's Btrfs `/` and `/home` can share the same storage. Keep these numbers separate from [ISO and RPM sizes](../docs/testing.md#image-and-package-measurements).
 

@@ -84,6 +84,26 @@ def first_boot(expected, sysfs=Path('/sys')):
             'storage': storage(check_layout=True)}
 
 
+def check_services():
+    """Check both the installed unit files and the system manager's current state."""
+    expected = {'getty@tty1.service': ('enabled', 'active', 'running'),
+                'dnf-makecache.timer': ('disabled', 'inactive', 'dead')}
+    report = sp.check_output(['/usr/bin/systemctl', '--system', '--no-pager', 'show',
+                              '--property=Id,LoadState,ActiveState,SubState,UnitFileState', *expected],
+                             env={'LC_ALL': 'C'}, text=True, timeout=30)
+    # systemctl can return success for a missing unit. Match complete records,
+    # allowing field and unit reordering but never duplicate or missing fields.
+    records = [sorted(block.splitlines()) for block in report.removesuffix('\n').split('\n\n')]
+    for name, (installed, active, sub) in expected.items():
+        fields = sorted([f'Id={name}', 'LoadState=loaded', f'UnitFileState={installed}',
+                         f'ActiveState={active}', f'SubState={sub}'])
+        if records.count(fields) != 1:
+            raise ValueError(f'Expected {name} to be loaded, {installed}, {active}, {sub}')
+    if len(records) != len(expected):
+        raise ValueError('Unexpected extra systemd unit')
+    return {name: ', '.join(state) for name, state in expected.items()}
+
+
 def recovery():
     """Exercise the installed CLI in a throwaway home with no graphical or bus connection."""
     if os.geteuid() == 0:
@@ -258,12 +278,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--storage', action='store_true', help='report the lab UEFI filesystems and exit')
     mode.add_argument('--first-boot', metavar='SHA256', help='check the lab guest against the host packages.txt digest')
+    parser.add_argument('--check-services', action='store_true',
+                        help='after --first-boot, require a running tty1 login and disabled DNF metadata timer')
     parser.add_argument('--check-recovery', action='store_true',
                         help='after --first-boot, test design and dock recovery in a temporary home')
     parser.add_argument('--pid', type=int, action='append', default=[], help='process to sample (repeatable)')
     parser.add_argument('--samples', type=int, help='number of readings (default: 31)')
     parser.add_argument('--interval', type=float, help='seconds between readings (default: 1)')
     args = parser.parse_args()
+    if args.check_services and args.first_boot is None:
+        parser.error('--check-services requires --first-boot')
     if args.check_recovery and args.first_boot is None:
         parser.error('--check-recovery requires --first-boot')
     if (args.storage or args.first_boot is not None) and (args.pid or args.samples is not None or args.interval is not None):
@@ -277,6 +301,8 @@ def main():
     try:
         if args.first_boot is not None:
             result = first_boot(args.first_boot)
+            if args.check_services:
+                result['services'] = check_services()
             if args.check_recovery:
                 result['recovery'] = recovery()
         else:

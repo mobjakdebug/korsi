@@ -2311,6 +2311,67 @@ systemctl() {
             storage.assert_called_once_with(check_layout=True)
             packages.assert_called_once_with('pin')
 
+    def test_new_install_requires_persistent_tty1_and_inactive_disabled_timer(self):
+        tty = 'Id=getty@tty1.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled'
+        timer = 'Id=dnf-makecache.timer\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=disabled'
+        report = tty + '\n\n' + timer + '\n'
+        with patch.object(measure.sp, 'check_output', return_value=report) as show:
+            result = measure.check_services()
+            self.assertEqual(result, {'getty@tty1.service': 'enabled, active, running',
+                                      'dnf-makecache.timer': 'disabled, inactive, dead'})
+            command = show.call_args.args[0]
+            self.assertEqual(command, ['/usr/bin/systemctl', '--system', '--no-pager', 'show',
+                                       '--property=Id,LoadState,ActiveState,SubState,UnitFileState',
+                                       'getty@tty1.service', 'dnf-makecache.timer'])
+            self.assertEqual(show.call_args.kwargs['env']['LC_ALL'], 'C')
+            self.assertGreater(show.call_args.kwargs['timeout'], 0)
+            show.return_value = timer + '\n\n' + '\n'.join(reversed(tty.splitlines())) + '\n'
+            self.assertEqual(measure.check_services(), result)
+            for wrong in ('', tty, timer, report + '\n' + tty, report.replace(tty, timer),
+                          report.replace('running', 'exited'), report.replace('tty1', 'tty2'),
+                          report.replace('=active', '=inactive'), report.replace('=inactive', '=active'),
+                          report.replace('=enabled', '=enabled-runtime'), report.replace('dead', 'waiting'),
+                          report.replace('disabled', 'enabled'), report.replace('disabled', 'masked'),
+                          report.replace('dnf-', 'dnf5-'), report.replace('=loaded', '=not-found'),
+                          report.replace('LoadState=loaded', 'LoadState=loaded\nLoadState=loaded')):
+                show.return_value = wrong
+                with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                    measure.check_services()
+            show.side_effect = sp.CalledProcessError(1, command, output=report)
+            with self.assertRaises(sp.CalledProcessError):
+                measure.check_services()
+
+    def test_service_check_is_optional_after_inventory_and_before_recovery(self):
+        with patch.object(measure, 'first_boot', return_value={'uefi': True}) as boot, \
+                patch.object(measure, 'check_services', return_value={'example': 'verified'}) as services, \
+                patch.object(measure, 'recovery', return_value={'design': True}) as recovery, \
+                patch('sys.stdout', new=StringIO()) as out, patch('sys.stderr', new=StringIO()):
+            for args in ([], ['--storage']):
+                with patch('sys.argv', ['measure.py', '--check-services', *args]), self.assertRaises(SystemExit):
+                    measure.main()
+            cmd = ['measure.py', '--first-boot', 'pin']
+            with patch('sys.argv', cmd):
+                measure.main()
+            self.assertEqual(json.loads(out.getvalue()), {'uefi': True})
+            out.seek(0)
+            out.truncate()
+            with patch('sys.argv', cmd + ['--check-services', '--check-recovery']):
+                boot.side_effect = ValueError('unexpected inventory')
+                with self.assertRaises(SystemExit):
+                    measure.main()
+                services.assert_not_called()
+                boot.side_effect = None
+                services.side_effect = ValueError('unexpected timer')
+                with self.assertRaises(SystemExit):
+                    measure.main()
+                self.assertEqual(out.getvalue(), '')
+                recovery.assert_not_called()
+                services.side_effect = None
+                measure.main()
+            result = json.loads(out.getvalue())
+            self.assertEqual(result['services'], {'example': 'verified'})
+            self.assertEqual(result['recovery'], {'design': True})
+
     def test_recovery_requires_explicit_request_and_successful_first_boot_checks(self):
         with patch.object(measure, 'first_boot', return_value={'uefi': True}) as first, \
                 patch.object(measure, 'recovery', return_value={'design': True}) as recover, \

@@ -795,6 +795,28 @@ At the last counter check before poweroff, the target had 534 writes totaling 10
 
 **Host check ordering.** An independent verifier acquired the guest lock before the harness printed the disk verdict. It refused the incomplete evidence. Repeating it after the harness exited passed. A regression using a real second lock handle reproduced the gap with a simulated QEMU exit. The [harness](../iso/vm_test.py) now holds the lock until the final disk checks and flushed verdict are complete. The regression checks both points and subsequent lock release.
 
+### Fourth disk boot
+
+**Normal-clock startup failed again.** We compared the complete launch command with the [second boot](#repeat-disk-boot), verified the saved third-boot disks and UEFI variables and kept builds, graphical tests and other guests off this host until the first prompt. QEMU started with no ISO, no network and zero write and discard counters. The same three devices timed out. The seven dependency failures also matched. The early dracut warning remained. The VGA screen showed kernel messages while the serial console asked for Enter. We saved both before sending any input.
+
+| UUID device | Job timed out | Device active | Mount verified after recovery |
+| --- | ---: | ---: | ---: |
+| `vda1` | 164.288 s | 174.036 s | `/boot/efi` at 260.709 s |
+| `vda2` | 164.345 s | 175.451 s | `/boot` at 259.108 s |
+| `vda3` | 164.008 s | 183.170 s | `/home` at 255.659 s |
+
+Guest monotonic times: systemd switched root at 95.939 s. The installed udev service started at 149.909 s; the zram device appeared at 154.397 s. All three UUID units had a 45-second timeout and became active within one millisecond of their underlying devices. Emergency mode began at 165.342 s. The journal’s `Startup finished` at 182.569 s was **during emergency mode**. One Enter at the recovery prompt led to the emergency shell stopping at 252.724 s. The two login services started at 285.803 and 286.623 s and the multi-user target was reached at 305.708 s.
+
+The [boot report](../iso/README.md#check-a-boot-log) preserved the errors through login. As on attempt two, there were no standard mount status lines on serial. We verified the mounts separately with the journal, `findmnt`, `lsblk` and active systemd units. The recovered [tty1 image](images/guest-tty1.webp) was byte-identical to the third run’s unattended screen. The system reported `running`, no failed system or user units, SELinux enforcing, active zram, only loopback and the original Niri configuration. The inventory digest of 494 packages and both Korsi RPMs passed verification.
+
+At the last counter check before shutdown the target had received 2,390 writes totaling 23,803,392 bytes. The preservation disk had no writes or discards. The guest powered down cleanly after 566 host seconds including recovery and testing. After QEMU exited, the preservation hash, previous serial logs and `qemu-img check` passed. Both saved prefixes matched the complete log.
+
+| Fourth serial record | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Before continuing | 97,554 | `8b0baab15bdcfb18ae26faabaea4dbc0f22a447c56e61e31434d676689178699` |
+| First login prompt | 99,947 | `b14d0bc4bef0f815bfec088171b552b57a31736ed0941e48187c34b45290f1da` |
+| Complete | 129,654 | `7af92147715328789bfc78644c93a0f31fb6166573d9a956aa3cb07e1feed274` |
+
 ### Local console login
 
 **A serial prompt masked a missing local login.** On the recovered VM, `serial-getty@ttyS0.service` was active and enabled at runtime. The [systemd generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) can provide this from `console=ttyS0`. `getty@tty1.service` was installed but inactive and disabled. Fedora’s `90-default.preset` enables `kmsconvt@.service` and disables `getty@.service`. The 494-package VM has no `kmsconvt@tty1.service`, `autovt@tty2.service` or display manager. The guest’s preset, system manager configuration, getty target and both getty templates matched signed `redhat-systemd-presets-common-102-3.fc45` and `systemd-262-3.fc45` file digests.
@@ -814,6 +836,12 @@ The [first guest](#nested-korsi-in-the-installed-vm) showed why a disconnected i
 **New installs.** Both generated [Kickstarts](../iso/kickstart.ks) disable just that timer and enable tty1. They leave the Fedora preset, package signatures, repositories and manual commands alone. Anaconda tolerates a failed disable operation, so the post-install script requires the target to report `disabled` with status 1 before it prints the inventory marker. A masked unit also returns 1. Checking the output separately catches that case. A missing unit returned `not-found` and 4. Querying the alias returned `alias` and 0.
 
 **Reproduction.** With the same signed Fedora unit files in two disposable roots, we applied the preset to enable the timer. Fedora’s disconnected installer parsed both Kickstarts. Its `ConfigureServicesTask` ran twice per root and left only the two [local login links](#local-console-login) each time. The actual post-install service checks passed. Enabling, masking, reapplying the preset or removing the timer blocked verification. Disabling it again restored the expected result. See [how to opt in](../iso/README.md#choose-when-to-refresh-metadata). A complete installation and timed observation on a new guest remain open.
+
+### Checking services after login
+
+The [optional `--check-services` test](../iso/README.md#measure-the-installed-guest) reads [systemd’s installation and runtime properties](https://github.com/systemd/systemd/blob/v262/man/org.freedesktop.systemd1.xml#L2735-L2768) in one `systemctl show` call. Both units must be loaded. The tty1 instance must be `enabled, active, running` and the DNF timer `disabled, inactive, dead`. A disabled timer can still be running. A successful query can also report a missing unit. Neither case passes.
+
+We captured the real command output on the [fourth boot](#fourth-disk-boot) with systemd 262. The check accepted the tty1 state and rejected the original timer (`enabled, active, waiting`). On the development host systemd 255 returned status zero for a missing timer. A separate disabled timer showed the expected inactive properties. Substituting only its name in a copy of that output exercised the positive parser case. No services were changed. [Unit tests](../tests/installer.py) covered reordered records, missing and repeated fields, incorrect unit names, runtime-only enablement, masked units, failed commands and stopping before settings recovery. A positive check with the new Kickstarts still requires a fresh installation.
 
 ### Installed desktop
 
