@@ -17,7 +17,8 @@
 - [ ] **First boot.** Remove the ISO, log in without networking, verify the inventory, launch Niri and the Korsi tools, test recovery and measure the installed system.
 - [ ] **Try and install.** Prototype a live desktop and a boot splash. Extend the Forma review into an installer that runs inside the guest. Test cancellation, partition choices and recovery on disposable disks before considering dual boot or physical machines.
 - [x] **Identify payload sources.** [Map 494 binary RPMs to 366 source RPMs](testing.md#payload-source-review), show missing bytes and support [selective downloads](../iso/README.md#review-the-source-rpms) for limited connections.
-- [ ] **Collect sources and notices.** Verify the remaining 360 Fedora source RPMs, inventory the boot files and installer runtime, check firmware terms and prepare the corresponding source offer.
+- [x] **Inventory the boot media.** [Check the ten Fedora inputs](testing.md#fedora-boot-inputs), compare five files with signed RPMs and list possible source packages for files in the installer runtime and initramfs.
+- [ ] **Collect sources and notices.** Verify the remaining 357 Fedora payload source RPMs, confirm the origins of files in the installer archives, check firmware terms and prepare the corresponding source offer.
 - [ ] **Experimental download.** Publish a pre-1.0 ISO only after installation, boot and recovery pass and the [license, matching sources, firmware, notices, trademarks and signing review](../THIRD_PARTY.md#local-installer-image) is complete.
 
 ### Toward Aurora

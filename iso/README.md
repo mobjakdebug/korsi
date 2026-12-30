@@ -124,6 +124,24 @@ python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
 
 The report describes the build records. It does not recheck the ISO itself, establish a complete source offer, or cover the boot files, initramfs and Anaconda runtime. Review [what remains before distribution](../THIRD_PARTY.md#local-installer-image) and [the test results](../docs/testing.md#payload-source-review).
 
+### Inspect the Fedora boot files
+
+The installer uses Fedora files that never appear in the installed package list. [boot_inventory.py](boot_inventory.py) reads those ten files directly from the pinned netinst or original 0.4 lab ISO. Use the prepared installer cache, `xorriso`, `unsquashfs`, GNU `cpio`, `xz`, `zstd` and the RPM tools. The command runs as a regular user without mounting the ISO or unpacking a filesystem onto disk.
+
+```sh
+# First time: allow the missing GRUB CD package (2,222,454 bytes).
+python3 -B iso/boot_inventory.py --cache "$cache" --fetch-cdboot build/boot-review
+# Disconnected repeat using the original lab ISO and a new output directory:
+python3 -B iso/boot_inventory.py --cache "$cache" --previous-media /path/to/old.iso build/boot-repeat
+```
+
+Either command can use either boot input. Omit `--fetch-cdboot` to forbid downloads. The tool verifies the media, each boot file’s size and digest as a set, and the two lists of archive paths and file types. Read the reports separately:
+
+- `boot.json`: digests of all ten files, five `rpm_match` records based on file checksums in signed Fedora RPMs, and a lookup table for the candidate packages below. Fedora ships a distinct CD build of GRUB.
+- `initramfs.tsv` and `stage2.tsv`: one row per regular file or symlink, with possible Fedora packages based on paths. The `rpm_path` column makes `/usr/lib/modules` → `/lib/modules` lookups visible. Blank rows in the candidate column and multiple matches need investigation. Even a single path match needs a content check before assigning ownership or licensing terms.
+
+See [boot inventory results](../docs/testing.md#fedora-boot-inputs) for the limits of this review. The reports do not fetch the corresponding source RPMs.
+
 ### Compare optional applications
 
 To reproduce the [file manager and image viewer size estimates](../docs/testing.md#files-and-images), prepare the optional Fedora cache once, then compare the three selections offline:

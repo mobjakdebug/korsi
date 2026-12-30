@@ -647,6 +647,29 @@ Fedora’s main site and the 23M and Princeton mirrors returned identical `Every
 
 Both local SRPMs matched the build records for the unsigned binaries used in the trial. All 43 installer tests passed locally and in the read-only Fedora root. Coverage includes duplicate index entries, modified source names, a changed inventory, changed binaries, unexpected download names, insufficient space and signature failure. The [distribution review](../THIRD_PARTY.md#local-installer-image) remains open, including the separate installer runtime and both firmware packages from `linux-firmware-20260916-1.fc45.src.rpm`.
 
+### Fedora boot inputs
+
+The [boot inventory](../iso/README.md#inspect-the-fedora-boot-files) read **1,238,581,090 bytes** in ten files from the pinned 0.4 ISO. We checked them against the separate extent review of the themed image. The installer identifies itself as Fedora 45 Everything, Lorax 45.4-1, compose `202610281941.x86_64`. The ten files comprise the five below, `images/install.img`, `images/pxeboot/initrd.img`, `.discinfo`, `LICENSE` and `Fedora-Legal-README.txt`.
+
+| Media files | File digests matched in signed RPM | Source RPM |
+| --- | --- | --- |
+| `vmlinuz` | `kernel-core` | `kernel-7.2.11-300.fc45.src.rpm` |
+| `BOOTX64.EFI`, `mmx64.efi` | `shim-x64` | `shim-16.1-7.src.rpm` |
+| `grubx64.efi`, `fonts/unicode.pf2` | `grub2-efi-x64-cdboot` (`gcdx64.efi` on disk) | `grub2-2.12-81.fc45.src.rpm` |
+
+We fetched and verified the GRUB and shim sources and `rpm-6.1.0-1.fc45.src.rpm` for the separate `rpmkeys` binary. This added 19,120,287 bytes to the [payload cache](#payload-source-review). The offline repeat verified seven Fedora sources and returned 2 with **357 still missing** (3,721,542,057 bytes).
+
+The SquashFS runtime lacks an installed RPM database. We compared regular files and symlinks in both archives with Fedora 45 release file lists. We kept each path as shipped and recorded alternate lookups under `/lib/modules` only where the archive has `lib → usr/lib`. The last column is a subset of the matched paths.
+
+| Archive | Paths | One candidate | Multiple candidates | No candidate | Via `/lib` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Installer runtime | 32,466 | 31,325 | 187 | 954 | 2,340 |
+| Initramfs | 5,837 | 5,368 | 43 | 426 | 1,162 |
+
+The 966 candidate RPMs refer to 526 distinct source names. A name match cannot establish whether Lorax or dracut modified a file. For example, both `anaconda-core` and `anaconda-gui` list `/usr/share/anaconda/gtk-4.0/settings.ini`. The runtime has 4,297 firmware paths and the initramfs has 1,587, with overlaps. Individual content, notices and redistribution terms still need review.
+
+The three reports matched byte for byte across two offline runs with umasks `077` and `022`. SHA-256: `boot.json` `aa67c36dc1b80d7cfb5ef44fc04976e9fbb7ebbc8cfb796410debce9a0627203`, `stage2.tsv` `afd66cfcf93db08c8eb3811afc3cb2e77fe031d642f7a8aa91744626d00b6aba`, `initramfs.tsv` `f0afe863da3115f9d860e913ee56dfc4a65fec5894055ade3df5f63003dd69f3`. All 52 installer checks passed on the host and in a disconnected Fedora 45 root, including split or truncated files, missing signatures, wrong file digests, unexpected symlinks and ambiguous package matches.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

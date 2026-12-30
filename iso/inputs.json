@@ -15,6 +15,16 @@
     "sha256": "3d1b00414e22666d0a4cf28c09b7749f3864dbc86b3d20061dd66ed98594edf9",
     "netinst": "42abc36792f91575b2f541db19110cc661864819031e57cd5f5c9ec764ebbddf"
   },
+  "boot": {
+    "files": "377df5796cf9ae14a9d55f7e0b75137117ce14fe8324a0fa8c23bf17ec99da4d",
+    "stage2": "10bfd89e8b09785197692da45aeb745d042f443a193c9f646565b275f5aa853c",
+    "initramfs": "9660b6b253ac5864fd4e5b66d7d2d2c28d8b164e8a60a66d17de00b7249a75d4",
+    "cdboot": {
+      "location": "Packages/g/grub2-efi-x64-cdboot-2.12-81.fc45.x86_64.rpm",
+      "bytes": 2222454,
+      "sha256": "64c5d6fde04459d010882f679c8029dad4f4b4c2b1734587b624672baab7796c"
+    }
+  },
   "packages": [
     "NetworkManager", "NetworkManager-wifi", "audit", "bash", "bash-completion",
     "btrfs-progs", "coreutils", "cryptsetup", "dbus-broker", "dhcp-client", "dnf5",

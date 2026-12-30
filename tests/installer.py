@@ -14,8 +14,10 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'iso'))
+import boot_inventory as boot
 import image
 import image_inputs
 import measure
@@ -123,6 +125,109 @@ class InstallerTest(unittest.TestCase):
         run.assert_called_once()
         self.assertFalse((tree / 'EFI/BOOT/grub.cfg').exists())
         (tree / 'EFI/BOOT/grub.cfg').write_text('new menu')
+
+    def test_boot_input_readback_rejects_missing_split_truncated_and_altered_files(self):
+        data = b'known'
+        media = self.work / 'media'
+        media.write_bytes(bytes(2048) + data.ljust(2048, b'\x00'))
+        layout = "File data lba:  0 ,    1 ,    1 ,    5 , '/image'\n"
+        sha = hashlib.sha256(data).hexdigest()
+        manifest = hashlib.sha256(f'{sha} 5 image\n'.encode()).hexdigest()
+        with patch.object(boot, 'FEDORA_FILES', ('image',)), patch.object(boot, 'output', return_value=layout), \
+                patch.dict(boot.PINS, files=manifest):
+            for invalid in ('', layout * 2, layout.replace('0 ,', '1 ,'), layout.replace('5 ,', '2049 ,')):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    boot.extents(invalid, 8192)
+            with self.assertRaises(ValueError):
+                boot.extents(layout, 2048)
+            files, spans = boot.boot_files(media)
+            self.assertEqual(files, {'image': {'bytes': 5, 'sha256': sha}})
+            self.assertEqual(spans, {'image': (2048, 5)})
+            media.write_bytes(bytes(4096))
+            with self.assertRaisesRegex(ValueError, 'boot file digests'):
+                boot.boot_files(media)
+
+    def test_boot_candidate_must_be_signed_and_match_one_exact_file(self):
+        (self.work / boot.REPO_LOCK).write_bytes(b'lock')
+        name = Path(boot.PINS['cdboot']['location']).name
+        fingerprint = 'a' * 64
+        fields = [['grub2.src.rpm', 'GPL', '8']]
+        files = {'boot': {'sha256': fingerprint}}
+        with patch.object(boot, 'MATCHES', {name: {'boot': '/gcd.efi'}}), patch.object(boot, 'parse_lock'), \
+                patch.object(boot, 'obtain') as obtain, patch.object(boot, 'key', return_value='key'), \
+                patch.object(boot, 'verify_signatures') as verify, patch.object(boot, 'run'), \
+                patch.object(boot, 'rpm_headers') as headers:
+            verify.side_effect = ValueError('Missing Fedora signature')
+            with self.assertRaisesRegex(ValueError, 'signature'):
+                boot.match_boot_rpms(self.work, files, False)
+            self.assertFalse(obtain.call_args.args[-1])
+            headers.assert_not_called()
+            verify.side_effect = None
+            hit = ['/gcd.efi', fingerprint]
+            for rows in ([['/other.efi', fingerprint]], [['/gcd.efi', 'b' * 64]], [hit, hit]):
+                headers.side_effect = [fields, rows]
+                with self.assertRaisesRegex(ValueError, 'matching file digest'):
+                    boot.match_boot_rpms(self.work, files, False)
+            headers.side_effect = [fields, [hit]]
+            boot.match_boot_rpms(self.work, files, True)
+            verify.assert_called_with('key', [self.work / 'rpms' / name])
+            self.assertTrue(obtain.call_args.args[-1])
+            self.assertEqual(files['boot']['rpm_match']['source'], 'grub2.src.rpm')
+
+    def test_installer_archive_listing_keeps_spaces_and_never_follows_links(self):
+        sha = hashlib.sha256(b'l bin\n- lib/blob 1.xz\n').hexdigest()
+        expected = {'bin': 'l', 'lib/blob 1.xz': '-'}
+        with patch.dict(boot.PINS, initramfs=sha, stage2=sha):
+            for kind, columns in [('stage2', ' root/root 42 2026-01-01 00:00 squashfs-root/'),
+                                  ('initramfs', ' 1 0 0 42 Jan 1 00:00 ')]:
+                listing = f'd{columns}lib\n-{columns}lib/blob 1.xz\nl{columns}bin -> /usr/bin\n'
+                self.assertEqual(boot.file_list(kind, listing), expected)
+                for invalid in (listing * 2, listing.replace('lib/blob', '../blob'), listing.replace('bin -> ', ''),
+                                listing.replace('blob 1', 'blob 2'), listing.replace('l' + columns, '-' + columns)):
+                    with self.subTest(kind=kind), self.assertRaises(ValueError):
+                        boot.file_list(kind, invalid)
+                with self.assertRaisesRegex(ValueError, 'Unexpected /lib symlink'):
+                    boot.file_list(kind, f'l{columns}lib -> /other\n')
+
+    def test_runtime_paths_are_only_candidates_and_ambiguity_is_retained(self):
+        def package(sha, arch='x86_64'):
+            return ET.fromstring(f'<package xmlns="urn:rpm" pkgid="{sha}" arch="{arch}">'
+                                 '<file>/bin/app</file><file type="dir">/etc/foo</file>'
+                                 '<file type="ghost">/etc/foo</file><file>/unrelated</file></package>')
+
+        def primary(sha):
+            return ET.fromstring(f'<package xmlns="urn:rpm"><checksum type="sha256">{sha}</checksum>'
+                                 f'<location href="Packages/a/app-{sha}.rpm"/><format><license>MIT</license>'
+                                 f'<sourcerpm>app-{sha}.src.rpm</sourcerpm></format></package>')
+
+        index = {'filelists': [package('a'), package('b', 'noarch'), package('c', 'i686')],
+                 'primary': [primary('a'), primary('b'), primary('c')]}
+        contents = {'stage2': {'bin/app': '-', 'etc/foo': 'l'}}
+        out = self.work / 'inventory'
+        with patch.object(boot, 'packages', side_effect=lambda items: items):
+            stats = boot.write_report(out, {}, contents, index)['stage2']
+            self.assertEqual((stats['paths'], stats['unmatched'], stats['multiple']), (2, 1, 1))
+            self.assertEqual((out / 'stage2.tsv').read_text().splitlines()[1:],
+                             ['/bin/app\tfile\t/bin/app\tapp-a.rpm app-b.rpm', '/etc/foo\tsymlink\t\t'])
+            self.assertEqual(set(json.loads((out / 'boot.json').read_text())['candidate_rpms']), {'a', 'b'})
+            index['primary'] = [primary('a')]
+            with self.assertRaisesRegex(ValueError, 'Missing candidate'):
+                boot.candidates(index, {'/bin/app'})
+            index['primary'].append(primary('a'))
+            with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+                boot.candidates(index, {'/bin/app'})
+
+    def test_kernel_candidate_can_use_the_archive_lib_alias_without_rewriting_its_path(self):
+        files = {'usr/lib/modules/core.ko': '-'}
+        contents = {'initramfs': files, 'stage2': dict(files, lib='l')}
+        matches = {'/lib/modules/core.ko': {'a'}}
+        out = self.work / 'report'
+        with patch.object(boot, 'candidates', return_value=(matches, {'a': {'rpm': 'kernel.rpm'}})):
+            report = boot.write_report(out, {}, contents, {})
+        self.assertEqual(report['stage2']['via_lib'], 1)
+        self.assertEqual(report['initramfs']['unmatched'], 1)
+        self.assertIn('/usr/lib/modules/core.ko\tfile\t/lib/modules/core.ko\tkernel.rpm',
+                      (out / 'stage2.tsv').read_text())
 
     def test_preview_extracts_only_pinned_efi_files_and_never_an_installer(self):
         old = self.work / 'old.iso'
