@@ -45,7 +45,7 @@ if command -v qmllint &>/dev/null; then
                 break
             fi
         done
-        qmllint -W 0 "${imports[@]}" shell.qml essentials.qml software.qml UtilityHost.qml shell/host/*.qml
+        qmllint -W 0 "${imports[@]}" shell.qml essentials.qml software.qml UtilityHost.qml shell/host/*.qml planner.qml
         if [[ -f $qs_import/Quickshell/Services/Notifications/qmldir ]]; then
             qmllint -W 0 "${imports[@]}" session.qml session/host/{Backend,Output,Devices,SessionBridge,ClipboardBridge}.qml
             for pair in Services/Pipewire:Audio Services/UPower:Battery Services/SystemTray:Tray Networking:Network Bluetooth:BluetoothRadio; do

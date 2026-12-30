@@ -169,9 +169,34 @@ def build_repository(tree, scratch, packages):
         '-g', xml, tree)
 
 
-def kickstart(tree, fedora, private):
+def stage_planner(tree, packages):
+    """Optional storage preview. Reuse the verified RPMs already on the image."""
+    from guest import PACKAGES
+
+    records = {}
+    for path in packages:
+        name = path.name.rsplit('-', 2)[0]
+        if name in PACKAGES:
+            require(name not in records and path.name.endswith('.x86_64.rpm'), f'Unexpected planner package: {name}')
+            records[name] = {'path': path.relative_to(tree).as_posix(), 'sha256': digest(path)}
+    require(records.keys() == set(PACKAGES), 'Missing planner packages')
+    folder = tree / 'planner'
+    folder.mkdir()
+    (folder / 'runtime.json').write_text(json.dumps(records, sort_keys=True, indent=2) + '\n')
+    shutil.copyfile(HERE / 'guest.py', folder / 'guest.py')
+    sources = ['planner.qml', 'iso/InstallBanner.qml', 'iso/InstallDisks.qml', 'iso/InstallPlan.qml',
+               'themes/Catalog.js', 'forma/qmldir', *(f'forma/{p.name}' for p in (HERE.parent / 'forma').glob('*.qml'))]
+    for name in sorted(sources):
+        source = HERE.parent / name
+        require(source.is_file() and not source.is_symlink(), f'Missing planner source: {name}')
+        (folder / name).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(source, folder / name)
+    return {str(p.relative_to(tree)) for p in folder.rglob('*') if p.is_file()}
+
+
+def kickstart(tree, fedora, private, *, planner=frozenset()):
     checks = sorted(fedora | private | {str(p.relative_to(tree)) for p in (tree / 'repodata').iterdir()}
-                    | {'packages.txt', 'verify/fedora45.asc', 'verify/korsi-local.asc', 'verify/rpmkeys'})
+                    | {'packages.txt', 'verify/fedora45.asc', 'verify/korsi-local.asc', 'verify/rpmkeys'} | planner)
     rows = '\n'.join(f'{digest(tree / name)}  {name}' for name in checks)
     template = (HERE / 'kickstart.ks').read_text()
     for tag, value in (('CHECKSUMS', rows), ('FEDORA_RPMS', ' '.join(sorted(fedora))),
@@ -267,7 +292,8 @@ def assemble(cache, args):
         for path in packages:
             os.utime(path, (EPOCH, EPOCH))
         build_repository(tree, scratch, packages)
-        kickstart(tree, fedora, set(private))
+        planner = stage_planner(tree, packages) if args.with_planner else set()
+        kickstart(tree, fedora, set(private), planner=planner)
         pending = scratch / NAME
         write_iso(tree, scratch, pending)
         info = {'fedora': RELEASE, 'architecture': ARCH, 'source_date_epoch': EPOCH,
@@ -276,6 +302,8 @@ def assemble(cache, args):
                 'inventory': digest(tree / 'packages.txt'), 'iso': digest(pending)}
         if args.previous_media:
             info['boot_files_from'] = SETTINGS['previous_media']['sha256']
+        if planner:
+            info['planner'] = {name: digest(tree / name) for name in sorted(planner)}
         (args.out / 'buildinfo.json').write_text(json.dumps(info, sort_keys=True, indent=2) + '\n')
         shutil.copyfile(tree / 'packages.txt', args.out / 'packages.txt')
         shutil.copyfile(scratch / 'packages.tsv', args.out / 'packages.tsv')
@@ -295,6 +323,7 @@ def main():
     parser.add_argument('--signed', type=Path, required=True, help='output of build.py sign-test')
     parser.add_argument('--app', type=Path, required=True, help='reproduced unsigned app RPM, release 1')
     parser.add_argument('--runtime', type=Path, required=True, help='reproduced unsigned runtime RPM')
+    parser.add_argument('--with-planner', action='store_true', help='include the optional read-only Forma storage planner')
     parser.add_argument('out', type=Path, help='new local output directory')
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Build the ISO as a regular user')

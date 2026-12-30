@@ -1,0 +1,209 @@
+"""Run the read-only Forma storage planner in Fedora 45's installer environment."""
+import argparse
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess as sp
+import sys
+import tempfile
+
+
+PACKAGES = ('double-conversion', 'jemalloc', 'libb2', 'libglvnd-opengl', 'pcre2-utf16',
+            'qt6-qtbase', 'qt6-qtbase-gui', 'qt6-qtdeclarative', 'qt6-qtimageformats', 'qt6-qtsvg',
+            'korsi', 'korsi-quickshell')
+LIBRARIES = {'libdouble-conversion.so.3', 'libjemalloc.so.2', 'libb2.so.1', 'libOpenGL.so.0', 'libpcre2-16.so.0',
+             *(f'libQt6{name}.so.6' for name in (
+                 'Core', 'DBus', 'Gui', 'Network', 'OpenGL', 'Qml', 'QmlMeta', 'QmlModels', 'QmlWorkerScript',
+                 'Quick', 'QuickControls2', 'QuickControls2Impl', 'QuickControls2Basic', 'QuickControls2BasicStyleImpl',
+                 'QuickLayouts', 'QuickTemplates2', 'Svg', 'WaylandClient', 'Widgets'))}
+PLUGINS = ('platforms/libqwayland.so', 'wayland-shell-integration/libxdg-shell.so',
+           'wayland-decoration-client/libbradient.so', 'imageformats/libqsvg.so', 'imageformats/libqwebp.so')
+MODULES = ('QML', 'QtQml', 'QtQml/Models', 'QtQml/WorkerScript', 'QtQuick', 'QtQuick/Window', 'QtQuick/Layouts',
+           'QtQuick/Templates', 'QtQuick/Controls', 'QtQuick/Controls/impl', 'QtQuick/Controls/Basic',
+           'QtQuick/Controls/Basic/impl')
+ASSETS = {'brand/korsi.svg', 'wallpapers/fold-dark.webp', 'fonts/Inter.ttf', 'fonts/JetBrainsMono.ttf',
+          'fonts/Vazirmatn.ttf', *(f'icons/lucide/{name}.svg' for name in (
+              'check', 'lock-keyhole', 'square', 'arrow-left', 'arrow-right'))}
+REVIEWED = 42
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(path):
+    with path.open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()
+
+
+def destination(name):
+    """Map a regular RPM member to a private runtime path. Never install links or run scriptlets."""
+    if name == '/usr/libexec/korsi/quickshell/bin/quickshell':
+        return 'bin/quickshell'
+    if name.startswith('/usr/libexec/korsi/assets/'):
+        asset = name.removeprefix('/usr/libexec/korsi/assets/')
+        if asset in ASSETS:
+            return 'assets/' + asset
+    library = re.fullmatch(r'/usr/lib64/(lib[\w-]+\.so\.\d+)(?:\.\d+)*', name)
+    if library and library[1] in LIBRARIES:
+        return 'lib/' + library[1]
+    if name.startswith('/usr/lib64/qt6/plugins/'):
+        suffix = name.removeprefix('/usr/lib64/qt6/plugins/')
+        if suffix in PLUGINS:
+            return 'plugins/' + suffix
+    if name.startswith('/usr/lib64/qt6/qml/'):
+        folder, _, file = name.removeprefix('/usr/lib64/qt6/qml/').rpartition('/')
+        if folder in MODULES and re.fullmatch(r'qmldir|lib\w+\.so', file):
+            return f'qml/{folder}/{file}'
+    return None
+
+
+def runtime(repo, work, records, rpm):
+    """Use the installer’s Python RPM bindings with two private, in-memory keyrings."""
+    require(set(records) == set(PACKAGES), 'Unexpected planner package set')
+    transactions = {}
+    for key in ('fedora45', 'korsi-local'):
+        ts = rpm.TransactionSet()
+        ring = rpm.keyring()
+        public = (repo / 'verify' / f'{key}.asc').read_bytes()
+        require(ring.addKey(rpm.pubkey(public)) == 0 and ts.setKeyring(ring), 'Cannot load planner key')
+        transactions[key] = ts
+
+    seen = set()
+    total = 0
+    for name in PACKAGES:
+        record = records[name]
+        path = Path(record['path'])
+        require(path.parent == Path('Packages') / name[0] and path.name.startswith(name + '-')
+                and path.name.endswith('.x86_64.rpm') and digest(repo / path) == record['sha256'],
+                f'Unexpected planner input: {name}')
+        ts = transactions['korsi-local' if name in ('korsi', 'korsi-quickshell') else 'fedora45']
+        with closing(rpm.fd(str(repo / path))) as package:
+            header = ts.hdrFromFdno(package)
+            require(header['name'] == name and header['arch'] == 'x86_64' and header['openpgp']
+                    and header['filedigestalgo'] == 8, f'Unexpected RPM header: {name}')
+            files = rpm.files(header)
+            with closing(rpm.fd(package, 'r', header['payloadcompressor'])) as payload, \
+                    closing(files.archive(payload)) as archive:
+                for member in archive:
+                    if not stat.S_ISREG(member.mode) or not (relative := destination(member.name)):
+                        continue
+                    total += member.size
+                    require(relative not in seen and archive.hascontent() and total <= 80 * 1024**2,
+                            f'Unexpected planner file: {relative}')
+                    target = work / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with closing(rpm.fd(str(target), 'w')) as out:
+                        archive.readto(out)
+                    require(target.stat().st_size == member.size and digest(target) == member.digest,
+                            f'File mismatch: {relative}')
+                    seen.add(relative)
+    needed = {'bin/quickshell', *('lib/' + n for n in LIBRARIES), *('plugins/' + n for n in PLUGINS),
+              *('assets/' + n for n in ASSETS), *(f'qml/{n}/qmldir' for n in MODULES)}
+    require(needed <= seen, f'Missing runtime files: {sorted(needed - seen)}')
+    (work / 'bin/quickshell').chmod(0o700)
+
+
+def lab_disks(data):
+    """Accept only vm_test.py's initial layout. No partition table is not proof of a blank disk."""
+    # The installer can expose compressed swap as a disk (zram0).
+    rows = [item for item in data['blockdevices'] if not (item['type'] == 'disk'
+            and re.fullmatch(r'zram\d+', item['name']) and item['fstype'] == 'swap')]
+    disks = {item['name']: item for item in rows if item['type'] == 'disk'}
+    require(set(disks) == {'vda', 'vdb'} and sum(item['type'] == 'disk' for item in rows) == 2
+            and all(item['type'] in ('disk', 'loop', 'rom', 'zram') for item in rows),
+            'Expected exactly the two test disks')
+    target, keep = disks['vda'], disks['vdb']
+    require(target['serial'] == 'KORSI-INSTALL' and target['size'] == 20 * 1024**3
+            and not target.get('children') and all(target[k] is None for k in ('pttype', 'fstype', 'uuid', 'ptuuid', 'label')),
+            'Expected the unpartitioned test target')
+    require(keep['serial'] == 'KORSI-KEEP' and keep['size'] == 512 * 1024**2 and keep['pttype'] == 'gpt'
+            and keep['fstype'] is None and len(keep['children']) == 1, 'Expected the preservation disk')
+    part, = keep['children']
+    require(part['name'] == 'vdb1' and part['type'] == 'part' and part['size'] == 256 * 1024**2
+            and part['fstype'] == 'ext4' and part['label'] == 'KORSI_KEEP' and not part.get('children'),
+            'Expected the preservation filesystem')
+    for item in (target, keep, part):
+        require(item['ro'] is False and item['mountpoints'] in ([], [None]), 'Unexpected disk access or mount')
+    require(all(type(d['disk-seq']) is int and d['disk-seq'] > 0 for d in (target, keep))
+            and target['disk-seq'] != keep['disk-seq'], 'Expected distinct lab disk identities')
+    return target, keep
+
+
+def inspect(sysfs=Path('/sys')):
+    require((sysfs / 'firmware/efi').is_dir() and {p.name for p in (sysfs / 'class/net').iterdir()} == {'lo'},
+            'Expected the offline UEFI test VM')
+    mount = sp.check_output(['/usr/bin/findmnt', '--noheadings', '--raw', '--output', 'FSTYPE,OPTIONS',
+                             '--mountpoint', '/run/install/repo'], text=True, timeout=15)
+    filesystem, options = mount.split()
+    require(filesystem == 'iso9660' and 'ro' in options.split(','), 'Expected a read-only installer ISO')
+    columns = 'NAME,TYPE,SERIAL,SIZE,RO,PTTYPE,FSTYPE,LABEL,MOUNTPOINTS,MAJ:MIN,DISK-SEQ,UUID,PTUUID'
+    raw = sp.check_output(['/usr/bin/lsblk', '--json', '--bytes', '--tree', '--properties-by', 'udev',
+                           '--output', columns], timeout=15)
+    disks = lab_disks(json.loads(raw))
+    for disk in disks:
+        block = sysfs / 'block' / disk['name']
+        require((block / 'serial').read_text().strip() == disk['serial']
+                and int((block / 'diskseq').read_text()) == disk['disk-seq'], 'The test disks changed')
+        stats = (block / 'stat').read_text().split()
+        require(len(stats) >= 15 and all(int(stats[i]) == 0 for i in (4, 6, 11, 13)),
+                'Unexpected disk writes or discards')
+    return disks
+
+
+def review(work, sample):
+    before = None if sample else inspect()
+    # No inherited desktop configuration, host bus, Qt plugins or search paths.
+    env = {'PATH': '/usr/bin:/usr/sbin', 'HOME': str(work), 'LC_ALL': 'C.UTF-8',
+           'XDG_RUNTIME_DIR': str(work), 'WAYLAND_DISPLAY': str(Path(os.environ['XDG_RUNTIME_DIR']) /
+                                                              os.environ['WAYLAND_DISPLAY']),
+           'LD_LIBRARY_PATH': str(work / 'lib'), 'QT_PLUGIN_PATH': str(work / 'plugins'),
+           'QML_IMPORT_PATH': str(work / 'qml'), 'QT_QPA_PLATFORM': 'wayland',
+           'QT_QUICK_CONTROLS_STYLE': 'Basic', 'QT_QUICK_BACKEND': 'software',
+           'QT_WAYLAND_DISABLE_WINDOWDECORATION': '1', 'KORSI_PLAN': 'sample' if sample else 'lab'}
+    code = sp.run([work / 'bin/quickshell', '--no-color', '-p', work / 'planner.qml'], env=env, cwd=work,
+                  stdin=sp.DEVNULL, stdout=sys.stderr).returncode
+    if code == 0:
+        return None
+    require(code == REVIEWED, 'The planner closed unexpectedly')
+    require(sample or inspect() == before, 'The VM disks changed during review')
+    return {'sample': sample, 'destination': '/dev/vda', 'exclude': ['/dev/vdb'],
+            'space': 'free', 'scheme': 'btrfs', 'applied': False}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--sample', action='store_true', help='use example data without inspecting any disks')
+    mode.add_argument('--lab', action='store_true', help='inspect only the disposable offline VM layout')
+    args = parser.parse_args()
+    if os.geteuid() == 0 or not os.environ.get('WAYLAND_DISPLAY') or not os.environ.get('XDG_RUNTIME_DIR'):
+        parser.exit(1, 'Use an unprivileged Wayland session inside the Fedora 45 installer runtime.\n')
+    try:
+        import rpm
+    except ImportError:
+        parser.exit(1, 'The installer’s Python RPM bindings are required.\n')
+    folder = Path(__file__).resolve().parent
+    try:
+        records = json.loads((folder / 'runtime.json').read_text())
+        with tempfile.TemporaryDirectory(prefix='korsi-', dir=os.environ['XDG_RUNTIME_DIR']) as temp:
+            work = Path(temp)
+            runtime(folder.parent, work, records, rpm)
+            shutil.copyfile(folder / 'planner.qml', work / 'planner.qml')
+            for name in ('iso', 'forma', 'themes'):
+                shutil.copytree(folder / name, work / name)
+            result = review(work, args.sample)
+        if result:
+            print(json.dumps(result, sort_keys=True))
+    except (OSError, ValueError, TypeError, KeyError, rpm.error, sp.SubprocessError) as error:
+        parser.exit(1, f'Cannot review the storage plan: {error}\n')
+
+
+if __name__ == '__main__':
+    main()

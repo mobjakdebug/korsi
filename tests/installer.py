@@ -18,9 +18,11 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'iso'))
 import boot_inventory as boot
+import guest
 import image
 import image_inputs
 import measure
+import preview_plan
 import sources
 import vm_test as installer
 
@@ -84,6 +86,141 @@ class InstallerTest(unittest.TestCase):
                 image_inputs.prepare(self.work, False, packages_only=True)
         resolve.assert_called_once_with(self.work, False)
         parse.assert_called_once_with(b'fixture')
+
+    def test_planner_uses_the_existing_signed_rpms_and_stages_only_sources_and_a_manifest(self):
+        paths = []
+        for name in (*guest.PACKAGES, 'extra'):
+            path = self.work / 'Packages' / name[0] / f'{name}-1-1.x86_64.rpm'
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(name.encode())
+            paths.append(path)
+        with self.assertRaisesRegex(ValueError, 'Missing planner packages'):
+            image.stage_planner(self.work, paths[1:])
+        with self.assertRaisesRegex(ValueError, 'Unexpected planner package'):
+            image.stage_planner(self.work, [*paths, paths[0]])
+        staged = image.stage_planner(self.work, paths)
+        self.assertIn('planner/planner.qml', staged)
+        self.assertIn('planner/iso/InstallDisks.qml', staged)
+        self.assertTrue(all(name.startswith('planner/') and not name.endswith(('.so', '.rpm')) for name in staged))
+        records = json.loads((self.work / 'planner/runtime.json').read_text())
+        self.assertEqual(set(records), set(guest.PACKAGES))
+        for name in guest.PACKAGES:
+            self.assertEqual(records[name]['sha256'], hashlib.sha256(name.encode()).hexdigest())
+        for name in ('packages.txt', 'verify/rpmkeys', 'verify/fedora45.asc', 'verify/korsi-local.asc'):
+            p = self.work / name
+            p.parent.mkdir(exist_ok=True)
+            p.touch()
+        (self.work / 'repodata').mkdir()
+        image.kickstart(self.work, set(), set(), planner=staged)
+        script = (self.work / 'korsi.ks').read_text()
+        for name in staged:
+            self.assertEqual(script.count(name), 1)
+            self.assertIn(f'{guest.digest(self.work / name)}  {name}\n', script)
+
+    def test_planner_extracts_only_known_regular_members_to_private_relative_paths(self):
+        self.assertEqual(guest.destination('/usr/lib64/libQt6Core.so.6.11.2'), 'lib/libQt6Core.so.6')
+        self.assertEqual(guest.destination('/usr/lib64/qt6/qml/QtQuick/Controls/Basic/qmldir'),
+                         'qml/QtQuick/Controls/Basic/qmldir')
+        self.assertEqual(guest.destination('/usr/libexec/korsi/assets/fonts/Inter.ttf'), 'assets/fonts/Inter.ttf')
+        for path in ('/etc/passwd', '/usr/lib64/libQt6Core.so.5', '/usr/lib64/qt6/plugins/../../x',
+                     '/usr/lib64/qt6/qml/QtQuick/../../qmldir', '/usr/libexec/korsi/assets/../planner.qml',
+                     '/usr/libexec/korsi/korsi', '/usr/lib64/qt6/qml/QtQuick/custom.qml'):
+            self.assertIsNone(guest.destination(path))
+        with self.assertRaisesRegex(ValueError, 'package set'):
+            guest.runtime(self.work, self.work, {}, None)
+
+    def test_planner_preview_never_shares_a_home_sysfs_or_a_block_device(self):
+        cmd = preview_plan.command('/stage2', '/repo', '/display')
+        self.assertIn('--unshare-all', cmd)
+        self.assertIn('--clearenv', cmd)
+        self.assertNotIn('--bind', cmd)
+        self.assertEqual([cmd[i + 1] for i, arg in enumerate(cmd) if arg == '--ro-bind'],
+                         ['/stage2', '/repo', '/display'])
+        self.assertEqual(cmd[cmd.index('--uid') + 1], '65534')
+        self.assertEqual(cmd[-2:], ['/run/install/repo/planner/guest.py', '--sample'])
+        self.assertNotIn('--lab', cmd)
+
+    def planner_disks(self):
+        target = dict(name='vda', type='disk', serial='KORSI-INSTALL', size=20 * 1024**3, ro=False,
+                      pttype=None, fstype=None, label=None, uuid=None, ptuuid=None, mountpoints=[])
+        target['disk-seq'] = 10
+        part = dict(name='vdb1', type='part', size=256 * 1024**2, ro=False, label='KORSI_KEEP',
+                    fstype='ext4', mountpoints=[None])
+        keep = dict(name='vdb', type='disk', serial='KORSI-KEEP', size=512 * 1024**2, ro=False,
+                    pttype='gpt', fstype=None, mountpoints=[None], children=[part])
+        keep['disk-seq'] = 11
+        return target, keep
+
+    def test_planner_accepts_only_the_two_initial_lab_disks(self):
+        target, keep = self.planner_disks()
+        part, = keep['children']
+        swap = dict(name='zram0', type='disk', fstype='swap')
+        self.assertEqual(guest.lab_disks({'blockdevices': [keep, {'type': 'rom'}, target, swap]}), (target, keep))
+        for other in ([], [target], [keep, target, target], [keep, target, dict(target, name='vdc')],
+                      [keep, target, dict(swap, fstype='ext4')], [keep, {**target, 'disk-seq': 11}],
+                      [keep, dict(target, children=[part])], [keep, dict(target, fstype='ext4')],
+                      [keep, dict(target, pttype='gpt')], [keep, dict(target, serial='KORSI-KEEP')],
+                      [keep, dict(target, ro=True)], [keep, dict(target, size=19 * 1024**3)],
+                      [target, dict(keep, children=[])], [target, dict(keep, children=[dict(part, label=None)])],
+                      [target, dict(keep, children=[dict(part, mountpoints=['/mnt'])])]):
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                guest.lab_disks({'blockdevices': other})
+
+    def test_guest_probe_requires_read_only_media_no_network_and_zero_writes(self):
+        (self.work / 'firmware/efi').mkdir(parents=True)
+        (self.work / 'class/net/lo').mkdir(parents=True)
+        disks = self.planner_disks()
+        for row in disks:
+            path = self.work / 'block' / row['name']
+            path.mkdir(parents=True)
+            (path / 'serial').write_text(row['serial'])
+            (path / 'diskseq').write_text(str(row['disk-seq']))
+            (path / 'stat').write_text('0 ' * 17)
+        mount = 'iso9660 ro,relatime\n'
+        raw = json.dumps({'blockdevices': disks}).encode()
+        with patch.object(guest.sp, 'check_output') as read:
+            read.side_effect = [mount, raw]
+            self.assertEqual(guest.inspect(self.work), disks)
+            read.side_effect = ['iso9660 rw,relatime\n']
+            with self.assertRaisesRegex(ValueError, 'read-only'):
+                guest.inspect(self.work)
+            for index in (4, 6, 11, 13):
+                stats = ['0'] * 17
+                stats[index] = '1'
+                (path / 'stat').write_text(' '.join(stats))
+                read.side_effect = [mount, raw]
+                with self.assertRaisesRegex(ValueError, 'writes'):
+                    guest.inspect(self.work)
+            (path / 'diskseq').write_text('12')
+            read.side_effect = [mount, raw]
+            with self.assertRaisesRegex(ValueError, 'disks changed'):
+                guest.inspect(self.work)
+            (self.work / 'class/net/eth0').mkdir()
+            with self.assertRaisesRegex(ValueError, 'offline'):
+                guest.inspect(self.work)
+
+    @patch.dict(os.environ, WAYLAND_DISPLAY='test', XDG_RUNTIME_DIR='/run/user/65534', DBUS_SESSION_BUS_ADDRESS='host')
+    def test_printing_a_plan_rechecks_the_guest_and_never_applies_a_change(self):
+        with patch.object(guest, 'inspect') as inspect, patch.object(guest.sp, 'run') as run:
+            run.return_value.returncode = 0
+            self.assertIsNone(guest.review(self.work, True))
+            run.return_value.returncode = guest.REVIEWED
+            self.assertTrue(guest.review(self.work, True)['sample'])
+            inspect.assert_not_called()
+            env = run.call_args.kwargs['env']
+            self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', env)
+            self.assertEqual(env['HOME'], str(self.work))
+            self.assertEqual(env['WAYLAND_DISPLAY'], '/run/user/65534/test')
+            inspect.side_effect = ['before', 'changed']
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                guest.review(self.work, False)
+            inspect.side_effect = ['same', 'same']
+            self.assertEqual(guest.review(self.work, False), {'sample': False, 'applied': False, 'space': 'free',
+                             'scheme': 'btrfs', 'destination': '/dev/vda', 'exclude': ['/dev/vdb']})
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, 'unexpectedly'):
+                guest.review(self.work, True)
+            self.assertFalse(list(self.work.iterdir()))
 
     def test_previous_image_is_pinned_to_the_original_netinst(self):
         media = self.work / 'previous.iso'

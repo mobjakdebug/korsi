@@ -30,6 +30,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 برای [تمرین بازبینی نصب](#review-the-disks-in-forma) با داده‌های نمونه، روی میزبان دستور `python3 -IB iso/review.py` را با پایتون مجهز به PySide6 اجرا کنید. با **Ctrl+L** زبان را تغییر دهید. این پیش‌نمایش به دیسک‌های واقعی یا ماشین مجازی دسترسی ندارد.
 
+در [پیش‌نمایش طرح دیسک](#preview-the-storage-planner)، دیسک نمونهٔ ۲۰ گیبی‌بایتی را برگزینید و **دیدن طرح** را بزنید. فایل‌های راه‌اندازی و فضای مشترک سیستم و پوشهٔ خانگی را بررسی کنید. **نمایش در پایانه** طرح را به صورت JSON نشان می‌دهد. هیچ تغییری روی دیسک انجام نمی‌شود و طرح به آناکوندا فرستاده نمی‌شود. با **Esc** به مرحلهٔ قبل بازگردید یا با **Ctrl+W** پنجره را ببندید.
+
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
 
 در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. بعد از شروع نصب می‌توانید [روند نصب](#follow-installation-progress) را با دستور `progress --forma` ببینید. نوار پیشرفت فقط تعداد بسته‌ها را نشان می‌دهد. بستن پنجره نصب را متوقف نمی‌کند. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
@@ -97,6 +99,30 @@ done
 `buildinfo.json` records the Fedora inputs, test key fingerprint, unsigned and signed Korsi package digests, inventory digest and ISO digest. `packages.txt` records the expected `name.arch` and epoch, version and release of each installed package. The host-side `packages.tsv` lists the source RPM and license tags, ISO path, SHA-256, RPM file size and logical installed size for each package. Use it to start a source and license review. `SHA256SUMS` covers the ISO and all three reports. The ISO has a UEFI El Torito entry and an EFI system partition. Legacy BIOS and Secure Boot are outside this test.
 
 See the [testing record](../docs/testing.md#fedora-45-rpm-and-installer-validation) for the pinned digests and validation scope.
+
+### Preview the storage planner
+
+| Proposed layout on the sample disk | طرح پیشنهادی روی دیسک نمونه |
+| :---: | :---: |
+| [![UEFI, boot and shared Btrfs storage in the Fedora installer runtime](../docs/images/install-layout-en.webp)](../docs/images/install-layout-en.webp) | [![همان طرح با چینش راست‌به‌چپ](../docs/images/install-layout-fa.webp)](../docs/images/install-layout-fa.webp) |
+
+This preview runs Forma on the **Fedora installer filesystem**, using Qt and Quickshell from twelve existing RPMs. It uses your Wayland display and sample disks. You can try it without a VM, a completed ISO build or PySide6. Use the [prepared cache and signed test packages](#prepare-the-cache-and-build-offline), `xorriso`, the RPM and GnuPG tools, `squashfuse`, `fusermount3` and Bubblewrap (`bwrap`). The host must allow unprivileged user namespaces and FUSE mounts. Run as a regular user:
+
+```sh
+python3 -B iso/preview_plan.py --cache "$cache" --signed "$cache/signed" \
+  --app "$a/korsi-0.6.0~dev.3-1.fc45.x86_64.rpm" \
+  --runtime "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm"
+```
+
+Use `--previous-media /path/to/old.iso` for the pinned 0.4 image. The command verifies the boot input and RPMs, mounts the installer runtime read-only and starts the planner with a private temporary home. It shares the Wayland socket. The preview has no host disks, host home directory or external network. Use a private compositor when testing changes to the code.
+
+1. Press **Space** to select the 20 GiB sample disk. The disk labeled `KORSI_KEEP` stays locked. **Ctrl+L** switches languages.
+2. Choose **View layout** to see the EFI and boot partitions and how Btrfs shares space between `/` and `/home`. Use **Page Up/Down** on a small display. **Esc** goes back.
+3. Choose **Print plan** to write a JSON draft to standard output (`sample: true`, `applied: false`). **Cancel**, **Ctrl+W** or closing the window exits without a draft. Neither action configures Anaconda or changes a disk.
+
+**Optional ISO files.** Adding `--with-planner` to `iso/image.py` includes the same code and a package manifest in `/planner/`. Kickstart verifies the extra checksums. This leaves the boot choices and installation flow unchanged. The text installer does not start a Wayland session. For development inside an already running, unprivileged Wayland session in the Fedora installer environment, the entry point is `python3 -IB /run/install/repo/planner/guest.py --sample`.
+
+`--lab` in place of `--sample` requests read-only checks of the disposable VM before opening the window and again before printing. It requires the offline UEFI setup, read-only ISO, disk identities, unpartitioned target, preservation filesystem, no mounts on those disks and zero writes and discards. It cannot prove that an unpartitioned disk is empty. The printed draft cannot substitute for the [host check](#test-installation-on-disposable-disks) or final confirmation. [Test scope](../docs/testing.md#installer-runtime-planner)
 
 ### Review the source RPMs
 

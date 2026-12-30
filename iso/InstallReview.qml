@@ -9,7 +9,7 @@ FocusScope {
     required property bool preview
     property string outcome: ""
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
-    property bool chosen: false
+    readonly property alias chosen: disks.chosen
     property bool reviewing: false
     property bool acknowledged: false
     property bool sampleDone: false
@@ -29,7 +29,7 @@ FocusScope {
         reviewing = false
         acknowledged = false
         pane.contentY = 0
-        target.forceActiveFocus(Qt.TabFocusReason)
+        disks.control.forceActiveFocus(Qt.TabFocusReason)
     }
     function next() {
         if (done) { dismiss(); return }
@@ -96,7 +96,7 @@ FocusScope {
         // Reveal the control again once the column has its final geometry.
         function revealFocus() {
             if (checked.activeFocus) reveal(checked)
-            else if (target.activeFocus) reveal(target)
+            else if (disks.control.activeFocus) reveal(disks.control)
         }
         onHeightChanged: Qt.callLater(revealFocus)
         Connections {
@@ -132,51 +132,9 @@ FocusScope {
                               "دیسک مجازی خالی را که در آناکوندا انتخاب کردید برگزینید. دیسک دارای داده را تغییر ندهید.")
             }
         }
-        F.Tile {
-            id: target
-            objectName: "review-target"
-            visible: !root.reviewing; focus: true
-            width: parent.width; height: description.height + 36
-            text: root.tr("Empty disk · 20 GiB", "دیسک خالی · ۲۰ گیبی‌بایت")
-            idle: F.Style.surface; corners: 12; active: root.chosen; checked: root.chosen
-            Accessible.role: Accessible.CheckBox
-            Accessible.description: free.text
-            onClicked: root.chosen = !root.chosen
-            Rectangle {
-                anchors.fill: parent; radius: target.corners; color: "transparent"
-                border.width: target.visualFocus ? 2 : 1
-                border.color: root.chosen || target.visualFocus ? F.Style.accent : F.Style.border
-            }
-            Rectangle {
-                anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
-                width: 22; height: 22; radius: 6
-                color: root.chosen ? F.Style.accent : "transparent"
-                border.color: root.chosen ? F.Style.accent : F.Style.muted
-                F.Icon { anchors.centerIn: parent; symbol: "check"; color: F.Style.accentInk; visible: root.chosen }
-            }
-            Column {
-                id: description
-                anchors { left: parent.left; leftMargin: 54; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
-                spacing: 6
-                Copy { text: target.text; weight: Font.DemiBold; color: F.Style.text; size: 17 }
-                Copy { id: free; text: root.tr("/dev/vda  ·  20 GiB free", "\u2066/dev/vda\u2069  ·  ۲۰ گیبی‌بایت فضای آزاد") }
-            }
-        }
-        Rectangle {
-            objectName: "review-preserved"
-            visible: !root.reviewing; width: parent.width; height: keep.height + 36
-            color: F.Style.panel; radius: 12; border.color: F.Style.border
-            F.Icon {
-                anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
-                symbol: "lock-keyhole"; color: F.Style.muted
-            }
-            Column {
-                id: keep
-                anchors { left: parent.left; leftMargin: 54; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
-                spacing: 6
-                Copy { text: root.tr("Keep unchanged · 512 MiB", "بدون تغییر · ۵۱۲ مِبی‌بایت"); weight: Font.DemiBold; color: F.Style.text; size: 17 }
-                Copy { text: root.tr("/dev/vdb  ·  Existing data. Excluded from installation.", "\u2066/dev/vdb\u2069  ·  دارای داده است و از نصب کنار گذاشته شده است.") }
-            }
+        InstallDisks {
+            id: disks
+            visible: !root.reviewing; width: parent.width; spacing: pane.spacing; fa: root.fa
         }
         Copy {
             visible: !root.reviewing
