@@ -17,6 +17,7 @@
   },
   "boot": {
     "files": "377df5796cf9ae14a9d55f7e0b75137117ce14fe8324a0fa8c23bf17ec99da4d",
+    "inventory": "aa67c36dc1b80d7cfb5ef44fc04976e9fbb7ebbc8cfb796410debce9a0627203",
     "stage2": "10bfd89e8b09785197692da45aeb745d042f443a193c9f646565b275f5aa853c",
     "initramfs": "9660b6b253ac5864fd4e5b66d7d2d2c28d8b164e8a60a66d17de00b7249a75d4",
     "cdboot": {
@@ -51,6 +52,7 @@
       "sha256": "b27b3fcbe3e128e714bbf21d5ba1a59aa911edec718635530a16886708d42ac3"
     },
     "fedora_rows": "f19099311c00ff95cbe642f07fc77700b6e4c70562e80d6be0e8d2d16ed44537",
-    "lock": "eed23316dc0157cec6c5b19198a588a290f99db1b6e8b2f68c630bcdda5c8658"
+    "lock": "eed23316dc0157cec6c5b19198a588a290f99db1b6e8b2f68c630bcdda5c8658",
+    "with_boot_candidates": "f57166f64d8166af0cf6fe488486241d1f87285d3a5caddf7b7360173c5d84c5"
   }
 }

@@ -17,6 +17,7 @@ from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'iso'))
+import boot_compare as compare
 import boot_inventory as boot
 import guest
 import image
@@ -366,6 +367,124 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('/usr/lib/modules/core.ko\tfile\t/lib/modules/core.ko\tkernel.rpm',
                       (out / 'stage2.tsv').read_text())
 
+    def test_squashfs_comparison_consumes_file_bytes_and_preserves_literal_links(self):
+        data = (b'/ D 1 555 0 0\nlib S 1 777 0 0 usr/lib\nusr/lib/boot\\ file R 1 644 0 0 3 0 0\n'
+                b'usr/lib/copy L usr/lib/boot\\ file\nusr/lib/empty R 1 644 0 0 0 3 0\n'
+                b'usr/lib/link S 1 777 0 0 /outside\nusr/lib/alias L usr/lib/link\n'
+                b'usr/lib/systemd\\\\x2dcryptsetup.slice R 1 644 0 0 0 3 0\n'
+                b'#\n# START OF DATA - DO NOT MODIFY\n#\nabc')
+        files = compare.squashfs(BytesIO(data))
+        self.assertEqual(files['/usr/lib/boot file'], ('file', hashlib.sha256(b'abc').hexdigest()))
+        self.assertEqual(files['/usr/lib/empty'], ('file', hashlib.sha256(b'').hexdigest()))
+        self.assertEqual(files['/usr/lib/copy'], files['/usr/lib/boot file'])
+        self.assertEqual(files['/usr/lib/alias'], ('symlink', '/outside'))
+        self.assertIn(r'/usr/lib/systemd\x2dcryptsetup.slice', files)
+        self.assertEqual(files['/lib'], ('symlink', 'usr/lib'))
+        for bad in (data[:-1], data + b'x', data.replace(b'3 0 0', b'3 1 0'), data.replace(b' L ', b' X '),
+                    data.replace(b' L usr/lib/link', b' L usr/missing'), data.replace(b'alias L', b'copy L'),
+                    data.replace(b'START OF DATA', b'INVALID')):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compare.squashfs(BytesIO(bad))
+
+    def test_newc_comparison_matches_hard_links_without_extraction(self):
+        def member(name, data=b'', mode=0o100644, links=1, inode=1):
+            fields = (inode, mode, 0, 0, links, 0, len(data), 0, 0, 0, 0, len(name) + 1, 0)
+            header = b'070701' + ''.join(f'{n:08X}' for n in fields).encode() + name + b'\0'
+            return header + b'\0' * (-len(header) % 4) + data + b'\0' * (-len(data) % 4)
+
+        trailer = member(b'TRAILER!!!', mode=0) + b'\0' * 8
+        first = member(b'usr/bin/one', links=2)
+        last = member(b'usr/bin/two', b'data', links=2)
+        body = first + member(b'lib', b'usr/lib', 0o120777, inode=2) + last
+        files = compare.initramfs(BytesIO(member(b'.', mode=0o40755) + body + trailer))
+        self.assertEqual(files['/usr/bin/one'], ('file', hashlib.sha256(b'data').hexdigest()))
+        self.assertEqual(files['/usr/bin/two'], files['/usr/bin/one'])
+        self.assertEqual(files['/lib'], ('symlink', 'usr/lib'))
+        for bad in (body[:-1], body + trailer + b'bad', first + trailer, last + last + trailer,
+                    member(b'other', b'payload', links=2) + last + trailer, member(b'device', mode=0o60600) + trailer,
+                    member(b'symlink', mode=0o120777) + trailer, body.replace(b'070701', b'XXXXXX') + trailer):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compare.initramfs(BytesIO(bad))
+
+    def test_boot_comparison_distinguishes_different_incomplete_and_ambiguous_content(self):
+        table = self.work / 'files.tsv'
+        table.write_text('path\ttype\trpm_path\tcandidate_rpms\n'
+                         '/usr/lib/modules/a\tfile\t/lib/modules/a\ta.rpm b.rpm unknown.rpm\n'
+                         '/usr/lib/firmware/c\tsymlink\t/usr/lib/firmware/c\ta.rpm b.rpm\n'
+                         '/changed\tfile\t/changed\ta.rpm\n/ghost\tfile\t/ghost\ta.rpm\n'
+                         '/unlisted\tfile\t\t\n/missing\tfile\t/missing\ta.rpm unknown.rpm\n')
+        regular, link = ('file', 'a' * 64), ('symlink', '../b')
+        signed = {'a.rpm': {'/lib/modules/a': regular, '/usr/lib/firmware/c': link, '/ghost': None,
+                            '/changed': ('file', 'c' * 64), '/missing': link},
+                  'b.rpm': {'/lib/modules/a': regular, '/usr/lib/firmware/c': ('symlink', 'b')}}
+        files = dict.fromkeys(('/usr/lib/modules/a', '/changed', '/ghost', '/unlisted', '/missing'), regular)
+        files['/usr/lib/firmware/c'] = link
+        out = self.work / 'compared.tsv'
+        result = compare.compare(table, out, dict(files), signed)
+        self.assertEqual(result['results'], dict(file_match=1, symlink_match=1, unlisted=1, incomplete=2, different=1))
+        self.assertEqual(result['firmware'], {'symlink_match': 1})
+        self.assertEqual(result['matched_paths_by_rpm'], {'a.rpm': 2, 'b.rpm': 1})
+        self.assertIn('\t/lib/modules/a\ta.rpm b.rpm\t\t\tunknown.rpm\n', out.read_text())
+        self.assertIn('\t../b\t/usr/lib/firmware/c\ta.rpm\tb.rpm\t\t\n', out.read_text())
+        for i, archive in enumerate([{}, dict(files, extra=link), {**files, '/changed': link}]):
+            with self.assertRaises(ValueError):
+                compare.compare(table, self.work / f'bad{i}.tsv', archive, signed)
+
+    def test_boot_comparison_requires_pinned_inventory_and_candidate_names(self):
+        path = self.work / 'boot.json'
+        table = self.work / 'stage2.tsv'
+        table.write_bytes(b'paths')
+        path.write_text(json.dumps({'archives': {'stage2': {'sha256': image.digest(table)}}, 'candidate_rpms': {}}))
+        with self.assertRaisesRegex(ValueError, 'pinned boot'):
+            boot.read_candidates(self.work)
+        with patch.dict(boot.PINS, inventory=image.digest(path)):
+            self.assertEqual(boot.read_candidates(self.work), {})
+            table.write_bytes(b'other')
+            with self.assertRaisesRegex(ValueError, 'Changed stage2'):
+                boot.read_candidates(self.work)
+        with patch.object(compare, 'metadata') as index, self.assertRaisesRegex(ValueError, 'not a boot candidate'):
+            compare.candidates(self.work, {}, {'other.rpm'})
+        index.assert_not_called()
+
+    def test_candidate_checks_reject_bad_signatures_and_only_fetch_requested_rpms(self):
+        def entry(name):
+            return ET.fromstring(f'<package xmlns="urn:rpm"><checksum type="sha256">{name}</checksum>'
+                                 f'<location href="Packages/{name}/{name}.rpm"/><size package="2"/></package>')
+
+        directory = self.work / 'rpms'
+        directory.mkdir()
+        (directory / 'a.rpm').touch()
+        info = {name: {'rpm': f'{name}.rpm'} for name in 'abc'}
+        with patch.object(compare, 'metadata', return_value={'primary': 'pinned'}), \
+                patch.object(compare, 'packages', return_value=[entry(n) for n in 'abc']), \
+                patch.object(compare, 'key', return_value='public'), \
+                patch.object(compare, 'obtain', side_effect=lambda path, *_: path) as fetch, \
+                patch.object(compare, 'verify_signatures', side_effect=ValueError('bad signature')), \
+                patch.object(compare, 'headers') as read:
+            with self.assertRaisesRegex(ValueError, 'bad signature'):
+                compare.candidates(self.work, info, {'b.rpm'})
+            self.assertEqual([(c.args[0].name, c.args[-1]) for c in fetch.call_args_list], [('a.rpm', False), ('b.rpm', True)])
+            read.assert_not_called()
+            with patch.object(compare.shutil, 'disk_usage', return_value=Mock(free=0)), \
+                    self.assertRaisesRegex(ValueError, 'Insufficient space'):
+                compare.candidates(self.work, info, {'b.rpm'})
+
+    def test_candidate_headers_require_exact_package_source_and_digest_algorithm(self):
+        record = ['RPM', 'app.rpm', '8', 'app.src.rpm']
+        records = {'app.rpm': {'source': 'app.src.rpm'}}
+        file = ['-rwxr-xr-x', '/bin/app', 'a' * 64, '']
+        link = ['lrwxrwxrwx', '/bin/alias', '', 'app']
+        paths = [self.work / 'app.rpm']
+        with patch.object(compare, 'run'), patch.object(compare, 'rpm_headers') as query:
+            query.return_value = [record, file, link]
+            self.assertEqual(compare.headers(paths, 'key', records),
+                             {'app.rpm': {'/bin/app': ('file', 'a' * 64), '/bin/alias': ('symlink', 'app')}})
+            for bad in ([], [file], [record, file, file], [record, record], [record, ['-', '/bin/app', 'bad', '']],
+                        [[*record[:2], '1', record[3]]], [[*record[:3], 'other.src.rpm']]):
+                query.return_value = bad
+                with self.assertRaises(ValueError):
+                    compare.headers(paths, 'key', records)
+
     def test_preview_extracts_only_pinned_efi_files_and_never_an_installer(self):
         old = self.work / 'old.iso'
         cache = self.work / 'cache'
@@ -655,6 +774,36 @@ class InstallerTest(unittest.TestCase):
                 sources.plan(self.work, wanted, True)
             obtain.assert_not_called()
             decompress.assert_not_called()
+
+    def test_boot_source_review_separates_possible_owners_and_deduplicates_shared_sources(self):
+        payload = b'a' * 64 + b' 32 Packages/f/foo-1-2.src.rpm\n'
+        extra = b'b' * 64 + b' 49 Packages/g/gui-2-1.src.rpm\n'
+        (self.work / sources.LOCK).write_bytes(payload)
+        (self.work / sources.COMBINED_LOCK).write_bytes(payload + extra)
+        rows = [{'name.arch': 'foo.x86_64', 'sourcerpm': 'foo-1-2.src.rpm', 'rpm_license': 'MIT'}]
+        candidates = {'a': {'source': 'foo-1-2.src.rpm', 'rpm': 'foo-1-2.x86_64.rpm', 'license': 'MIT'},
+                      'b': {'source': 'gui-2-1.src.rpm', 'rpm': 'gui-2-1.x86_64.rpm', 'license': 'ISC'}}
+        args = Mock(boot_inventory=self.work, cache=self.work, fetch_index=False, fetch=[], fetch_all=False)
+        with patch.dict(sources.PINS, lock=hashlib.sha256(payload).hexdigest(),
+                        with_boot_candidates=hashlib.sha256(payload + extra).hexdigest()), \
+                patch.object(sources, 'read_payload', return_value=({'iso': 'test'}, rows)), \
+                patch.object(sources, 'read_candidates', return_value=candidates), patch('inputs.urlopen') as url:
+            report = sources.review(args)
+            self.assertEqual(report['fedora'], {'count': 2, 'bytes': 81, 'missing': 2, 'missing_bytes': 81})
+            self.assertEqual(report['boot_candidates']['additional_sources'], 1)
+            self.assertEqual(report['boot_candidates']['additional_bytes'], 49)
+            self.assertNotIn('binaries', report['sources']['gui-2-1.src.rpm'])
+            self.assertEqual(report['sources']['foo-1-2.src.rpm']['binaries'], {'foo.x86_64': 'MIT'})
+            self.assertEqual(report['sources']['foo-1-2.src.rpm']['boot_candidates'], {'foo-1-2.x86_64.rpm': 'MIT'})
+            args.fetch_all = True
+            with self.assertRaisesRegex(ValueError, 'individual'):
+                sources.review(args)
+            args.fetch_all = False
+            args.boot_inventory = None
+            payload_only = sources.review(args)
+            self.assertNotIn('boot_candidates', payload_only)
+            self.assertEqual(payload_only['fedora']['bytes'], 32)
+            url.assert_not_called()
 
     def test_local_source_must_match_both_build_records(self):
         binary, source = 'korsi-1-2.x86_64.rpm', 'korsi-1-2.src.rpm'

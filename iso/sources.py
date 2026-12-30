@@ -12,6 +12,7 @@ import sys
 import tempfile
 from xml.etree import ElementTree as ET
 
+from boot_inventory import read_candidates
 from image import ARCH, DEFAULT_CACHE, RELEASE, REPORT_FIELDS, SETTINGS
 from inputs import digest, key, obtain, require, verify_signatures
 
@@ -20,6 +21,7 @@ PINS = SETTINGS['sources']
 REPO = 'Everything/source/tree'
 LOCAL = {f'korsi.{ARCH}': 'app', f'korsi-quickshell.{ARCH}': 'runtime'}
 LOCK = 'installer-sources.lock'
+COMBINED_LOCK = 'installer-and-boot-sources.lock'
 
 
 def read_payload(media):
@@ -77,8 +79,8 @@ def source_lock(stream, wanted):
     return ''.join(sorted(found.values())).encode()
 
 
-def plan(cache, wanted, fetch_index):
-    lock = cache / LOCK
+def plan(cache, wanted, fetch_index, *, with_candidates=False):
+    lock = cache / (COMBINED_LOCK if with_candidates else LOCK)
     if lock.exists():
         data = lock.read_bytes()
     else:
@@ -94,7 +96,8 @@ def plan(cache, wanted, fetch_index):
             with process.stdout:
                 data = source_lock(process.stdout, wanted)
             require(process.wait() == 0, 'Invalid compressed source index')
-    require(hashlib.sha256(data).hexdigest() == PINS['lock'], 'Unexpected Fedora source lock')
+    expected = PINS['with_boot_candidates' if with_candidates else 'lock']
+    require(hashlib.sha256(data).hexdigest() == expected, 'Unexpected Fedora source lock')
     files = {}
     for line in data.decode().splitlines():
         sha, size, location = line.split()
@@ -102,7 +105,7 @@ def plan(cache, wanted, fetch_index):
     require(files.keys() == wanted, 'Source lock does not match the installer')
     if not lock.exists():
         with tempfile.TemporaryDirectory(dir=cache) as work:
-            pending = Path(work) / LOCK
+            pending = Path(work) / lock.name
             pending.write_bytes(data)
             pending.replace(lock)
     return files
@@ -147,6 +150,7 @@ def fedora_sources(cache, files, fetch, fetch_index):
 
 
 def review(args):
+    require(not (args.boot_inventory and args.fetch_all), 'Use individual --fetch names with --boot-inventory')
     info, rows = read_payload(args.media)
     local = {}
     for row in rows:
@@ -154,7 +158,9 @@ def review(args):
             folder = getattr(args, LOCAL[row['name.arch']])
             local[row['sourcerpm']] = local_source(folder, row, info['korsi_packages'][row['iso_path']])
     wanted = {row['sourcerpm'] for row in rows if row['name.arch'] not in LOCAL}
-    files = plan(args.cache, wanted, args.fetch_index)
+    candidates = read_candidates(args.boot_inventory) if args.boot_inventory else {}
+    possible = {row['source'] for row in candidates.values()}
+    files = plan(args.cache, wanted | possible, args.fetch_index, with_candidates=bool(candidates))
     fetch = set(files) if args.fetch_all else set(args.fetch)
     fedora = fedora_sources(args.cache, files, fetch, args.fetch_index)
     sources = {**fedora, **local}
@@ -162,11 +168,22 @@ def review(args):
         record = sources[row['sourcerpm']]
         record.setdefault('binaries', {})[row['name.arch']] = row['rpm_license']
     missing = [r for r in fedora.values() if r['status'] == 'missing']
-    return {'scope': 'installer payload RPMs only', 'iso_sha256': info['iso'], 'binary_count': len(rows),
-            'fedora': {'count': len(files), 'bytes': sum(r['bytes'] for r in files.values()),
-                       'missing': len(missing), 'missing_bytes': sum(r['bytes'] for r in missing)},
-            'local': {'count': len(local), 'missing': sum(r['status'] == 'missing' for r in local.values())},
-            'sources': sources}
+    report = {'scope': 'installer payload RPMs only', 'iso_sha256': info['iso'], 'binary_count': len(rows),
+              'fedora': {'count': len(files), 'bytes': sum(r['bytes'] for r in files.values()),
+                         'missing': len(missing), 'missing_bytes': sum(r['bytes'] for r in missing)},
+              'local': {'count': len(local), 'missing': sum(r['status'] == 'missing' for r in local.values())},
+              'sources': sources}
+    if candidates:
+        # A path in an archive may have several candidates, or a locally changed file.
+        # Keep these leads separate from the binaries actually present on the ISO.
+        for row in candidates.values():
+            sources[row['source']].setdefault('boot_candidates', {})[row['rpm']] = row['license']
+        extra = possible - wanted
+        report['scope'] = 'installer payload RPMs and possible owners of boot archive paths'
+        report['boot_candidates'] = {'inventory': SETTINGS['boot']['inventory'], 'rpms': len(candidates),
+                                     'sources': len(possible), 'additional_sources': len(extra),
+                                     'additional_bytes': sum(files[name]['bytes'] for name in extra)}
+    return report
 
 
 def main():
@@ -175,6 +192,7 @@ def main():
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
     parser.add_argument('--app', type=Path, help='application RPM and SRPM build directory')
     parser.add_argument('--runtime', type=Path, help='private runtime RPM and SRPM build directory')
+    parser.add_argument('--boot-inventory', type=Path, help='include possible sources from boot_inventory.py')
     parser.add_argument('--fetch-index', action='store_true', help='download missing source metadata and Fedora key')
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument('--fetch', action='append', default=[], metavar='NAME.src.rpm',

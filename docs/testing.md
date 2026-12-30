@@ -638,6 +638,8 @@ We ran the installer’s `lsblk` 2.42.4 against a simulated sysfs tree and devic
 
 The optional planner added **26 files** (61,353 bytes) to the [themed image](#full-image-with-the-themed-menu). Two builds with umasks `077` and `022` produced identical ISO streams and reports. The image grew by 135,168 bytes to **1,769,684,992 bytes**, SHA-256 `0e410d8da8a75c9eecc97a90bb9b5e2f9a269497710abe2bbf537b139d62782a`. We reconstructed the stream from a local delta, verified all 567 files, checked all 530 Kickstart checksums and compared the EFI partition’s 25 files with the ISO copies. The desktop inventory remained identical.
 
+We read back the 84,838-byte Kickstart, planner files, repository metadata, keys and `rpmkeys` from that image and supplied the matching 494 RPMs in a read-only directory. Inside the disconnected installer filesystem, Fedora’s F45 Kickstart parser recognized the Korsi environment, two scripts and no automatic partition or user directives. We ran only the checksum and signature section of `%pre` after the mount test. All 494 RPMs passed. Appending one newline to a private copy of `InstallPlan.qml` made the checksum step fail before RPM verification. This isolated test omitted the ISO mount check and never ran `%post`.
+
 This establishes sample mode in the installer filesystem. The booted guest still needs a graphical session, live disk checks, a guarded handoff to Anaconda and a complete installation test. The current text path keeps its manual storage and account steps.
 
 ### Installed guest checks
@@ -683,6 +685,29 @@ The SquashFS runtime lacks an installed RPM database. We compared regular files 
 The 966 candidate RPMs refer to 526 distinct source names. A name match cannot establish whether Lorax or dracut modified a file. For example, both `anaconda-core` and `anaconda-gui` list `/usr/share/anaconda/gtk-4.0/settings.ini`. The runtime has 4,297 firmware paths and the initramfs has 1,587, with overlaps. Individual content, notices and redistribution terms still need review.
 
 The three reports matched byte for byte across two offline runs with umasks `077` and `022`. SHA-256: `boot.json` `aa67c36dc1b80d7cfb5ef44fc04976e9fbb7ebbc8cfb796410debce9a0627203`, `stage2.tsv` `afd66cfcf93db08c8eb3811afc3cb2e77fe031d642f7a8aa91744626d00b6aba`, `initramfs.tsv` `f0afe863da3115f9d860e913ee56dfc4a65fec5894055ade3df5f63003dd69f3`. All 52 installer checks passed on the host and in a disconnected Fedora 45 root, including split or truncated files, missing signatures, wrong file digests, unexpected symlinks and ambiguous package matches.
+
+### Boot archive contents
+
+The first [content comparison](../iso/README.md#compare-files-inside-the-boot-archives) used 452 candidate RPMs from the local Fedora cache. A second check reused twelve verified packages from the container tests and fetched thirteen named RPMs totaling 6,048,425 bytes. These included Anaconda, GNOME Kiosk, Plymouth and the Kickstart parser. All **477 RPMs** (498,237,051 bytes) matched the release metadata and passed the Fedora signature check. The remaining 489 candidates would take 736,511,874 bytes.
+
+We read both archives directly from the pinned lab ISO. SquashFS file data came from `unsquashfs -pf -` with one worker and 8 MiB data and fragment queues. The reader handles escaped spaces in firmware names and literal backslashes in systemd unit names. The initramfs reader processes the first XZ stream and shares each file’s digest across its hard links. Neither reader follows symlinks.
+
+| Archive | File digest matched | Link target matched | All candidates differed | Incomplete | Unlisted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Installer runtime | 19,345 | 2,392 | 19 | 9,756 | 954 |
+| Initramfs | 3,461 | 248 | 28 | 1,674 | 426 |
+
+In these runs **25,446 of 38,303** entries matched at least one signed header. A path present in both archives counts once per archive. Three runtime paths matched multiple packages, including the Anaconda `settings.ini` file above. `/usr/bin/anaconda` matched `anaconda-core`; the runtime had 19 matches for `anaconda-tui` and the initramfs had four for `anaconda-dracut`. Differences included `/etc/lvm/lvm.conf` in the runtime and `/etc/mtab` in the initramfs. They need review against the image build process. For firmware, 1,289 runtime paths and 176 initramfs paths matched. No licensing conclusion follows from these counts.
+
+We cross-checked all 38,303 entries using a read-only `squashfuse` mount, libarchive’s cpio reader and the Fedora installer’s RPM Python bindings. Every comparison agreed. Across the archives, 475 distinct RPMs from 334 sources had at least one match. Two offline runs with different umasks produced identical reports. SHA-256: `comparison.json` `42c82abadd01e9a38b754c36eee42d0b2ed02365878d256ec1a274a0f156eb43`, `stage2.tsv` `adeec6245d48ee8e43e0cc066b2005c530b9f0ffa7b218cd49b6da6569379e9b`, `initramfs.tsv` `e7ea6f25a32e426493dc52ac184bb6676ad4a477395870347bdaede10a64f735`.
+
+All 65 installer checks passed locally and in an isolated Fedora 45 root. The tests include incomplete data, hard links, symlinks, escaped names, overlapping package candidates, invalid source records, incorrect RPM signatures, unrequested downloads and changed inventory tables.
+
+### Possible sources for the boot archives
+
+The [combined source review](../iso/README.md#include-possible-boot-sources) listed 526 possible Fedora source packages for the archives. Of those, 290 also supply payload packages. The additional 236 candidates total 910,307,094 bytes. The combined lock contains **600 Fedora SRPMs** (4,652,262,848 bytes), SHA-256 `f57166f64d8166af0cf6fe488486241d1f87285d3a5caddf7b7360173c5d84c5`. We independently combined the payload and archive lists and checked every candidate’s source and license fields.
+
+We verified five more signed SRPMs: Anaconda, dracut, GNOME Kiosk, Plymouth and pykickstart. An offline repeat returned identical JSON and `--require-complete` returned 2. The combined list has twelve verified Fedora sources and **588 missing** (4,623,014,773 bytes). The payload alone now has eight verified and **356 missing** (3,720,786,033 bytes). The two local source RPMs remain separate. The combined list includes all candidates from the file lists, even when a specific file differed. It cannot establish the origins of unlisted paths or the completeness of a source offer.
 
 ## Fedora 45 RPM and installer validation
 

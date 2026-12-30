@@ -166,7 +166,45 @@ Either command can use either boot input. Omit `--fetch-cdboot` to forbid downlo
 - `boot.json`: digests of all ten files, five `rpm_match` records based on file checksums in signed Fedora RPMs, and a lookup table for the candidate packages below. Fedora ships a distinct CD build of GRUB.
 - `initramfs.tsv` and `stage2.tsv`: one row per regular file or symlink, with possible Fedora packages based on paths. The `rpm_path` column makes `/usr/lib/modules` → `/lib/modules` lookups visible. Blank rows in the candidate column and multiple matches need investigation. Even a single path match needs a content check before assigning ownership or licensing terms.
 
-See [boot inventory results](../docs/testing.md#fedora-boot-inputs) for the limits of this review. The reports do not fetch the corresponding source RPMs.
+See the [boot inventory results](../docs/testing.md#fedora-boot-inputs) for the limits of the path search. You can use the same reports to check file contents and look up source RPMs.
+
+### Compare files inside the boot archives
+
+[boot_compare.py](boot_compare.py) reads Fedora’s SquashFS runtime and XZ-compressed initramfs as streams. It uses the prepared cache and the three reports from `boot_inventory.py`. It needs `unsquashfs` with `-pf -` support. Use a **new** output directory each time:
+
+```sh
+python3 -B iso/boot_compare.py --cache "$cache" build/boot-review build/boot-content
+
+# Optional: request just the Anaconda text interface if it is missing.
+python3 -B iso/boot_compare.py --cache "$cache" --fetch anaconda-tui-45.30-1.fc45.x86_64.rpm \
+  build/boot-review build/boot-content-tui
+```
+
+Add `--previous-media /path/to/old.iso` to use the pinned lab ISO. By default the command runs offline. It checks each available candidate against the Fedora release metadata and verifies the RPM signature before reading file records. It does not install RPMs, mount the image, follow symlinks or unpack either archive onto disk.
+
+`comparison.json` lists the missing RPMs and their download sizes in bytes. The two TSV files record every path, its SHA-256 or literal link target and four lists of candidate RPMs: `matches`, `different`, `no_digest` (no comparable signed file record) and `uncached`. Read the summary as follows:
+
+- `file_match` or `symlink_match`: at least one signed record agrees. Multiple packages can ship identical files. Check the individual columns before attributing a file to a package.
+- `incomplete`: no match yet, with at least one unavailable RPM or file record. `different` means every candidate could be checked and all differed.
+- `unlisted`: no candidate from the Fedora file lists. Generated configuration and installer-specific modifications need manual review.
+
+The firmware counts cover paths under `/usr/lib/firmware/` in each archive. The same file can appear in both. A content match covers the file bytes or symlink text; it does not establish permission to redistribute that file.
+
+### Include possible boot sources
+
+For a conservative source estimate, add `--boot-inventory` to the [source RPM command](#review-the-source-rpms). The combined report includes **every** candidate in the pinned archive tables, including unresolved and differing files. It keeps `boot_candidates` separate from payload `binaries` and counts each shared source once. This requires the Fedora source index or a verified `installer-and-boot-sources.lock`. The original payload lock stays separate.
+
+```sh
+python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
+  --boot-inventory build/boot-review "$reports" > build/possible-sources.json
+
+# Optional: fetch one missing signed source RPM by exact name.
+python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
+  --boot-inventory build/boot-review --fetch anaconda-45.30-1.fc45.src.rpm \
+  "$reports" > build/possible-sources-anaconda.json
+```
+
+Combined mode accepts individual `--fetch` requests only. `--require-complete` reports missing sources within the chosen list. A complete cache would still leave unlisted files, generated content, licenses, notices and the [distribution review](../THIRD_PARTY.md#local-installer-image) to check.
 
 ### Compare optional applications
 

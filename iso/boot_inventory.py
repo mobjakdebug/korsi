@@ -195,6 +195,16 @@ def write_report(out, files, contents, index):
     return report['archives']
 
 
+def read_candidates(folder):
+    """Only use archive tables from the pinned Fedora boot files and release metadata."""
+    path = folder / 'boot.json'
+    require(digest(path) == PINS['inventory'], 'Expected the pinned boot inventory')
+    report = json.loads(path.read_text())
+    for kind, meta in report['archives'].items():
+        require(digest(folder / f'{kind}.tsv') == meta['sha256'], f'Changed {kind} inventory')
+    return report['candidate_rpms']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
