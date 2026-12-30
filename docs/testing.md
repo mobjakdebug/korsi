@@ -599,6 +599,14 @@ An early version painted the panel over the menu entries. GRUB paints the first 
 
 The two theme definitions and 17 generated files total 295,686 bytes. To regenerate the artwork, install Pillow with libraqm, CairoSVG (see [versions](../tools/requirements-art.txt)) and `grub-mkfont`, then run `python3 tools/boot_art.py`. Pillow 13.0.0, libraqm 0.11.0, CairoSVG 2.9.1 and `grub-mkfont` 2.12-1ubuntu7.3 reproduced all 17 files byte for byte. `grub-mkfont` warned about unsupported font feature parameters; all 95 printable ASCII glyphs were present. The Persian guidance uses pre-rendered Vazirmatn. The console and text page use Fedora’s Unifont.
 
+### Offline installation review
+
+The first 0.7 installation trial used a separate, locally signed **0.6.0-dev.3** image, with the previous text boot menu. It contained 492 Fedora RPMs and two Korsi RPMs (511,248,545 compressed bytes). The 1,769,181,184-byte ISO had SHA-256 `e2bda4135a4296dd9f2e9c7d191b1cd547bca2d099a373b3c0ad04b983c6cb35`. Its 494-line inventory matched the earlier dev.3 rebuild (`da5047afb899502ad034f75f193d66563137f79c36889de2c826c309e23f6896`). The disposable signature changes with each new test key.
+
+The offline QEMU TCG guest had two virtual CPUs, 2,304 MiB of RAM and an instruction-counted clock. Anaconda 45.30 reported `KORSI_MEDIA_VERIFIED` and stopped at the summary with no destination configured. On opening **Installation Destination**, **both** disks were checked while **Select all** was clear. The next page defaulted to **Use All Space**. We unchecked the 512 MiB disk, confirmed that all 20 GiB of `vda` were free, chose **Use Free Space** and Btrfs, and created a local administrator with a password.
+
+Before pressing **b** we reviewed the recorded pages, active devices and summary and ran [the disk write check](../iso/README.md#test-installation-on-disposable-disks). Both disks had unchanged hashes and all ten counters were zero. The first writes we observed after confirmation went to `vda` alone. We then added the automatic page and device checks and replayed them against the saved QEMU device list, the 125,151 bytes of serial output up to the summary, the original counters and the subsequent confirmation. This verified the review through the start of partitioning. Installation completion and first boot require separate checks.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

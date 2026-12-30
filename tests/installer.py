@@ -29,6 +29,43 @@ def qemu_stats(values):
     return [{'device': name, 'stats': stats} for name, stats in values.items()]
 
 
+def install_drives():
+    result = [{'device': 'iso', 'inserted': {'ro': True}}]
+    for name, file, fmt, size in [('target', 'install.qcow2', 'qcow2', 20 * 1024**3),
+                                  ('other', 'keep.raw', 'raw', 512 * 1024**2)]:
+        result.append({'device': name, 'inserted': {'ro': False, 'file': file, 'backing_file_depth': 0,
+                       'image': {'format': fmt, 'virtual-size': size}}})
+    return result
+
+
+# Anaconda on ttyS0: wrapped labels, cursor movement and two rows of separators.
+PAGE = b'=' * 80 + b'\x1b[20;1H' + b'=' * 80 + b'\r\n'
+PROGRESS = b'\x1b[22;18Hb\r\n' + PAGE + b'Progress\x1b[K\r\n'
+
+
+def install_summary():
+    pages = [
+        'Installation Destination\n1) [x] DISK: 20 GiB (vda)\n2) [x] DISK: 512 MiB (vdb)\n'
+        '3) [ ] Select all\n2 disks selected; 20.5 GiB capacity; 20.25 GiB free\nrefresh]: 2',
+        'Installation Destination\n1) [x] DISK: 20 GiB (vda)\n2) [ ] DISK: 512 MiB (vdb)\n'
+        '3) [ ] Select all\n1 disk selected; 20 GiB capacity; 20 GiB free\nrefresh]: c',
+        'Partitioning Options\n2) [x] Use All Space\n3) [ ] Use Free Space\nrefresh]: 3',
+        'Partitioning Options\n2) [ ] Use All Space\n3) [x] Use Free Space\nrefresh]: c',
+        'Partition Scheme Options\n1) [ ] Standard Partition\n2) [x] Btrfs\nrefresh]: c\n'
+        'Saving storage configuration...\nChecking storage configuration...',
+        'User creation\n1) [x] Create user\n2) Full name\n3) User name\n   aurora\n'
+        '4) [x] Use password\n5) Password\n   Password set.\n6) [x] Administrator\nrefresh]: c',
+        'Installation\n1) [x] Language settings 2) [x] Time settings\n'
+        '3) [x] Installation source 4) [x] Software selection\n(file:///run/install/repo) (Korsi on Fedora 45)\n'
+        '5) [x] Installation Destination 6) [ ] Network configuration\n'
+        '(Automatic partitioning   (No network devices available)\n    selected)\n'
+        '7) [x] User creation\n(Administrator aurora will be\n   created)\n'
+        "Please make a selection from the above ['b' to begin installation, 'q' to quit,\n'r' to refresh]: ",
+    ]
+    return PAGE.join([installer.MEDIA_VERIFIED + b'\r\n'] +
+                     [page.encode().replace(b'\n', b'\x1b[K\r\n') for page in pages]) + b'\x1b[?25h'
+
+
 class InstallerTest(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -397,6 +434,57 @@ class InstallerTest(unittest.TestCase):
                 installer.require_zero_writes(case)
         installer.require_zero_writes(counters())
 
+    def test_only_the_expected_lab_drives_are_accepted(self):
+        drives = install_drives()
+        installer.check_install_drives(drives)
+        for items in [drives[:-1], drives + [drives[1]], drives + [{'device': 'extra', 'inserted': {}}]]:
+            with self.assertRaises(ValueError):
+                installer.check_install_drives(items)
+        for i, field, value in [(0, 'ro', False), (1, 'ro', True), (2, 'file', 'install.qcow2'),
+                                (1, 'backing_file_depth', 1), (2, 'virtual-size', 20 * 1024**3),
+                                (1, 'format', 'raw')]:
+            drive = drives[i]['inserted']
+            row = drive['image'] if field in ('format', 'virtual-size') else drive
+            with self.subTest(field=field), patch.dict(row, {field: value}), self.assertRaises(ValueError):
+                installer.check_install_drives(drives)
+
+    def test_review_requires_last_safe_choices_and_complete_summary(self):
+        raw = install_summary()
+        installer.review_installation(raw)
+        installer.review_installation(raw.replace(b'aurora', b'guest-2'))
+        for before, after in [(b'KORSI_MEDIA_VERIFIED', b'KORSI_MEDIA_VERIFIED_extra'),
+                              (b'[ ] DISK: 512', b'[x] DISK: 512'), (b'20 GiB free', b'19 GiB free'),
+                              (b'(vda)', b'(vdb)'), (b'[ ] Use All Space', b'[x] Use All Space'),
+                              (b'[x] Use Free Space', b'[ ] Use Free Space'), (b'Btrfs', b'LVM'),
+                              (b'refresh]: c', b'refresh]: 2'), (b'Password set.', b''),
+                              (b'[x] Use password', b'[ ] Use password'), (b'[x] Administrator', b''),
+                              (b'Administrator aurora', b'Administrator other'), (b'file:///', b'https://'),
+                              (b'Korsi on Fedora 45', b'Pending'), (b'Automatic partitioning', b'Processing'),
+                              (b'No network devices', b'Network devices'), (b'[x] User creation', b'[!] User creation')]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                installer.review_installation(raw.replace(before, after))
+        pages = raw.split(PAGE)
+        for invalid in [raw + b'b', raw + PAGE, raw + installer.MEDIA_REJECTED, raw + PROGRESS,
+                        PAGE.join(pages[:-1] + [pages[1], pages[-1]]),
+                        PAGE.join(pages[:-1] + [b'User creation', pages[-1]])]:
+            with self.assertRaises(ValueError):
+                installer.review_installation(invalid)
+
+    def test_confirmation_must_immediately_follow_the_reviewed_summary(self):
+        raw = install_summary()
+        proof = {'disks': counters(), 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()}
+        installer.check_confirmation(proof, raw + PROGRESS)
+        for after in [b'', b'b', b'r' + PAGE + raw + PROGRESS, PAGE + PROGRESS, b'q' + PROGRESS,
+                      PROGRESS.replace(b'Progress', b'Installation')]:
+            with self.assertRaises(ValueError):
+                installer.check_confirmation(proof, raw + after)
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            installer.check_confirmation(proof, raw.replace(b'aurora', b'others') + PROGRESS)
+        for invalid in [counters(), dict(proof, serial_bytes=True), dict(proof, disks={}),
+                        dict(proof, serial_sha256='')]:
+            with self.assertRaises(ValueError):
+                installer.check_confirmation(invalid, raw + PROGRESS)
+
     def test_records_only_verified_zero_writes(self):
         log = self.work / 'install.serial.log'
         evidence = self.work / installer.PRECONFIRMATION
@@ -407,7 +495,11 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(work, self.work)
 
             def command(name):
+                if name == 'query-block':
+                    return install_drives()
                 self.assertEqual(name, 'query-blockstats')
+                if changed:
+                    log.write_bytes(install_summary() + b'r')
                 return qemu_stats(values)
 
             yield command
@@ -415,14 +507,24 @@ class InstallerTest(unittest.TestCase):
         with patch.object(installer, 'qmp', qmp), patch('sys.stdout', new=StringIO()):
             with self.assertRaisesRegex(ValueError, 'verify the media'):
                 installer.check_before_confirmation(self.work)
-            log.write_bytes(installer.MEDIA_VERIFIED + b'\r\n')
+            raw = install_summary()
+            log.write_bytes(raw)
+            changed = False
             values['other']['unmap_operations'] = 1
             with self.assertRaisesRegex(ValueError, 'writes or discards'):
                 installer.check_before_confirmation(self.work)
             self.assertFalse(evidence.exists())
             values['other']['unmap_operations'] = 0
+            changed = True
+            with self.assertRaisesRegex(ValueError, 'changed during review'):
+                installer.check_before_confirmation(self.work)
+            self.assertFalse(evidence.exists())
+            changed = False
+            log.write_bytes(raw)
             installer.check_before_confirmation(self.work)
-            self.assertEqual(json.loads(evidence.read_text()), counters())
+            self.assertEqual(json.loads(evidence.read_text()), {'disks': counters(), 'serial_bytes': len(raw),
+                             'serial_sha256': hashlib.sha256(raw).hexdigest()})
+            installer.check_confirmation(json.loads(evidence.read_text()), raw + PROGRESS)
             with self.assertRaises(FileExistsError):
                 installer.check_before_confirmation(self.work)
 

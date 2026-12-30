@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -187,14 +188,103 @@ def zero_writes(command):
     return result
 
 
+def check_install_drives(blocks):
+    """Verify the two writable lab disks and the read-only installation medium."""
+    attached = [row for row in blocks if 'inserted' in row]
+    drives = {row['device']: row['inserted'] for row in attached}
+    require(len(drives) == len(attached) and drives.keys() - {'pflash0', 'pflash1'} == {'target', 'other', 'iso'}
+            and drives['iso'].get('ro') is True, 'Expected just the lab disks and read-only ISO')
+    for name, filename, size, fmt in (('target', TARGET, 20 * 1024**3, 'qcow2'),
+                                      ('other', OTHER, 512 * 1024**2, 'raw')):
+        drive = drives[name]
+        image = drive.get('image', {})
+        require(drive.get('file') == filename and drive.get('ro') is False
+                and drive.get('backing_file_depth') == 0 and image.get('format') == fmt
+                and image.get('virtual-size') == size, f'Unexpected {name} disk in the installer guest')
+
+
+def serial_text(raw):
+    return re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][ -~]', b'', raw)
+
+
+def review_installation(raw):
+    """Check the last choices in the pinned English Anaconda serial transcript.
+
+    This is a lab assertion, not an input driver. A partial redraw or different
+    installer layout should stop the test rather than approve an older screen.
+    """
+    require(MEDIA_VERIFIED in (line.strip() for line in raw.splitlines()) and MEDIA_REJECTED not in raw
+            and INSTALLATION_VERIFIED not in raw,
+            'Wait for Anaconda to verify the media')
+    # Anaconda prints a row of '=' characters between pages. Strip terminal
+    # controls before joining wrapped lines, including the two-column summary.
+    output = serial_text(raw.rsplit(MEDIA_VERIFIED, 1)[1])
+    pages = [' '.join(p.decode(errors='replace').split()) for p in re.split(b'={40,}', output)]
+
+    def latest(title):
+        for i in range(len(pages) - 1, 0, -1):
+            if pages[i].startswith(title):
+                return i, pages[i]
+        raise ValueError(f'No complete {title} page; review the installer again')
+
+    disk_index, disks = latest('Installation Destination')
+    space_index, space = latest('Partitioning Options')
+    scheme_index, scheme = latest('Partition Scheme Options')
+    user_index, user = latest('User creation')
+    require(disk_index < space_index < scheme_index < len(pages) - 1 and user_index < len(pages) - 1,
+            'Finish reviewing storage and user creation before confirmation')
+    require(disks.count('DISK:') == 2 and disks.count('[x]') == 1
+            and '[x] DISK: 20 GiB (vda)' in disks and '[ ] DISK: 512 MiB (vdb)' in disks
+            and '1 disk selected; 20 GiB capacity; 20 GiB free' in disks,
+            'Select only the empty 20 GiB disk; uncheck the 512 MiB disk')
+    require(space.count('[x]') == 1 and '[x] Use Free Space' in space and '[ ] Use All Space' in space,
+            'Select Use Free Space in Partitioning Options')
+    require(scheme.count('[x]') == 1 and '[x] Btrfs' in scheme, 'Select Btrfs')
+    require(all(page.count('refresh]:') == 1 and re.search(r'refresh\]: [cC](?: |$)', page)
+                for page in (disks, space, scheme, user)),
+            'Expected confirmed storage and user choices')
+    account = re.search(r'\d+\) User name (\S+) \d+\) \[x\] Use password', user)
+    require(account and all(s in user for s in ('[x] Create user', 'Password set.', '[x] Administrator')),
+            'Create an administrator with a password')
+    summary = pages[-1]
+    require(re.match(r'Installation\s*1\)', summary) and summary.endswith('refresh]:') and '[!]' not in summary
+            and summary.count('refresh]:') == 1
+            and all(s in summary for s in ('[x] Installation source', '(file:///run/install/repo)',
+                                           '[x] Software selection', '(Korsi on Fedora 45)',
+                                           '[x] Installation Destination', '(Automatic partitioning',
+                                           '(No network devices available)', '[x] User creation',
+                                           f'(Administrator {account[1]} will be created)',
+                                           "'b' to begin installation")),
+            'Return to the completed offline installation summary and wait before pressing b')
+
+
 def check_before_confirmation(work):
     log = work / 'install.serial.log'
-    require(verified(log, MEDIA_VERIFIED), 'Wait for Anaconda to verify the media')
+    raw = log.read_bytes() if log.is_file() else b''
+    review_installation(raw)
     with qmp(work) as command:
+        check_install_drives(command('query-block'))
         result = zero_writes(command)
+    require(log.read_bytes() == raw, 'The installer changed during review; check the summary again')
     with (work / PRECONFIRMATION).open('x', encoding='utf-8') as evidence:
-        json.dump(result, evidence, indent=2, sort_keys=True)
+        json.dump({'disks': result, 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()},
+                  evidence, indent=2, sort_keys=True)
         evidence.write('\n')
+    print('Checked: 20 GiB vda only, free space, Btrfs, local administrator and offline source.')
+
+
+def check_confirmation(evidence, raw):
+    require(isinstance(evidence, dict) and evidence.keys() == {'disks', 'serial_bytes', 'serial_sha256'},
+            'Missing the disk counters or serial review')
+    require_zero_writes(evidence['disks'])
+    size = evidence['serial_bytes']
+    require(type(size) is int and 0 < size < len(raw) and
+            hashlib.sha256(raw[:size]).hexdigest() == evidence['serial_sha256'],
+            'The serial log does not match the pre-installation review')
+    review_installation(raw[:size])
+    # Reopening even one page invalidates the review. Never send the key here.
+    require(re.match(rb'\s*[bB]\s*={40,}\s*Progress\b', serial_text(raw[size:size + 4096])),
+            'Expected b and installation progress immediately after the reviewed summary')
 
 
 def screenshot(work, path):
@@ -465,7 +555,7 @@ def main():
             require(verified(log, marker), f'Missing {marker.decode()}; see {log}')
         evidence = work / PRECONFIRMATION
         require(evidence.is_file(), 'Missing the pre-installation disk write check')
-        require_zero_writes(json.loads(evidence.read_text(encoding='utf-8')))
+        check_confirmation(json.loads(evidence.read_text(encoding='utf-8')), log.read_bytes())
         require(digest(work / TARGET) != before, 'The target disk is still empty')
         (work / 'install.passed').touch(exist_ok=False)
     print(f'Clean poweroff after {time.monotonic() - start:.0f}s; unselected disk unchanged', flush=True)

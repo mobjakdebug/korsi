@@ -28,7 +28,9 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 این نسخه فقط برای آزمایش در ماشین مجازی است. در منوی آغازین، گزینهٔ سوم، **Before you install**، راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
 
-در آزمون نصب، فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی را انتخاب کنید. دیسک ۵۱۲ مِبی‌بایتی را علامت نزنید. **Use Free Space** را انتخاب کنید، طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید. پیش از زدن کلید **b** مقصد را دوباره بررسی کنید. پس از خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
+در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
+
+در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
 
 </div>
 
@@ -112,9 +114,13 @@ python3 -B iso/vm_test.py attach "$work"
 ```
 
 1. Wait for the Anaconda summary. The Kickstart checks that the source is mounted read-only as ISO9660, compares the RPM and repository file digests, and verifies Fedora and Korsi RPM signatures in separate keyrings. `KORSI_MEDIA_VERIFIED` in `install.serial.log` records success. A failed check stops installation in `%pre`; see `/tmp/pre-anaconda-logs/korsi-verify.log` in the guest.
-2. Open **Installation Destination**. Choose only the empty **20 GiB** disk and leave the **512 MiB** disk unchecked. Select **Use Free Space**, then review the **Btrfs** scheme. In **User creation**, enable **Create user**, set a user name, enable **Use password**, enter the password twice and check **Administrator**. In the summary, check that the source and software selection are ready, the administrator will be created and Anaconda is waiting for **b**.
-3. Before pressing **b**, run `python3 -B iso/vm_test.py check-writes "$work"` in another terminal. The command records zero writes and discards on both disks in `before-install.json`. Stop if it fails. Press **b** only after reviewing the target and the summary.
+2. Open **Installation Destination**. **Check each disk individually.** In our Fedora 45 VM both disks started checked even though **Select all** was clear. Toggle the **512 MiB** disk off. Continue only if the sole checked disk is the empty **20 GiB** target and Anaconda reports `1 disk selected; 20 GiB capacity; 20 GiB free`. In **Partitioning Options**, change **Use All Space** to **Use Free Space**. Verify **Btrfs** on the next screen. In **User creation**, enable **Create user**, set a user name, enable **Use password**, enter the password twice and check **Administrator**. In the summary, check that the source and software selection are ready, the administrator will be created and Anaconda is waiting for **b**.
+3. Before pressing **b**, run `python3 -B iso/vm_test.py check-writes "$work"` in another terminal. **Stop if the check fails.** Verify the target and summary yourself, then press **b** as the next input. If you want to change something, quit the trial and start again with a new work directory.
 4. Wait for installation. Anaconda compares the installed inventory with `packages.txt`, excluding RPM key records. When Anaconda shows **Installation complete. Press ENTER to quit**, press **Enter** to let the Kickstart power the guest off. The harness requires both verification messages, clean poweroff, a changed target disk and an unchanged hash for the unselected disk. It writes `install.passed` after those checks.
+
+`check-writes` checks the last disk, space, scheme and user choices in the pinned English text installer. It compares the administrator name with the summary, checks the local source, the two disk images and read-only ISO, and records ten zero write and discard counters plus the serial log length and SHA-256 in `before-install.json`. After shutdown, the harness matches that part of the log and requires **b** followed by installation progress. Changing the summary invalidates the test. A different language or terminal layout can also fail the check.
+
+This check only validates the lab run. It cannot prevent someone at the console from pressing **b**. Use disposable virtual disks and a temporary password. Keep the work directory and logs private.
 
 ### Reject altered media
 
