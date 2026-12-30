@@ -32,7 +32,6 @@ FEDORA_FILES = ('.discinfo', 'Fedora-Legal-README.txt', 'LICENSE', 'images/insta
 THEME_FILES = ('menu.txt', 'guide.txt', 'boot.pf2', 'fold.jpg', 'panel.png', 'guide.png',
                *(f'active_{part}.png' for part in 'nw n ne w c e sw s se'.split()),
                *(f'icons/{icon}.png' for icon in ('monitor', 'square', 'book-open', 'power')))
-QUERY = '%{NAME}\t%{EVR}\t%{ARCH}\t%{SHA256HEADER}\t%{PAYLOADDIGEST}\n'
 REPORT_QUERY = '%{NAME}\t%{EVR}\t%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\t%{LONGSIZE}\n'
 REPORT_FIELDS = ('name.arch', 'evr', 'sourcerpm', 'rpm_license', 'iso_path', 'sha256',
                  'rpm_bytes', 'logical_installed_bytes')
@@ -51,6 +50,14 @@ def rpm_headers(paths, db, query):
                                                 *paths).splitlines()]
 
 
+def comparison_query():
+    # RPM 6 renamed PAYLOADDIGEST. Unknown tags can yield empty output and exit 0.
+    tags = output('rpm', '--querytags').splitlines()
+    payload = 'PAYLOADSHA256' if 'PAYLOADSHA256' in tags else 'PAYLOADDIGEST'
+    require(payload in tags and 'SHA256HEADER' in tags, 'Missing RPM header or payload digest tag')
+    return '%{NAME}\t%{EVR}\t%{ARCH}\t%{SHA256HEADER}\t%{' + payload + '}\n'
+
+
 def stage_korsi(signed, originals, tree, scratch):
     keys = scratch / 'keys'
     keys.mkdir(mode=0o700)
@@ -64,6 +71,7 @@ def stage_korsi(signed, originals, tree, scratch):
             'Expected one disposable Korsi signing key')
     require(certs[0] != FINGERPRINT, 'Expected separate Korsi and Fedora keys')
     run(*signature, '--import', public)
+    query = comparison_query()
     copies = [(signed / 'app1.rpm', 'korsi', f'{VERSION.replace("-", "~")}-1.fc{RELEASE}'),
               (signed / 'runtime.rpm', 'korsi-quickshell', f'0.3.2-1.fc{RELEASE}')]
     info = {}
@@ -71,12 +79,14 @@ def stage_korsi(signed, originals, tree, scratch):
         path = tree / 'Packages' / package[0] / f'{package}-{evr}.{ARCH}.rpm'
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, path)
-        verified = output(*signature, '-Kv', path)
+        verified = output(*signature, '--define', '_pkgverify_level all', '-Kv', path)
         sig = rf'signature, key (?:ID {certs[0][-8:]}|fingerprint: {certs[0]}): OK$'
         require(re.search(sig, verified, re.I | re.M), f'Missing Korsi signature: {file}')
-        output(*signature, '-Kv', original)
-        row, base = rpm_headers([path, original], keys, QUERY)
-        require(row[:3] == [package, evr, ARCH] and row == base
+        # Only the unsigned reference build uses digest-only verification.
+        # Compare its header and payload with the verified, signed copy above.
+        output(*signature, '--define', '_pkgverify_level digest', '-Kv', original)
+        row, base = rpm_headers([path, original], keys, query)
+        require(len(row) == 5 and row[:3] == [package, evr, ARCH] and row == base
                 and all(re.fullmatch(r'[0-9a-f]{64}', value) for value in row[3:]),
                 f'The signed package differs from the expected RPM: {file}')
         info[str(path.relative_to(tree))] = {'unsigned': digest(original), 'signed': digest(path)}

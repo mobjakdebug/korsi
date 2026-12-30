@@ -171,6 +171,22 @@ python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
 
 The report describes the build records. It does not recheck the ISO itself, establish a complete source offer, or cover the boot files, initramfs and Anaconda runtime. Review [what remains before distribution](../THIRD_PARTY.md#local-installer-image) and [the test results](../docs/testing.md#payload-source-review).
 
+### Collect RPM notices offline
+
+Use [notices.py](notices.py) with `rpm2archive`, the [image build inputs](#prepare-the-cache-and-build-offline) and the three installer reports. Run as a regular user and choose a new output directory. The tool checks signatures, matches the two Korsi packages to the original unsigned builds and checks every RPM against `packages.tsv`. It needs no network or running VM.
+
+```sh
+python3 -B iso/notices.py --cache "$cache" --signed "$cache/signed" \
+  --app "$a/korsi-0.6.0~dev.3-1.fc45.x86_64.rpm" \
+  --runtime "$a/korsi-quickshell-0.3.2-1.fc45.x86_64.rpm" \
+  "$cache/installer-a" build/rpm-notices
+(cd build/rpm-notices && sha256sum --check --quiet SHA256SUMS)
+```
+
+In `notices.json`, look up `binaries` by `name.arch`. Each notice records its original path and why it was selected: `rpm_license` means RPM marked it `%license`; `filename` identifies a possible notice in documentation, license, Korsi asset or Qt Wayland protocol directories. Read exact bytes from `files/<sha256>`. Symlink targets are recorded as text. No package scripts run.
+
+Start manual review with `sources_without_entries`. These are source packages for which none of the included binaries yielded a notice. Also check packages with entries for missing terms and attribution. The collection excludes the boot archives and cannot establish redistribution rights. [Results and remaining work](../docs/testing.md#payload-notices)
+
 ### Inspect the Fedora boot files
 
 The installer uses Fedora files that never appear in the installed package list. [boot_inventory.py](boot_inventory.py) reads those ten files directly from the pinned netinst or original 0.4 lab ISO. Use the prepared installer cache, `xorriso`, `unsquashfs`, GNU `cpio`, `xz`, `zstd` and the RPM tools. The command runs as a regular user without mounting the ISO or unpacking a filesystem onto disk.

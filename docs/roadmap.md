@@ -22,7 +22,8 @@
 - [x] **Identify payload sources.** [Map 494 binary RPMs to 366 source RPMs](testing.md#payload-source-review), show missing bytes and support [selective downloads](../iso/README.md#review-the-source-rpms) for limited connections.
 - [x] **Inventory the boot media.** [Check the ten Fedora inputs](testing.md#fedora-boot-inputs), compare five files with signed RPMs and list possible source packages for files in the installer runtime and initramfs.
 - [x] **Check archive contents.** [Compare files and symlink targets](../iso/README.md#compare-files-inside-the-boot-archives) with signed Fedora RPM headers. [List possible boot sources](../iso/README.md#include-possible-boot-sources) separately from installed binaries.
-- [ ] **Collect sources and notices.** Verify the remaining 356 Fedora payload source RPMs, resolve the outstanding archive paths, check firmware terms and prepare the corresponding source offer.
+- [x] **Collect payload notices offline.** [Verify the notice files](testing.md#payload-notices) and identify source packages needing a separate search.
+- [ ] **Finish the distribution review.** Verify the remaining 338 Fedora payload source RPMs, review notices and firmware terms, resolve outstanding archive paths and prepare the corresponding source offer.
 - [ ] **Experimental download.** Publish a pre-1.0 ISO only after installation, boot and recovery pass and the [license, matching sources, firmware, notices, trademarks and signing review](../THIRD_PARTY.md#local-installer-image) is complete.
 
 ### Toward Aurora

@@ -735,6 +735,16 @@ The [combined source review](../iso/README.md#include-possible-boot-sources) lis
 
 We verified five more signed SRPMs: Anaconda, dracut, GNOME Kiosk, Plymouth and pykickstart. An offline repeat returned identical JSON and `--require-complete` returned 2. The combined list has twelve verified Fedora sources and **588 missing** (4,623,014,773 bytes). The payload alone now has eight verified and **356 missing** (3,720,786,033 bytes). The two local source RPMs remain separate. The combined list includes all candidates from the file lists, even when a specific file differed. It cannot establish the origins of unlisted paths or the completeness of a source offer.
 
+### Payload notices
+
+The [offline notice collection](../iso/README.md#collect-rpm-notices-offline) for the [Forma image](#forma-to-anaconda) checked all 494 RPMs. RPM 6.1 on Fedora 45 requires signatures by default and calls the payload digest `PAYLOADSHA256`. The builder now selects the available tag, verifies the unsigned reference by digest and requires a signature on the staged copy. Both header and payload must match the reference. RPM 4.18.2 rejected an unsigned staged copy, a changed reference and the wrong original RPM. All 86 installer tests passed locally and in the isolated Fedora root.
+
+With RPM 4.18.2 and umask `077`, and again in a disconnected Fedora 45 root with RPM 6.1 and umask `022`, the collection produced identical files. The installer runtime’s Python RPM bindings independently confirmed 731 regular file records and one symlink. The 664 `%license` entries and 68 filename matches came from 386 RPMs. Identical file contents share one copy: **488 files, 4,074,307 bytes**. SHA-256 of `notices.json`: `2c9f35ebbadd6d06b39e6c147a87f99c5729064cc4fe56867c8e83e057a526b4`.
+
+For 21 of 366 source packages, none of their 25 included binaries yielded a notice. We already had three of those source RPMs and verified the other 18 by size, checksum and Fedora signature (37,482,866 bytes). The payload list now has **338 missing** Fedora SRPMs (3,683,303,167 bytes); the combined list has **570 missing** (4,585,531,907 bytes). The two local SRPMs still match. Both offline checks returned 2 with `--require-complete`.
+
+Review the source contents too. For example, `shim-16.1-7.src.rpm` contains prebuilt EFI files. Its build requirements name `shim-unsigned-x64 = 16.1-1`. That separate source package is outside both lists. Firmware, installer archives and the [other distribution requirements](../THIRD_PARTY.md#local-installer-image) remain open.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

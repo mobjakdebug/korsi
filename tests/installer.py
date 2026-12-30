@@ -12,6 +12,7 @@ import socket
 import stat
 import subprocess as sp
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -24,6 +25,7 @@ import guest
 import image
 import image_inputs
 import measure
+import notices
 import preview_plan
 import sources
 import vm_test as installer
@@ -968,6 +970,138 @@ class InstallerTest(unittest.TestCase):
             (self.work / 'packages.txt').write_text(inventory + 'extra.x86_64 2-1\n')
             with self.assertRaisesRegex(ValueError, 'inventory'):
                 sources.read_payload(self.work)
+
+    def test_comparison_uses_the_available_payload_digest_on_rpm_4_and_6(self):
+        for tag in ('PAYLOADDIGEST', 'PAYLOADSHA256'):
+            with patch.object(image, 'output', return_value=f'SHA256HEADER\n{tag}\n'):
+                self.assertEqual(image.comparison_query().split('\t')[-2:], ['%{SHA256HEADER}', '%{' + tag + '}\n'])
+        for missing in ('', 'PAYLOADSHA256', 'SHA256HEADER\nPAYLOADDIGESTALT'):
+            with patch.object(image, 'output', return_value=missing), self.assertRaisesRegex(ValueError, 'digest tag'):
+                image.comparison_query()
+
+    def test_only_the_unsigned_reference_uses_digest_only_verification(self):
+        key = 'A' * 40
+        signed = self.work / 'signed'
+        signed.mkdir()
+        for name in ('local-test.asc', 'app1.rpm', 'runtime.rpm'):
+            (signed / name).write_bytes(b'signed')
+        reference = self.work / 'original.rpm'
+        reference.write_bytes(b'original')
+        row = ['korsi', image.VERSION.replace('-', '~') + '-1.fc45', 'x86_64', 'b' * 64, 'c' * 64]
+        for i, (signature, original, error) in enumerate([
+                ('', row, 'Missing Korsi signature'),
+                (f'signature, key fingerprint: {key}: OK', [*row[:4], 'd' * 64], 'differs'),
+                (f'signature, key ID {key[-8:]}: OK', row[:3], 'differs')]):
+            folder = self.work / str(i)
+            (folder / 'verify').mkdir(parents=True)
+            with patch.object(image, 'run'), patch.object(image, 'comparison_query', return_value='query'), \
+                    patch.object(image, 'output', side_effect=['fpr:::::::::' + key, signature, 'OK']) as output, \
+                    patch.object(image, 'rpm_headers', return_value=[row[:len(original)], original]), \
+                    self.assertRaisesRegex(ValueError, error):
+                image.stage_korsi(signed, (reference, reference), folder, folder)
+            self.assertEqual(output.call_args_list[1].args[-3:-1], ('_pkgverify_level all', '-Kv'))
+            if signature:
+                self.assertEqual(output.call_args_list[2].args[-3:], ('_pkgverify_level digest', '-Kv', reference))
+            else:
+                self.assertEqual(output.call_count, 2)
+
+    def test_notice_selection_separates_rpm_flags_from_filename_candidates(self):
+        row = {'sourcerpm': 'a.src.rpm', 'evr': '1-1', 'rpm_license': 'MIT'}
+        header = ['RPM', 'a', '8', 'a.src.rpm', 'MIT', '1-1']
+        link = ['lrwxrwxrwx', '/usr/share/licenses/a/COPYING', '', 'TERMS', '128', '5']
+
+        def file(path, flags='0'):
+            return ['-r--r--r--', path, 'a' * 64, '', flags, '123']
+
+        entries = [header, link, file('/usr/lib64/python/LICENSE.txt', '130'), file('/usr/share/doc/a/COPYING.LIB'),
+                   file('/usr/libexec/korsi/assets/fonts/Inter-OFL.txt'), file('/usr/share/doc/a/COPYINGRIGHT'),
+                   file('/usr/share/qt6/wayland/protocols/MIT_LICENSE.txt'), file('/usr/bin/go-licenses.bash'),
+                   file('/usr/share/doc/a/README.md'), ['drwxr-xr-x', '/licenses', '', '', '128', '0']]
+        found = notices.select(entries, {'a': row})['a']
+        self.assertEqual(found[link[1]], {'reason': 'rpm_license', 'symlink': 'TERMS'})
+        self.assertEqual(found[entries[2][1]], {'reason': 'rpm_license', 'sha256': 'a' * 64, 'bytes': 123})
+        self.assertEqual({path for path, f in found.items() if f['reason'] == 'filename'},
+                         {entries[i][1] for i in (3, 4, 6)})
+        self.assertEqual(len(found), 5)
+        for pos, replacement in [(1, 'b'), (2, '1'), (3, 'b.src.rpm'), (4, 'ISC'), (5, '1-2')]:
+            changed = header.copy()
+            changed[pos] = replacement
+            with self.subTest(header=changed), self.assertRaises(ValueError):
+                notices.select([changed], {'a': row})
+        for invalid in ([], [link], [header, header], entries + [link], [header, file('/../escape', '128')],
+                        [header, [*link[:3], '', *link[4:]]], [header, [*file('/terms', '128')[:-1], '9999999']],
+                        [header, ['-rw-------', '/terms', 'bad', '', '128', '12']]):
+            with self.subTest(records=invalid), self.assertRaises(ValueError):
+                notices.select(invalid, {'a': row})
+
+    @staticmethod
+    def notice_stream(entries):
+        stream = BytesIO()
+        with tarfile.open(fileobj=stream, mode='w') as archive:
+            for name, data in entries:
+                item = tarfile.TarInfo(name)
+                if isinstance(data, str):
+                    item.type = tarfile.SYMTYPE
+                    item.linkname = data
+                    archive.addfile(item)
+                else:
+                    item.size = len(data)
+                    archive.addfile(item, BytesIO(data))
+        stream.seek(0)
+        return stream
+
+    def test_notice_collection_keeps_distinct_records_but_never_extracts_paths_or_links(self):
+        sha = hashlib.sha256(b'abc').hexdigest()
+        entry = {'reason': 'rpm_license', 'sha256': sha, 'bytes': 3}
+        selected = {'/terms': entry, '/other': dict(entry, reason='filename'),
+                    '/link': {'symlink': 'terms', 'reason': 'rpm_license'}}
+        stream = self.notice_stream([('./terms', b'abc'), ('./other', b'abc'), ('./link', 'terms'),
+                                     ('../outside', b'ignored'), ('./elsewhere', '/etc')])
+        notices.collect(stream, selected, self.work)
+        self.assertEqual(list(self.work.iterdir()), [self.work / sha])
+        self.assertEqual((self.work / sha).read_bytes(), b'abc')
+        row = {'sourcerpm': 'a.src.rpm', 'rpm_license': 'MIT', 'sha256': '1' * 64}
+        info = {'inventory': 'pinned', 'iso': 'image', 'korsi_key': 'key'}
+        data = notices.report(info, {'a': row, 'b': row, 'c': dict(row, sourcerpm='c.src.rpm')},
+                              {'a': selected, 'b': {}, 'c': {}})
+        self.assertEqual(data['sources_without_entries'], {'c.src.rpm': ['c']})
+        self.assertEqual(data['binaries']['b']['notices'], {})
+        self.assertEqual(data['summary'], {'rpms': 3, 'rpms_with_entries': 1, 'sources': 2,
+                         'sources_without_entries': 1, 'rpm_license': 2, 'filename': 1, 'symlinks': 1,
+                         'unique_files': 1, 'unique_bytes': 3})
+
+    def test_notice_collection_rejects_changed_missing_and_repeated_members(self):
+        member = ('./note', b'abc')
+        selected = {'/note': {'sha256': hashlib.sha256(b'abc').hexdigest(), 'bytes': 3}}
+        for entries in ([], [member, member], [('./note', b'abd')], [('./note', b'ab')], [('./note', 'file')]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                notices.collect(self.notice_stream(entries), selected, self.work)
+        with self.assertRaisesRegex(ValueError, 'link differs'):
+            notices.collect(self.notice_stream([('./link', 'other')]), {'/link': {'symlink': 'note'}}, self.work)
+
+    def test_notice_review_checks_even_empty_rpms_and_discards_partial_output(self):
+        package = self.work / 'a.rpm'
+        package.write_bytes(b'abc')
+        row = {'name.arch': 'a', 'rpm_bytes': '3', 'sha256': '1' * 64, 'iso_path': 'Packages/a/a.rpm',
+               'sourcerpm': 'a.src.rpm', 'rpm_license': 'MIT', 'evr': '1-1'}
+        args = Mock(out=self.work / 'result', cache=self.work)
+        info = {'korsi_key': 'key', 'korsi_packages': {}}
+        with patch.object(notices, 'read_payload', return_value=(info, [row])), \
+                patch.object(notices, 'stage_korsi', return_value=('other', {})) as stage, \
+                patch.object(notices, 'cached_packages', return_value=[package]) as cache, \
+                patch.object(notices, 'rpm_headers', return_value=[['RPM', 'a', '8', 'a.src.rpm', 'MIT', '1-1']]), \
+                patch.object(notices, 'run'), patch.object(notices, 'key'), patch('subprocess.Popen') as proc:
+            with self.assertRaisesRegex(ValueError, 'signing key'):
+                notices.review(args)
+            cache.assert_not_called()
+            stage.return_value = ('key', {})
+            with self.assertRaisesRegex(ValueError, 'RPM mismatch'):
+                notices.review(args)
+            proc.assert_not_called()
+            self.assertEqual(list(self.work.iterdir()), [package])
+            args.out.symlink_to(self.work / 'absent')
+            with self.assertRaisesRegex(ValueError, 'new output directory'):
+                notices.review(args)
 
     def test_source_index_matches_exact_versions_and_fails_on_duplicates(self):
         entry = ('<package><arch>src</arch><checksum type="sha256">' + 'a' * 64 + '</checksum>'
