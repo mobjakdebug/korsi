@@ -98,6 +98,32 @@ done
 
 See the [testing record](../docs/testing.md#fedora-45-rpm-and-installer-validation) for the pinned digests and validation scope.
 
+### Review the source RPMs
+
+Use [sources.py](sources.py) to see which source RPMs the **installed package set** needs and how much remains to download. It reads the three local installer reports, checks Fedora rows against a digest of the verified RPM headers, and groups binaries and license tags by source package. Use the original, trusted build directories with their `buildinfo.json`, unsigned RPMs and SRPMs. If your application and runtime were built separately, pass the respective directories. Omitted directories count as missing.
+
+```sh
+reports="$cache/installer-a"
+python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
+  --fetch-index "$reports" > build/source-review.json
+```
+
+The first run with `--fetch-index` can download the Fedora release source index (about 6.1 MB) and Fedora key. It needs `zstd` to read the index. The tool checks the generated `installer-sources.lock` against its [pinned digest](inputs.json). Keep that lock, the key and the `srpms/` directory in the cache for disconnected use. Check `fedora.missing_bytes` before requesting downloads.
+
+```sh
+# Download only this source RPM if missing. Repeat --fetch for more names.
+python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
+  --fetch foot-1.28.0-1.fc45.src.rpm "$reports" > build/source-foot.json
+
+# Offline check. Exit 2 means the report lists missing source packages.
+python3 -B iso/sources.py --cache "$cache" --app "$a" --runtime "$a" \
+  --require-complete "$reports" > build/source-status.json
+```
+
+`--fetch-all` explicitly requests all missing Fedora payload sources, about **3.74 GB** from an empty cache. Each available Fedora source must match the locked size and SHA-256 and pass `rpmkeys` with the pinned Fedora key. A local match connects the binary and source hashes in the RPM build record to the unsigned binary digest recorded by the image builder. Corrupt inputs stop the review (exit 1). Nothing is installed.
+
+The report describes the build records. It does not recheck the ISO itself, establish a complete source offer, or cover the boot files, initramfs and Anaconda runtime. Review [what remains before distribution](../THIRD_PARTY.md#local-installer-image) and [the test results](../docs/testing.md#payload-source-review).
+
 ### Compare optional applications
 
 To reproduce the [file manager and image viewer size estimates](../docs/testing.md#files-and-images), prepare the optional Fedora cache once, then compare the three selections offline:

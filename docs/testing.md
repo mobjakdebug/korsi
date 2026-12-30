@@ -618,6 +618,21 @@ The [first-boot procedure](../iso/README.md#measure-the-installed-guest) covers 
 
 The 38 installer tests passed on the development host and in an isolated Fedora 45 root. The new tests include an extra ISO, a missing disk, a discard, a reversed disk identity, an extra interface, an unexpected mount, a changed RPM epoch and duplicate package records. Against the read-only Fedora desktop test root, the inventory check matched an independent sort of 504 RPM records, rejected the installer’s 494-package digest and left the RPM database unchanged. This root is a separate package test fixture. A live boot of the Anaconda target is still required.
 
+### Payload source review
+
+For the 0.6.0-dev.3 trial ISO, the [source review](../iso/README.md#review-the-source-rpms) linked all **494 binary packages** to **366 distinct source RPM names**. We checked the 492 signed Fedora RPMs again and reconstructed their rows in `packages.tsv` from the cached packages and pinned binary lock. The Fedora rows alone, without a header, had SHA-256 `f19099311c00ff95cbe642f07fc77700b6e4c70562e80d6be0e8d2d16ed44537`.
+
+Fedora’s main site and the 23M and Princeton mirrors returned identical `Everything/source/tree/repodata/repomd.xml` files. The kernel.org path returned HTTP 404. We matched every requested Fedora source filename to one of 23,237 entries in the release index. The 364 matching SRPMs total **3,741,955,754 bytes**. The 41,682-byte source lock matched a separate extraction, SHA-256 `eed23316dc0157cec6c5b19198a588a290f99db1b6e8b2f68c630bcdda5c8658`.
+
+| Source in the local test | Result |
+| --- | --- |
+| `korsi-0.6.0~dev.3-1.fc45.src.rpm` | 14,421,774 bytes, SHA-256 `103716af2b34e4618e5b25c9b6123ea92e8d8f3e791cfd631310fbd969cb4bc4` |
+| `korsi-quickshell-0.3.2-1.fc45.src.rpm` | 514,532 bytes, SHA-256 `a14a7a40e29a4b80cb165d39c756ae71829e549c6770aeccba84ed4636843d13` |
+| Fedora `foot`, `libxcvt`, `rootfiles`, `emacs-filesystem` | Four size, checksum and signature checks passed. A targeted fetch added only `emacs-filesystem`. The offline repeat produced identical JSON. |
+| Remaining Fedora SRPMs | 360 missing, 3,740,662,344 bytes. The required-completeness check returned 2 for a partial cache. |
+
+Both local SRPMs matched the build records for the unsigned binaries used in the trial. All 43 installer tests passed locally and in the read-only Fedora root. Coverage includes duplicate index entries, modified source names, a changed inventory, changed binaries, unexpected download names, insufficient space and signature failure. The [distribution review](../THIRD_PARTY.md#local-installer-image) remains open, including the separate installer runtime and both firmware packages from `linux-firmware-20260916-1.fc45.src.rpm`.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

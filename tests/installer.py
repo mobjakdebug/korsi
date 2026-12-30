@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 import csv
 import hashlib
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'iso'))
 import image
 import image_inputs
 import measure
+import sources
 import vm_test as installer
 
 
@@ -351,6 +352,120 @@ class InstallerTest(unittest.TestCase):
                 image.package_inventory(self.work, files, self.work / 'db', self.work / 'packages.tsv')
         self.assertFalse((self.work / 'packages.txt').exists())
         self.assertFalse((self.work / 'packages.tsv').exists())
+
+    def test_source_review_binds_payload_headers_local_signatures_and_inventory(self):
+        info = {'fedora_packages': image.SETTINGS['lock'], 'fedora': '45', 'architecture': 'x86_64',
+                'korsi_packages': {}}
+        fedora = 'alpha.noarch\t2-1\talpha-2-1.src.rpm\tISC\tPackages/a/alpha.rpm\tsha\t42\t50\n'
+        report = '\t'.join(image.REPORT_FIELDS) + '\n' + fedora
+        inventory = 'alpha.noarch 2-1\n'
+        for name in ('korsi-quickshell', 'korsi'):
+            file = f'Packages/k/{name}-1-2.x86_64.rpm'
+            info['korsi_packages'][file] = {'signed': 'a' * 64}
+            report += f'{name}.x86_64\t1-2\t{name}-1-2.src.rpm\tMIT\t{file}\t' + 'a' * 64 + '\t34\t50\n'
+            inventory += f'{name}.x86_64 1-2\n'
+        info['inventory'] = hashlib.sha256(inventory.encode()).hexdigest()
+        (self.work / 'buildinfo.json').write_text(json.dumps(info))
+        (self.work / 'packages.txt').write_text(inventory)
+        tsv = self.work / 'packages.tsv'
+        with patch.dict(sources.PINS, fedora_rows=hashlib.sha256(fedora.encode()).hexdigest()):
+            for before, after in [('alpha-2-1.src.rpm', 'beta.src.rpm'), ('ISC', 'MIT'), ('sourcerpm', 'source'),
+                                  ('a' * 64, 'b' * 64), ('korsi-1-2.src.rpm', 'wrong.src.rpm')]:
+                tsv.write_text(report.replace(before, after))
+                with self.subTest(before=before), self.assertRaises(ValueError):
+                    sources.read_payload(self.work)
+            tsv.write_text(report)
+            record, rows = sources.read_payload(self.work)
+            self.assertEqual(record, info)
+            self.assertEqual(len(rows), 3)
+            (self.work / 'packages.txt').write_text(inventory + 'extra.x86_64 2-1\n')
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                sources.read_payload(self.work)
+
+    def test_source_index_matches_exact_versions_and_fails_on_duplicates(self):
+        entry = ('<package><arch>src</arch><checksum type="sha256">' + 'a' * 64 + '</checksum>'
+                 '<size package="32"/><location href="Packages/f/foo-1-2.src.rpm"/></package>')
+        wanted = {'foo-1-2.src.rpm'}
+
+        def parse(entries):
+            xml = f'<metadata xmlns="urn:test">{entries}</metadata>'
+            return sources.source_lock(BytesIO(xml.encode()), wanted)
+
+        other = entry.replace('foo-1', 'foo-2')
+        self.assertEqual(parse(other + entry), b'a' * 64 + b' 32 Packages/f/foo-1-2.src.rpm\n')
+        for invalid in (entry + entry, other, entry.replace('sha256', 'md5'), entry.replace('32', '0'),
+                        entry.replace('Packages/f', '..'), entry.replace('>src<', '>noarch<')):
+            with self.assertRaises(ValueError):
+                parse(invalid)
+
+    def test_cached_source_lock_needs_no_network_or_decompressor(self):
+        lock = self.work / sources.LOCK
+        raw = b'a' * 64 + b' 32 Packages/f/foo-1-2.src.rpm\n'
+        lock.write_bytes(raw)
+        wanted = {'foo-1-2.src.rpm'}
+        with patch.dict(sources.PINS, lock=hashlib.sha256(raw).hexdigest()), \
+                patch.object(sources, 'obtain') as obtain, patch.object(sources.sp, 'Popen') as decompress:
+            self.assertEqual(sources.plan(self.work, wanted, False)['foo-1-2.src.rpm']['bytes'], 32)
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                sources.plan(self.work, {'bar.src.rpm'}, False)
+            lock.write_bytes(raw.replace(b'32', b'31'))
+            with self.assertRaisesRegex(ValueError, 'source lock'):
+                sources.plan(self.work, wanted, True)
+            obtain.assert_not_called()
+            decompress.assert_not_called()
+
+    def test_local_source_must_match_both_build_records(self):
+        binary, source = 'korsi-1-2.x86_64.rpm', 'korsi-1-2.src.rpm'
+        row = {'iso_path': f'Packages/k/{binary}', 'sourcerpm': source, 'name.arch': 'korsi.x86_64'}
+        hashes = {name: hashlib.sha256(name.encode()).hexdigest() for name in (binary, source)}
+        for name in hashes:
+            (self.work / name).write_text(name)
+        (self.work / 'buildinfo.json').write_text(json.dumps({'packages': {'app': {'rpms': hashes}}}))
+        signed = {'unsigned': hashes[binary]}
+        self.assertEqual(sources.local_source(None, row, signed)['status'], 'missing')
+        self.assertEqual(sources.local_source(self.work, row, signed)['sha256'], hashes[source])
+        with self.assertRaisesRegex(ValueError, 'Different unsigned'):
+            sources.local_source(self.work, row, {'unsigned': 'other'})
+        for name in hashes:
+            (self.work / name).write_bytes(b'wrong')
+            with self.assertRaisesRegex(ValueError, 'Local build mismatch'):
+                sources.local_source(self.work, row, signed)
+            (self.work / name).write_text(name)
+
+    def test_source_downloads_are_explicit_bounded_and_signature_checked(self):
+        files = {name: {'sha256': hashlib.sha256(b'ab').hexdigest(), 'bytes': 2,
+                        'location': f'Packages/{name[0]}/{name}'} for name in ('a.src.rpm', 'b.src.rpm')}
+        cache = self.work / 'srpms'
+        cache.mkdir()
+        first = cache / 'a.src.rpm'
+        first.write_bytes(b'ab')
+        with patch.object(sources, 'key', return_value='key') as key, \
+                patch.object(sources, 'verify_signatures') as verify, patch('inputs.urlopen') as url:
+            data = sources.fedora_sources(self.work, files, set(), False)
+            self.assertEqual(data['b.src.rpm']['status'], 'missing')
+            key.assert_called_once_with(self.work, False)
+            verify.assert_called_once_with('key', [first])
+            with self.assertRaisesRegex(ValueError, 'Unknown'):
+                sources.fedora_sources(self.work, files, {'../bad.src.rpm'}, False)
+            with patch.object(shutil, 'disk_usage', return_value=Mock(free=1024)), \
+                    self.assertRaisesRegex(ValueError, 'Insufficient space'):
+                sources.fedora_sources(self.work, files, {'b.src.rpm'}, False)
+            first.write_bytes(b'ba')
+            with self.assertRaisesRegex(ValueError, 'invalid input'):
+                sources.fedora_sources(self.work, files, {'a.src.rpm'}, False)
+            first.write_bytes(b'ab')
+            url.assert_not_called()
+            reply = url.return_value.__enter__.return_value
+            reply.url = 'https://example.org/source'
+            reply.read.side_effect = [b'ab', b'']
+            with patch.object(shutil, 'disk_usage', return_value=Mock(free=2**30)):
+                sources.fedora_sources(self.work, files, {'b.src.rpm'}, False)
+            url.assert_called_once()
+            self.assertTrue(url.call_args.args[0].endswith('/Everything/source/tree/Packages/b/b.src.rpm'))
+            verify.assert_called_with('key', [first, cache / 'b.src.rpm'])
+            verify.side_effect = ValueError('Missing Fedora signature')
+            with self.assertRaisesRegex(ValueError, 'signature'):
+                sources.fedora_sources(self.work, files, set(), False)
 
     def test_optional_app_cost_excludes_already_installed_and_shared_rpms(self):
         def package(name, size):

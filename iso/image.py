@@ -32,6 +32,8 @@ THEME_FILES = ('menu.txt', 'guide.txt', 'boot.pf2', 'fold.jpg', 'panel.png', 'gu
                *(f'icons/{icon}.png' for icon in ('monitor', 'square', 'book-open', 'power')))
 QUERY = '%{NAME}\t%{EVR}\t%{ARCH}\t%{SHA256HEADER}\t%{PAYLOADDIGEST}\n'
 REPORT_QUERY = '%{NAME}\t%{EVR}\t%{ARCH}\t%{SOURCERPM}\t%{LICENSE}\t%{LONGSIZE}\n'
+REPORT_FIELDS = ('name.arch', 'evr', 'sourcerpm', 'rpm_license', 'iso_path', 'sha256',
+                 'rpm_bytes', 'logical_installed_bytes')
 
 
 def run(*command, **kwargs):
@@ -133,8 +135,7 @@ def package_inventory(tree, packages, db, report):
     (tree / 'packages.txt').write_text(''.join(f'{name} {evr}\n' for name, evr, *_ in rows))
     with report.open('x', encoding='utf-8', newline='') as file:
         writer = csv.writer(file, delimiter='\t', lineterminator='\n')
-        writer.writerow(('name.arch', 'evr', 'sourcerpm', 'rpm_license', 'iso_path', 'sha256',
-                         'rpm_bytes', 'logical_installed_bytes'))
+        writer.writerow(REPORT_FIELDS)
         writer.writerows(rows)
     return names
 

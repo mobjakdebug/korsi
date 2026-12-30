@@ -34,5 +34,13 @@
     "xdg-desktop-portal-gtk", "xdg-user-dirs", "xdg-utils", "xkeyboard-config", "xmessage",
     "xorg-x11-server-Xwayland", "xwayland-satellite"
   ],
-  "lock": "68c48379faa9efbecbd6c01c35e9cd52ca1a5762025e785424a8ef709e0ed361"
+  "lock": "68c48379faa9efbecbd6c01c35e9cd52ca1a5762025e785424a8ef709e0ed361",
+  "sources": {
+    "repo": {
+      "bytes": 4978,
+      "sha256": "b27b3fcbe3e128e714bbf21d5ba1a59aa911edec718635530a16886708d42ac3"
+    },
+    "fedora_rows": "f19099311c00ff95cbe642f07fc77700b6e4c70562e80d6be0e8d2d16ed44537",
+    "lock": "eed23316dc0157cec6c5b19198a588a290f99db1b6e8b2f68c630bcdda5c8658"
+  }
 }
