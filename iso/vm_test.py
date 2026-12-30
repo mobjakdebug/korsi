@@ -325,6 +325,40 @@ def check_planner_records(raw, outcome=PLANNER_REVIEWED):
             'Expected one Forma disk review after media verification')
 
 
+def check_initial_summary(raw, *, with_planner):
+    """Require the first unanswered page of the pinned Fedora 45 text installer."""
+    boot, verified, output = raw.partition(MEDIA_VERIFIED)
+    require(verified and boot.endswith(b'\n') and output.startswith((b'\n', b'\r\n')) and MEDIA_VERIFIED not in output
+            and not INSTALL_ERROR.search(serial_text(raw)) and INSTALLATION_VERIFIED not in raw,
+            'Expected successful media verification before the first summary')
+    if with_planner:
+        check_planner_records(raw)
+    else:
+        require(b'KORSI_PLANNER_' not in raw, 'Unexpected Forma review')
+    ks = b'forma.ks' if with_planner else b'korsi.ks'
+    commands = [line.split() for line in serial_text(boot).splitlines() if b'Kernel command line: ' in line]
+    require(len(commands) == 1 and {b'inst.ksstrict', b'inst.text', b'inst.pauseatsummary'} <= set(commands[0]),
+            'Expected the Fedora text installer with a manual summary')
+    require([arg for arg in commands[0] if arg.startswith(b'inst.ks=')] == [b'inst.ks=hd:LABEL=KORSI-45-X86_64:/' + ks],
+            'Unexpected Kickstart for the summary trial')
+    # Cursor movement can put the title and first numbered item next to each other.
+    # Require the entire page, including its position after the review, so a later
+    # refresh or a partially configured installation cannot substitute for it.
+    tail = serial_text(output)
+    pages = re.split(rb'={40,}', tail)
+    require(len(pages) == 2 and tail.count(b'refresh]:') == 1 and tail.endswith((b'refresh]: ', b'refresh]: \n'))
+            and (not with_planner or PLANNER_REVIEWED in pages[0]), 'Expected one initial installation summary')
+    page = re.sub(rb'^Installation(?=1\))', b'Installation ', b' '.join(pages[1].split()))
+    expected = (b'Installation 1) [x] Language settings 2) [x] Time settings '
+                b'(English (United States)) (Etc/UTC timezone) '
+                b'3) [x] Installation source 4) [x] Software selection (file:///run/install/repo) (Korsi on Fedora 45) '
+                b'5) [!] Installation Destination 6) [ ] Network configuration '
+                b'(Kickstart insufficient) (No network devices available) 7) [ ] User creation '
+                b'(No user will be created) Please make a selection from the above '
+                b"['b' to begin installation, 'q' to quit, 'r' to refresh]:")
+    require(page == expected, 'Expected the unanswered offline summary with no destination or user configured')
+
+
 def review_installation(raw, *, with_planner=False):
     """Check the last choices in the pinned English Anaconda serial transcript.
 
@@ -551,7 +585,7 @@ def select_serial(work, proc, log, *, with_planner=False):
         else:
             grub_key(command, proc, log, 'down', deadline, b'*' + SERIAL_ENTRY)
         grub_key(command, proc, log, 'ret', deadline)
-    print('Selected Forma review. Use the VM display, then the serial console.' if with_planner else
+    print('Selected Forma review. Use the VM display for this step.' if with_planner else
           'Selected the serial GRUB entry.', flush=True)
 
 
@@ -712,12 +746,35 @@ def wait_for_record(proc, log, timeout, markers):
     raise RuntimeError(f'Did not observe the expected installer message; see {log}')
 
 
-def stop_before_install(work, proc):
+def stop_before_install(work, proc, *, image=None):
     with qmp(work) as command:
         command('stop')
+        if image is not None:
+            require(check_install_drives(command('query-block')) == str(image), 'Unexpected installer ISO')
         zero_writes(command)
         command('quit')
     require(proc.wait(timeout=10) == 0, 'QEMU failed to stop before installation')
+
+
+def stop_at_summary(work, proc, log, timeout, before, image, *, with_planner):
+    # The first prompt has no terminating newline. Stop the guest on the prompt
+    # or an early failure, then judge the final log after QEMU closes it.
+    deadline = time.monotonic() + timeout
+    size = 0
+    while time.monotonic() < deadline and proc.poll() is None:
+        if log.is_file() and log.stat().st_size != size:
+            raw = log.read_bytes()
+            size = len(raw)
+            if b'refresh]: ' in raw or PLANNER_STOPPED in raw or INSTALL_ERROR.search(raw):
+                break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError(f'Did not reach the initial Anaconda prompt; see {log}')
+    stop_before_install(work, proc, image=image)
+    unchanged(work)
+    require(digest(work / TARGET) == before, 'The target disk changed before installation')
+    check_initial_summary(log.read_bytes(), with_planner=with_planner)
+    print('Stopped at the first Anaconda prompt. No destination or user configured. Both disks unchanged.', flush=True)
 
 
 def reject(work, proc, log, timeout):
@@ -760,7 +817,9 @@ def main():
     actions = parser.add_subparsers(dest='action', required=True)
     install = actions.add_parser('install', help='boot the serial installer with two new disposable disks')
     install.add_argument('--with-planner', action='store_true', help='first review the lab disks on the VM display')
-    install.add_argument('--stop-after-review', action='store_true', help='end the Forma test before disk selection in Anaconda')
+    stop = install.add_mutually_exclusive_group()
+    stop.add_argument('--stop-after-review', action='store_true', help='end the Forma test before disk selection in Anaconda')
+    stop.add_argument('--stop-at-summary', action='store_true', help='stop at the first unanswered Anaconda summary')
     menu = actions.add_parser('menu', help='stop at the UEFI GRUB menu, check both disks and save a screenshot')
     demo = actions.add_parser('preview', help='build and exercise only the UEFI menu without an installer')
     demo.add_argument('--with-planner', action='store_true', help='check the extra Forma menu row without starting it')
@@ -789,6 +848,7 @@ def main():
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Run the VM as a regular user')
     planner = args.action == 'install' and args.with_planner
+    summary_trial = args.action == 'install' and args.stop_at_summary
     if args.action == 'install' and args.stop_after_review and not planner:
         parser.error('--stop-after-review requires install --with-planner')
     if planner and args.display == 'none':
@@ -844,8 +904,11 @@ def main():
     with_sampler = args.action == 'boot' and args.with_sampler
     with guest(work, image, args.memory, args.action, args.display, virgl=args.virgl,
                icount=args.icount, with_sampler=with_sampler, file_ram=args.file_ram, accel=args.accel) as (proc, log):
-        print(f'Connect to the serial console: {sys.argv[0]} attach {work}\n'
-              f'Log: {log}', flush=True)
+        if summary_trial or (planner and args.stop_after_review):
+            print('Leave the serial console untouched. This trial stops before installation.', flush=True)
+        else:
+            print(f'Connect to the serial console: {sys.argv[0]} attach {work}', flush=True)
+        print(f'Log: {log}', flush=True)
         if with_sampler:
             print(f'Guest sampler: /sys/firmware/qemu_fw_cfg/by_name/{SAMPLER_ITEM}/raw\n'
                   f'SHA-256: {digest(SAMPLER)}', flush=True)
@@ -857,6 +920,11 @@ def main():
             return
         if image:
             select_serial(work, proc, log, with_planner=planner)
+        if summary_trial:
+            try:
+                return stop_at_summary(work, proc, log, args.timeout, before, image, with_planner=planner)
+            except (ValueError, RuntimeError) as error:
+                parser.exit(1, f'Summary trial failed: {error}\n')
         if planner:
             deadline = time.monotonic() + args.timeout
             try:

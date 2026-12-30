@@ -50,7 +50,9 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در صفحهٔ انتخاب دیسک، برای [آزمایش صفحه‌کلید](#test-typing-in-forma) کلیدهای **Ctrl+K** را بزنید. با چیدمان فعلی، `سلام` یا `Aa1!` را در کادر بنویسید. **هرگز گذرواژه وارد نکنید.** این آزمایش فقط ورودی همین پنجره را بررسی می‌کند. **Ctrl+L** زبان راهنما را عوض می‌کند و چیدمان صفحه‌کلید و ورودی کنسول سریال را تغییر نمی‌دهد. با **Backspace** از نو شروع کنید یا با **Esc** به دیسک‌ها برگردید.
 
-در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. با **Ctrl+L** زبان را تغییر دهید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. در آزمون کوتاه، ماشین مجازی در همین مرحله متوقف می‌شود. در آزمون کامل، انتخاب دیسک و ساخت حساب را در نصب‌کنندهٔ متنی آناکوندا در کنسول سریال انجام دهید. این مسیر هنوز به آزمایش در ماشین مجازی نیاز دارد.
+در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. با **Ctrl+L** زبان را تغییر دهید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
+
+برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
 
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
 
@@ -183,7 +185,20 @@ python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
 2. Select the 20 GiB test disk, choose **View layout** and review the excluded disk. **Finish review** asks the planner to check the disks again. It sends no storage settings or account details to Anaconda. **Cancel** or closing the window ends the trial. `KORSI_PLANNER_STOPPED` can also mean that the session failed. Check the serial output and the guest journal if available.
 3. With `--stop-after-review`, the harness stops QEMU on the review result, checks ten write and discard counters and compares both disk hashes. Only a completed review can pass. Cancellation or failure exits unsuccessfully. This command never produces `install.passed`.
 
-For a full trial, omit `--stop-after-review` and use another new work directory. After `KORSI_PLANNER_REVIEWED`, switch to the [serial console](#test-installation-on-disposable-disks). Complete **all** the normal Anaconda choices manually, including unchecking `vdb`, selecting **Use Free Space** and Btrfs, creating an administrator, checking writes on the host and pressing **b** in Anaconda. [Validation and limitations](../docs/testing.md#forma-to-anaconda)
+To test the return to Anaconda, [stop at its first summary](#stop-at-the-first-summary). For a full trial, omit both stop options and use another new work directory. After `KORSI_PLANNER_REVIEWED`, switch to the [serial console](#test-installation-on-disposable-disks). Complete **all** the normal Anaconda choices manually, including unchecking `vdb`, selecting **Use Free Space** and Btrfs, creating an administrator, checking writes on the host and pressing **b** in Anaconda. [Validation and limitations](../docs/testing.md#forma-to-anaconda)
+
+### Stop at the first summary
+
+Use this trial to check that a successful Forma review leaves the disk and account choices to Anaconda. It boots the full installer and skips the package installation. Use a fresh directory and [KVM or explicit software emulation](#test-installation-on-disposable-disks).
+
+```sh
+python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
+  --stop-at-summary "$media" build/korsi-forma-summary
+```
+
+Select the 20 GiB disk in Forma, review the layout and choose **Finish review**. **Leave the serial console untouched.** The host waits for the first Anaconda prompt, pauses QEMU, checks the attached drives and write counters, then stops QEMU and verifies both disk hashes and the final log. A pass requires a verified local source, the Korsi software selection, no configured destination and no new account. The same check works on the standard serial entry with `python3 -B iso/vm_test.py install --stop-at-summary "$media" build/korsi-text-summary`.
+
+The trial creates neither `before-install.json` nor `install.passed`. A changed screen, cancellation or a failed check requires investigation. Keep the logs private. [Replay results and limits](../docs/testing.md#first-anaconda-summary)
 
 ### Review the source RPMs
 

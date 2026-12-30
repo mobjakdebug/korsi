@@ -57,6 +57,25 @@ PROGRESS = b'\x1b[22;18Hb\r\n' + PAGE + b'Progress\x1b[K\r\n'
 POST_LINE = b'\x1b[K\x1b[1;24r\x1b[23;1H\x1b[?25l\x1b[?25hKORSI_INSTALLATION_VERIFIED\n'
 
 
+def initial_summary(planner=False):
+    # The first serial screen, before opening any of the Anaconda pages.
+    ks = b'forma.ks' if planner else b'korsi.ks'
+    prefix = b'Kernel command line: inst.ks=hd:LABEL=KORSI-45-X86_64:/' + ks + b' inst.ksstrict inst.text inst.pauseatsummary\r\n'
+    prefix += b'KORSI_MEDIA_VERIFIED\n'
+    if planner:
+        prefix += b'KORSI_PLANNER_STARTED\nReview the test disks.\nKORSI_PLANNER_REVIEWED\n'
+    return (prefix + b'Starting automated install....\r\n' + PAGE +
+            b'\x1b[11AInstallation\x1b[14;1H1) [x] Language settings     2) [x] Time settings\r\n'
+            b'  (English (United States))     (Etc/UTC timezone)\r\n'
+            b'3) [x] Installation source     4) [x] Software selection\r\n'
+            b'  (file:///run/install/repo)     (Korsi on Fedora 45)\r\n'
+            b'5) [!] Installation Destination     6) [ ] Network configuration\x1b[K\r\n'
+            b'  (Kickstart insufficient)     (No network devices available)\x1b[K\r\n'
+            b'7) [ ] User creation\x1b[K\r\n  (No user will be created)\x1b[K\r\n'
+            b"\x1b[APlease make a selection from the above ['b' to begin installation, 'q' to quit,\r\n"
+            b"'r' to refresh]: \x1b[K\x1b[1;24r\x1b[23;18H\x1b[?25l\x1b[?25h")
+
+
 def install_summary():
     pages = [
         'Installation Destination\n1) [x] DISK: 20 GiB (vda)\n2) [x] DISK: 512 MiB (vdb)\n'
@@ -1968,6 +1987,118 @@ systemctl() {
             other.write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'unselected disk changed'):
                 run(installer.PLANNER_STOPPED)
+        self.assertFalse((self.work / 'install.passed').exists())
+        self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
+
+    def test_initial_summary_requires_one_unanswered_offline_page_after_the_expected_review(self):
+        for planner in (False, True):
+            raw = initial_summary(planner)
+            installer.check_initial_summary(raw, with_planner=planner)
+            installer.check_initial_summary(raw + b'\n\x1b[22;18H', with_planner=planner)
+            with self.assertRaises(ValueError):
+                installer.check_initial_summary(raw, with_planner=not planner)
+            for old, new in [(b'inst.ks=', b'inst.ks=other inst.ks='), (b'Kernel command line:', b'Output:'),
+                             (b'inst.pauseatsummary', b''), (b'inst.text', b'inst.cmdline'), (b'inst.ksstrict', b''),
+                             (b'KORSI_MEDIA_VERIFIED', b'KORSI_MEDIA_VERIFIED_extra'),
+                             (b'file:///run/install/repo', b'https://example.org'),
+                             (b'Korsi on Fedora 45', b'Pending'), (b'[!] Installation', b'[x] Installation'),
+                             (b'Kickstart insufficient', b'Automatic partitioning selected'),
+                             (b'No network devices available', b'Connected'), (b'[ ] User', b'[x] User'),
+                             (b'No user will be created', b'Administrator guest will be created'),
+                             (b"'b' to begin installation", b'Continue'), (b'refresh]: ', b'refresh]:')]:
+                with self.subTest(planner=planner, old=old), self.assertRaises(ValueError):
+                    installer.check_initial_summary(raw.replace(old, new), with_planner=planner)
+            for bad in [install_summary(), raw + b'5', raw + b'b', raw + b' ', raw + b'\r\n', raw + PROGRESS, raw + PAGE,
+                        raw + installer.MEDIA_REJECTED, raw + POST_LINE, raw + b'\nTraceback (most recent call last)',
+                        raw + raw, raw.replace(PAGE, PAGE + b'Another answer\r\n' + PAGE)]:
+                with self.assertRaises(ValueError):
+                    installer.check_initial_summary(bad, with_planner=planner)
+        raw = initial_summary(True)
+        for marker in (b'', installer.PLANNER_STOPPED, installer.PLANNER_REVIEWED + b'\n' + installer.PLANNER_REVIEWED):
+            with self.assertRaises(ValueError):
+                installer.check_initial_summary(raw.replace(installer.PLANNER_REVIEWED, marker), with_planner=True)
+        before, after = raw.split(installer.PLANNER_REVIEWED)
+        with self.assertRaises(ValueError):
+            installer.check_initial_summary(before + after + b'\n' + installer.PLANNER_REVIEWED + b'\n', with_planner=True)
+
+    def test_stop_at_summary_checks_the_final_transcript_and_disks_without_sending_input(self):
+        log = self.work / 'install.serial.log'
+        target, other = self.work / installer.TARGET, self.work / installer.OTHER
+        target.write_bytes(b'blank')
+        other.write_bytes(b'preserve')
+        (self.work / 'keep.sha256').write_text(installer.digest(other) + '\n')
+        before = installer.digest(target)
+        proc = Mock(**{'poll.return_value': None, 'wait.return_value': 0})
+        image = Path('/lab/installer.iso')
+        values = counters()
+        replies = {'stop': {}, 'query-block': install_drives(), 'query-blockstats': qemu_stats(values), 'quit': {}}
+        command = Mock(side_effect=replies.__getitem__)
+
+        def run():
+            installer.stop_at_summary(self.work, proc, log, 1, before, image, with_planner=True)
+
+        def late_input(timeout):
+            log.write_bytes(raw + b'5')
+            return 0
+
+        raw = initial_summary(True)
+        with patch.object(installer, 'qmp') as monitor, patch('sys.stdout', new=StringIO()):
+            monitor.return_value.__enter__.return_value = command
+            log.write_bytes(raw.split(b'refresh]:')[0] + b'refre')
+            with patch('time.monotonic', side_effect=[0, 2]), self.assertRaisesRegex(RuntimeError, 'initial Anaconda'):
+                run()
+            command.assert_not_called()
+            with patch('time.sleep', side_effect=lambda _: log.write_bytes(raw)) as pause:
+                run()
+            pause.assert_called_once()
+            self.assertEqual([c.args[0] for c in command.call_args_list], list(replies))
+            proc.wait.assert_called_once_with(timeout=10)
+            for record in (installer.MEDIA_REJECTED, installer.PLANNER_STOPPED, b'Kernel panic'):
+                log.write_bytes(record + b'\n')
+                with self.assertRaises(ValueError):
+                    run()
+            log.write_bytes(raw)
+            with patch.object(proc, 'wait', side_effect=late_input), self.assertRaises(ValueError):
+                run()
+            log.write_bytes(raw)
+            with patch.dict(replies['query-block'][0]['inserted'], file='/different.iso'), self.assertRaises(ValueError):
+                run()
+            with patch.dict(values['other'], wr_bytes=1), self.assertRaisesRegex(ValueError, 'writes or discards'):
+                run()
+            target.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'target disk changed'):
+                run()
+            other.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'unselected disk changed'):
+                run()
+        self.assertFalse((self.work / 'install.passed').exists())
+        self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
+
+    def test_summary_trial_stops_before_installation_in_both_modes(self):
+        image = self.work / 'lab.iso'
+        image.touch()
+        (self.work / installer.TARGET).touch()
+        argv = ['vm_test.py', '--accel', 'tcg', '--display', 'gtk', 'install', '--stop-at-summary']
+        with patch.object(installer.os, 'geteuid', return_value=1000), \
+                patch.object(installer, 'create_disk_files') as create, patch.object(installer, 'guest') as guest, \
+                patch.object(installer, 'select_serial') as select, patch.object(installer, 'stop_at_summary') as stop, \
+                patch.object(installer, 'poweroff') as poweroff, patch.object(installer, 'planner_review') as review, \
+                patch('sys.stdout', new=StringIO()) as out, patch('sys.stderr', new=StringIO()):
+            guest.return_value.__enter__.return_value = Mock(), self.work / 'install.serial.log'
+            with patch('sys.argv', argv + ['--with-planner', '--stop-after-review', str(image), str(self.work)]), \
+                    self.assertRaises(SystemExit):
+                installer.main()
+            create.assert_not_called()
+            for planner in (False, True):
+                flags = ['--with-planner'] if planner else []
+                with patch('sys.argv', argv + flags + [str(image), str(self.work)]):
+                    installer.main()
+                self.assertEqual(select.call_args.kwargs['with_planner'], planner)
+                self.assertEqual(stop.call_args.kwargs['with_planner'], planner)
+            self.assertEqual(stop.call_count, 2)
+            self.assertNotIn(' attach ', out.getvalue())
+            poweroff.assert_not_called()
+            review.assert_not_called()
         self.assertFalse((self.work / 'install.passed').exists())
         self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
 
