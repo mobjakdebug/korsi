@@ -28,11 +28,37 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 این نسخه فقط برای آزمایش در ماشین مجازی است. در منوی آغازین، گزینهٔ سوم، **Before you install**، راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
 
+برای [تمرین بازبینی نصب](#review-the-disks-in-forma) با داده‌های نمونه، روی میزبان دستور `python3 -IB iso/review.py` را با پایتون مجهز به PySide6 اجرا کنید. با **Ctrl+L** زبان را تغییر دهید. این پیش‌نمایش به دیسک‌های واقعی یا ماشین مجازی دسترسی ندارد.
+
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
 
 در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
 
 </div>
+
+## Review the disks in Forma
+
+| Destination, after selecting the empty disk | Review · بازبینی نصب |
+| :---: | :---: |
+| [![Only the 20 GiB disk is selectable. The 512 MiB disk is locked.](../docs/images/install-destination.webp)](../docs/images/install-destination.webp) | [![Persian review of the disk, partitioning, preserved drive, administrator and offline source](../docs/images/install-review-fa.webp)](../docs/images/install-review-fa.webp) |
+
+**Preview with sample disks.** With [PySide6 Essentials](../README.md#run-the-preview) installed, run the following as a regular user in a graphical session. No VM or installation image is needed.
+
+```sh
+.venv/bin/python -IB iso/review.py
+```
+
+Nothing is selected when the window opens. Select the empty disk, choose **Review**, then check the destination against the summary. The second disk is for existing data and cannot be selected in this window. **Finish preview** ends the exercise. The preview reads no disk inventory, collects no passwords and writes no installation record.
+
+**Keyboard:** Tab and Shift+Tab move focus, Space activates the focused control, Page Up/Down scroll, and Ctrl+L switches English and Persian. Esc returns from the review and clears the acknowledgement. Esc again or Ctrl+W closes the window.
+
+**With an installer VM:** Complete steps 1 and 2 of the [disposable disk test](#test-installation-on-disposable-disks) in Anaconda. At step 3, you can replace the terminal check with this command on the host:
+
+```sh
+.venv/bin/python -B iso/vm_test.py check-writes --forma "$work"
+```
+
+This optional window reviews the existing Anaconda choices. It supports exactly the two lab disks, the English serial installer and a short ASCII login name such as `aurora`. **Check and record** repeats the checks against the running guest and writes the same evidence as `check-writes`. Wait for **Checks recorded** and a successful exit. If the check fails or you cancel, do not press **b**. The window never sends input to the VM. Final confirmation stays in Anaconda. [Test coverage](../docs/testing.md#offline-installation-review)
 
 ## Prepare the cache and build offline
 

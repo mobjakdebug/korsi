@@ -11,9 +11,10 @@
 | [![Korsi waiting for a boot choice](images/boot-menu.webp)](images/boot-menu.webp) | [![English and Persian guidance on selecting the destination and removing the ISO](images/boot-guide.webp)](images/boot-guide.webp) |
 
 - [x] **Boot menu.** Wait for explicit input, explain the disk choices in English and Persian, keep the serial and text paths, and allow power off. [UEFI test results](testing.md#uefi-boot-menu)
+- [x] **Review the destination.** [Try the Forma window](../iso/README.md#review-the-disks-in-forma) with sample disks in [English](images/install-destination.webp) or [Persian](images/install-review-fa.webp). The optional host check compares the last choices in Anaconda with the expected lab disks. [Review tests](testing.md#offline-installation-review)
 - [ ] **Install offline.** Check the signed packages, select one blank virtual disk, create a local administrator and require zero writes or discards on both disks before confirmation. Compare the installed packages and the unselected disk with their originals.
 - [ ] **First boot.** Remove the ISO, log in without networking, verify the inventory, launch Niri and the Korsi tools, test recovery and measure the installed system.
-- [ ] **Try and install.** Prototype a live desktop, a Forma installation flow and a boot splash. Test cancellation, partition choices and recovery on disposable disks before considering dual boot or physical machines.
+- [ ] **Try and install.** Prototype a live desktop and a boot splash. Extend the Forma review into an installer that runs inside the guest. Test cancellation, partition choices and recovery on disposable disks before considering dual boot or physical machines.
 - [ ] **Experimental download.** Publish a pre-1.0 ISO only after installation, boot and recovery pass and the [license, matching sources, firmware, notices, trademarks and signing review](../THIRD_PARTY.md#local-installer-image) is complete.
 
 ### Toward Aurora

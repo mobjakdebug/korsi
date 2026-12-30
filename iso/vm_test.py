@@ -193,7 +193,8 @@ def check_install_drives(blocks):
     attached = [row for row in blocks if 'inserted' in row]
     drives = {row['device']: row['inserted'] for row in attached}
     require(len(drives) == len(attached) and drives.keys() - {'pflash0', 'pflash1'} == {'target', 'other', 'iso'}
-            and drives['iso'].get('ro') is True, 'Expected just the lab disks and read-only ISO')
+            and drives['iso'].get('ro') is True and isinstance(drives['iso'].get('file'), str)
+            and drives['iso']['file'], 'Expected just the lab disks and read-only ISO')
     for name, filename, size, fmt in (('target', TARGET, 20 * 1024**3, 'qcow2'),
                                       ('other', OTHER, 512 * 1024**2, 'raw')):
         drive = drives[name]
@@ -201,6 +202,7 @@ def check_install_drives(blocks):
         require(drive.get('file') == filename and drive.get('ro') is False
                 and drive.get('backing_file_depth') == 0 and image.get('format') == fmt
                 and image.get('virtual-size') == size, f'Unexpected {name} disk in the installer guest')
+    return drives['iso']['file']
 
 
 def serial_text(raw):
@@ -256,21 +258,44 @@ def review_installation(raw):
                                            f'(Administrator {account[1]} will be created)',
                                            "'b' to begin installation")),
             'Return to the completed offline installation summary and wait before pressing b')
+    return account[1]
 
 
-def check_before_confirmation(work):
+def check_lab(work, raw):
     log = work / 'install.serial.log'
-    raw = log.read_bytes() if log.is_file() else b''
-    review_installation(raw)
+    require(log.read_bytes() == raw, 'The installer changed during review; check the summary again')
     with qmp(work) as command:
-        check_install_drives(command('query-block'))
+        media = check_install_drives(command('query-block'))
         result = zero_writes(command)
     require(log.read_bytes() == raw, 'The installer changed during review; check the summary again')
-    with (work / PRECONFIRMATION).open('x', encoding='utf-8') as evidence:
-        json.dump({'disks': result, 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()},
-                  evidence, indent=2, sort_keys=True)
-        evidence.write('\n')
-    print('Checked: 20 GiB vda only, free space, Btrfs, local administrator and offline source.')
+    return result, media
+
+
+def check_before_confirmation(work, *, forma=False):
+    log = work / 'install.serial.log'
+    raw = log.read_bytes() if log.is_file() else b''
+    account = review_installation(raw)
+    original = None
+
+    def record():
+        result, media = check_lab(work, raw)
+        if original is not None:
+            require(media == original, 'The ISO changed during review')
+        with (work / PRECONFIRMATION).open('x', encoding='utf-8') as evidence:
+            json.dump({'disks': result, 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()},
+                      evidence, indent=2, sort_keys=True)
+            evidence.write('\n')
+        print('Checked: 20 GiB vda only, free space, Btrfs, local administrator and offline source.', flush=True)
+
+    if forma:
+        from review import show
+        require(not (work / PRECONFIRMATION).exists(), 'This installation has already been reviewed')
+        require(re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_.-]{0,30}', account),
+                'The lab window requires a short ASCII login name')
+        _, original = check_lab(work, raw)
+        require(show(account, record), 'Review cancelled or failed. Do not start installation.')
+    else:
+        record()
 
 
 def check_confirmation(evidence, raw):
@@ -496,9 +521,10 @@ def main():
     boot = actions.add_parser('boot', help='boot without the ISO')
     boot.add_argument('--with-sampler', action='store_true',
                       help='expose iso/measure.py read-only through QEMU firmware configuration')
-    for action in (install, altered, menu, demo, shot, boot,
-                   actions.add_parser('attach', help='open the serial port of the running test guest'),
-                   actions.add_parser('check-writes', help='check writes before confirming installation')):
+    review = actions.add_parser('check-writes', help='check writes before confirming installation')
+    review.add_argument('--forma', action='store_true', help='review the VM plan in a bilingual Qt window')
+    for action in (install, altered, menu, demo, shot, boot, review,
+                   actions.add_parser('attach', help='open the serial port of the running test guest')):
         action.add_argument('work', type=Path)
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Run the VM as a regular user')
@@ -514,7 +540,10 @@ def main():
     if args.action == 'screenshot':
         return screenshot(work, args.file)
     if args.action == 'check-writes':
-        return check_before_confirmation(work)
+        try:
+            return check_before_confirmation(work, forma=args.forma)
+        except (OSError, EOFError, ValueError, ImportError, RuntimeError) as error:
+            parser.exit(1, f'Check failed: {error}\nDo not start installation.\n')
     image = args.image.resolve(strict=True) if args.action in {'install', 'reject', 'menu'} else None
     before = None
     if image:

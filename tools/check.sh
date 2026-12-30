@@ -30,7 +30,7 @@ export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen}
 export QT_QUICK_BACKEND=${QT_QUICK_BACKEND:-software}
 export PATH="$PATH:$PWD/build/qt/bin:/usr/lib64/qt6/bin:/usr/lib/qt6/bin"
 if command -v qmllint &>/dev/null; then
-    qmllint -W 0 Preview.qml {apps,essentials,forma,lahaf,session,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
+    qmllint -W 0 Preview.qml {apps,essentials,forma,iso,lahaf,session,settings,shell,shell/components,shell/models,shell/panels,tests}/*.qml
     qs_import=${QS_QML_IMPORT_PATH:-$PWD/build/qt/qml}
     if [[ -z ${QS_QML_IMPORT_PATH:-} && -f quickshell/share/qt6/qml/Quickshell/qmldir ]]; then
         qs_import=$PWD/quickshell/share/qt6/qml

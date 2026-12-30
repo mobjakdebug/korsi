@@ -30,7 +30,7 @@ def qemu_stats(values):
 
 
 def install_drives():
-    result = [{'device': 'iso', 'inserted': {'ro': True}}]
+    result = [{'device': 'iso', 'inserted': {'ro': True, 'file': '/lab/installer.iso'}}]
     for name, file, fmt, size in [('target', 'install.qcow2', 'qcow2', 20 * 1024**3),
                                   ('other', 'keep.raw', 'raw', 512 * 1024**2)]:
         result.append({'device': name, 'inserted': {'ro': False, 'file': file, 'backing_file_depth': 0,
@@ -440,7 +440,7 @@ class InstallerTest(unittest.TestCase):
         for items in [drives[:-1], drives + [drives[1]], drives + [{'device': 'extra', 'inserted': {}}]]:
             with self.assertRaises(ValueError):
                 installer.check_install_drives(items)
-        for i, field, value in [(0, 'ro', False), (1, 'ro', True), (2, 'file', 'install.qcow2'),
+        for i, field, value in [(0, 'ro', False), (0, 'file', ''), (1, 'ro', True), (2, 'file', 'install.qcow2'),
                                 (1, 'backing_file_depth', 1), (2, 'virtual-size', 20 * 1024**3),
                                 (1, 'format', 'raw')]:
             drive = drives[i]['inserted']
@@ -450,8 +450,8 @@ class InstallerTest(unittest.TestCase):
 
     def test_review_requires_last_safe_choices_and_complete_summary(self):
         raw = install_summary()
-        installer.review_installation(raw)
-        installer.review_installation(raw.replace(b'aurora', b'guest-2'))
+        self.assertEqual(installer.review_installation(raw), 'aurora')
+        self.assertEqual(installer.review_installation(raw.replace(b'aurora', b'guest-2')), 'guest-2')
         for before, after in [(b'KORSI_MEDIA_VERIFIED', b'KORSI_MEDIA_VERIFIED_extra'),
                               (b'[ ] DISK: 512', b'[x] DISK: 512'), (b'20 GiB free', b'19 GiB free'),
                               (b'(vda)', b'(vdb)'), (b'[ ] Use All Space', b'[x] Use All Space'),
@@ -527,6 +527,68 @@ class InstallerTest(unittest.TestCase):
             installer.check_confirmation(json.loads(evidence.read_text()), raw + PROGRESS)
             with self.assertRaises(FileExistsError):
                 installer.check_before_confirmation(self.work)
+
+    def test_forma_rechecks_the_guest_and_never_sends_confirmation(self):
+        raw = install_summary()
+        log = self.work / 'install.serial.log'
+        evidence = self.work / installer.PRECONFIRMATION
+        probes = []
+
+        @contextmanager
+        def qmp(work):
+            def command(name):
+                probes.append(name)
+                if name == 'query-block':
+                    return drives
+                self.assertEqual(name, 'query-blockstats')
+                return qemu_stats(values)
+            yield command
+
+        def window(name, record):
+            self.assertEqual(name, 'aurora')
+            self.assertEqual(probes, ['query-block', 'query-blockstats'])
+            self.assertFalse(evidence.exists())
+            if action == 'cancel':
+                return False
+            if action == 'refresh':
+                log.write_bytes(raw + b'r')
+            if action == 'replace':
+                drives[0]['inserted']['file'] = 'other.iso'
+            if action == 'write':
+                values['other']['wr_bytes'] = 512
+            record()
+            return True
+
+        with patch.object(installer, 'qmp', qmp), patch('review.show', side_effect=window) as dialog, \
+                patch('sys.stdout', new=StringIO()):
+            for action in ('cancel', 'refresh', 'replace', 'write', 'confirm'):
+                with self.subTest(action=action):
+                    probes.clear()
+                    log.write_bytes(raw)
+                    drives, values = install_drives(), counters()
+                    if action == 'confirm':
+                        installer.check_before_confirmation(self.work, forma=True)
+                        self.assertEqual(probes, ['query-block', 'query-blockstats'] * 2)
+                        self.assertEqual(log.read_bytes(), raw)
+                        installer.check_confirmation(json.loads(evidence.read_text()), raw + PROGRESS)
+                    else:
+                        with self.assertRaises(ValueError):
+                            installer.check_before_confirmation(self.work, forma=True)
+                        self.assertFalse(evidence.exists())
+            with self.assertRaisesRegex(ValueError, 'already been reviewed'):
+                installer.check_before_confirmation(self.work, forma=True)
+            self.assertEqual(dialog.call_count, 5)
+
+    def test_forma_stops_before_display_for_unexpected_inputs(self):
+        log = self.work / 'install.serial.log'
+        with patch('review.show') as show, patch.object(installer, 'qmp') as monitor:
+            for raw in [install_summary().replace(b'aurora', b'foo\xe2\x80\xaebar'),
+                        install_summary().replace(b'[ ] DISK: 512', b'[x] DISK: 512')]:
+                log.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    installer.check_before_confirmation(self.work, forma=True)
+            monitor.assert_not_called()
+            show.assert_not_called()
 
     def test_stops_rejected_guest_before_querying_writes(self):
         log = self.work / 'reject.serial.log'

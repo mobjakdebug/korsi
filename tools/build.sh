@@ -28,7 +28,7 @@ files=(
     assets/icons/{apps,lucide,papirus}/*.svg assets/icons/{lucide,papirus}/*LICENSE
     assets/wallpapers/*.webp assets/wallpapers/previews/*.webp
     {iso,storage,packaging}/README.md
-    iso/{grub.cfg,image.py,image_inputs.py,inputs.json,kickstart.ks,measure.py,media.txt,vm_test.py}
+    iso/{grub.cfg,image.py,image_inputs.py,inputs.json,kickstart.ks,measure.py,media.txt,review.py,vm_test.py,*.qml}
     iso/theme/*.{txt,jpg,pf2,png} iso/theme/icons/*.png
     packaging/fedora/{*.spec,*.desktop,*.py,*.sh,inputs.json,cloud-packages.txt}
     docs/*.md docs/images/*.webp

@@ -35,6 +35,7 @@ Run these commands from the repository root. The checks use disposable configura
 | [`core/src/performance.rs`](../core/src/performance.rs) | Linux CPU tick and proportional memory parsing, including missing fields |
 | [`tests/launcher.py`](../tests/launcher.py) | Symlinked installs, private runtime precedence, fallback to Qt, incompatible helpers and Quickshell version checks |
 | [`tests/installer.py`](../tests/installer.py) | Package inventory, optional app costs, GRUB confirmation flags, Kickstart checksums and key selection, serial markers, disk write and discard counters, rejection order, offline boot, guest clock, file-backed RAM, shared Btrfs storage and Linux resource counters |
+| [`tst_installreview.qml`](../tests/tst_installreview.qml) | No default destination, protected second disk, explicit acknowledgement, keyboard, RTL, cancellation, short windows and failure messages |
 
 For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. Use a physical workstation for hardware measurements.
 
@@ -606,6 +607,10 @@ The first 0.7 installation trial used a separate, locally signed **0.6.0-dev.3**
 The offline QEMU TCG guest had two virtual CPUs, 2,304 MiB of RAM and an instruction-counted clock. Anaconda 45.30 reported `KORSI_MEDIA_VERIFIED` and stopped at the summary with no destination configured. On opening **Installation Destination**, **both** disks were checked while **Select all** was clear. The next page defaulted to **Use All Space**. We unchecked the 512 MiB disk, confirmed that all 20 GiB of `vda` were free, chose **Use Free Space** and Btrfs, and created a local administrator with a password.
 
 Before pressing **b** we reviewed the recorded pages, active devices and summary and ran [the disk write check](../iso/README.md#test-installation-on-disposable-disks). Both disks had unchanged hashes and all ten counters were zero. The first writes we observed after confirmation went to `vda` alone. We then added the automatic page and device checks and replayed them against the saved QEMU device list, the 125,151 bytes of serial output up to the summary, the original counters and the subsequent confirmation. This verified the review through the start of partitioning. Installation completion and first boot require separate checks.
+
+**Forma on the host.** The [review window](../iso/README.md#review-the-disks-in-forma) came after the manual confirmation above. We used simulated QEMU replies to check the window separately. The 35 Python installer tests include changed media, stale serial output, an unexpected write, cancelled review and a single successful record. With PySide6 Essentials 6.9.3, `.venv/bin/python -IB tests/installation_window.py` exercises the [window and Python callback](../tests/installation_window.py) together by keyboard. Only the successful case writes a record in the temporary test directory. The changed-summary case intentionally reports a failed review.
+
+The first Fedora 45 compact-window test could focus the acknowledgement below the visible area while the column was still laying out. The view now scrolls to the focused control after layout. All seven Qt checks then passed on Fedora Qt 6.11.2 at 100%, 125%, 150% and 200% scale in a read-only, disconnected desktop root. These tests include a 380 × 370 Persian view. The two published screenshots use the sample mode at 780 × 630 on Qt 6.9.3.
 
 ## Fedora 45 RPM and installer validation
 
