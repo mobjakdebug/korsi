@@ -1989,7 +1989,7 @@ systemctl() {
         proc = Mock(**{'poll.return_value': 0})
         with patch.object(installer, 'start_installed'), patch.object(installer, 'qemu_command') as command, \
                 patch.object(installer.sp, 'Popen') as launch, patch('sys.stdout', new=StringIO()):
-            launch.return_value.__enter__.return_value = proc
+            launch.return_value = proc
             with installer.guest(self.work, None, 2048, 'boot', 'none') as (_, log):
                 self.assertEqual(log.name, 'boot-4.serial.log')
                 self.assertEqual(command.call_args.args[2], log.name)
@@ -1998,6 +1998,46 @@ systemctl() {
         self.assertEqual((self.work / 'boot-2.qemu.log').read_bytes(), b'failed start')
         self.assertTrue((self.work / 'boot-3.serial.log').is_symlink())
         self.assertFalse((self.work / 'missing').exists())
+
+    def test_boot_lock_covers_disk_recheck_and_host_verdict(self):
+        for name in (installer.TARGET, installer.VARS, installer.OTHER, 'install.passed'):
+            (self.work / name).touch()
+        (self.work / 'keep.sha256').write_text(installer.digest(self.work / installer.OTHER))
+        proc = Mock(**{'poll.return_value': 0, 'wait.return_value': 0})
+
+        def startup(work, process):
+            self.assertIs(process, proc)
+            (work / 'boot.serial.log').write_bytes(b'reboot: Power down\n')
+
+        events = []
+        real_check = installer.unchanged
+
+        def locked(event):
+            with (self.work / '.guest.lock').open('ab') as other:
+                with self.assertRaises(BlockingIOError):
+                    installer.fcntl.flock(other, installer.fcntl.LOCK_EX | installer.fcntl.LOCK_NB)
+            events.append(event)
+
+        def check_disk(work):
+            if proc.wait.called:
+                locked('disk')
+            real_check(work)
+
+        def output(message, **kwargs):
+            if message.startswith('Clean poweroff after'):
+                self.assertTrue(kwargs['flush'])
+                locked('verdict')
+
+        argv = ['vm_test.py', '--accel', 'tcg', 'boot', str(self.work)]
+        with patch('sys.argv', argv), patch.object(installer.os, 'geteuid', return_value=1000), \
+                patch.object(installer, 'start_installed', side_effect=startup), patch.object(installer, 'qemu_command'), \
+                patch.object(installer.sp, 'Popen') as launch, patch('builtins.print', side_effect=output), \
+                patch.object(installer, 'unchanged', side_effect=check_disk):
+            launch.return_value = proc
+            installer.main()
+        self.assertEqual(events, ['disk', 'verdict'])
+        with (self.work / '.guest.lock').open('ab') as other:
+            installer.fcntl.flock(other, installer.fcntl.LOCK_EX | installer.fcntl.LOCK_NB)
 
     def test_boot_report_keeps_failures_after_recovery_and_stops_at_login(self):
         raw = (b"[   34.501104] (gene[151]: '/usr/lib/systemd/system-generators/dracut-crypt-generator' failed with exit status 2.\r\n"

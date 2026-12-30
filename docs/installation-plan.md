@@ -19,7 +19,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5e.1. Preserve each boot log and flag startup failures even if the guest reaches a login prompt later. Replay the first attempt and test the reports without a VM.
 - [x] 5e.2. Request and verify the tty1 login in both Kickstarts. Check Fedora’s installer task against disposable roots and compare the installed systemd units with the signed RPMs.
 - [x] 5e.3. Repeat the detached boot after a controlled shutdown and compare device and login timing. Both normal-clock starts required recovery.
-- [ ] 5e.4. Check the same guest without input under instruction-counted TCG. Keep unattended startup on a normal clock open separately.
+- [x] 5e.4. Check the same guest without input under instruction-counted TCG. Hold the guest lock through the final disk check and host verdict.
+- [ ] 5e.5. Repeat normal-clock startup with the second boot’s settings. Keep graphics tests, builds and other guests off the host during startup. Record the first prompt before intervening.
 - [x] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
 - [x] 5f.1. Verify the console, launcher and first applications. Check the documented logout procedure. Update and recheck the guide in English and Persian.
 - [x] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
@@ -192,3 +193,11 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Rechecked.** The first wider run finished its assertions but the shell reported a parse error after the wrapper changed during execution. With the wrapper held fixed, `./tools/session-check.sh --services --wayland --gtk --atspi` exited successfully. It covered private activation, file dialogs, accessibility, audio, device controls, recovery and shutdown. ShellCheck passed. We found no remaining test portal mounts.
 
 **Plan review.** The parent’s temporary document remained readable throughout the nested session. Check the rebuilt package on a new installation in 5g. Test persistent permission changes and sandboxed apps separately. Keep the GTK shutdown failure and application registration warning open: the mount test covers neither. Next, finish the detached boot record and check Forma’s keyboard exercise on the installer filesystem.
+
+## 5e.4. Unattended startup with a different clock
+
+**Checked.** GitHub `main` matched `412707ae89b5`. The [third boot](testing.md#instruction-counted-disk-boot) reached [tty1](images/guest-tty1.webp) and serial login without input. The early generator warning remained. With the same kernel arguments and 45-second device timeout we saw all three mounts, no device timeouts and no emergency mode. We checked the installed packages, SELinux, Niri configuration, shutdown and both disks. The two earlier serial logs retained their original digests.
+
+**Rechecked.** Our independent verifier first saw the guest lock released before the host verdict was available. It passed after the harness exited. A new test reproduced the early release and passed after extending the lock through the final disk checks and verdict. All 109 installer tests passed from a separate checkout of the staged files.
+
+**Plan review.** [QEMU’s instruction counter](https://github.com/qemu/qemu/blob/v8.2.2/docs/devel/tcg-icount.rst) also selects [single-threaded execution](https://github.com/qemu/qemu/blob/v8.2.2/docs/devel/multi-thread-tcg.rst). This run cannot separate those effects. Repeat the normal clock without competing builds before changing the VM configuration. Keep Fedora’s [device timeout](https://github.com/systemd/systemd/blob/v262/man/systemd-system.conf.xml#L671) and required mounts. A fresh installation is still necessary to verify tty1 and the DNF timer together.

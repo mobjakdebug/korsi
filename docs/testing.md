@@ -759,6 +759,26 @@ After signing in on serial we checked the original Niri configuration, SELinux e
 
 SHA-256: first emergency prompt `8f67f30fffa7df766fe0bf98d1b82838e81579727b74bdccb4fa432e2ca27fa1`, first serial login `51725132d53826dccc2c0e6900c2610a37d2055ce0ee25b03264118e7ef6a6a8`, full 146,780-byte second log `55c806a8b3526ac72ef5eb8c90bb32952cc5cba7db07e6dbe86ef0ad855c76e1`. Both earlier prefixes matched the complete log.
 
+### Instruction-counted disk boot
+
+**Third detached start · reached login without input.** We verified the second boot’s saved disks and UEFI variables, kept both virtual CPUs, 2,048 MiB, GTK/VirGL and the 188% quota, and selected `--icount`. QEMU 8.2.2 used single-threaded TCG, `shift=0,align=off,sleep=on` and `-rtc clock=vm`. The ISO was detached, all ten initial counters were zero and the kernel command line matched the second boot. Fedora’s device timeout remained 45 seconds. The local login had been [enabled manually on the first boot](#local-console-login).
+
+Before sending any key we saved the [local login screen](images/guest-tty1.webp) and the first serial login prompt. The serial report showed `/boot`, `/home` and `/boot/efi`, zero device timeouts, zero dependency failures, no failed units and no emergency mode. The early dracut generator error remained. The first 93,348 bytes of the full log matched the saved prefix, SHA-256 `8b0bd03b9ef9a99dff359c5aac0d032a1bec33f205bef2727fc91ed8c2fe85d1`.
+
+| Event | Guest monotonic seconds |
+| --- | ---: |
+| Installed udev started, zram device found | 16.855, 17.209 |
+| `vda2`, `vda1`, `vda3` device units active | 18.419, 18.803, 18.925 |
+| `/boot`, `/home`, `/boot/efi` mounted | 18.821, 19.034, 19.461 |
+| tty1 and serial logins started | 23.996, 24.015 |
+| Multi-user target reached | 24.021 |
+
+The [instruction counter](https://github.com/qemu/qemu/blob/v8.2.2/docs/devel/tcg-icount.rst) changes both timekeeping and CPU scheduling. These are guest timestamps only. After serial authentication we verified UEFI, both disk identities, the mount layout, loopback only, SELinux enforcing, active zram, the 494-package digest, `rpm -V` for both Korsi packages and the original Niri configuration. The system reported `running` with no failed system or user units at that check. The original DNF timer remained enabled.
+
+At the last counter check before poweroff, the target had 534 writes totaling 10,044,928 bytes. The other disk had zero writes and discards. The kernel powered down and QEMU exited successfully. The whole run, including login and checks, took 910 host seconds. The preservation hash matched and `qemu-img check` reported no errors, corruption or leaks. SHA-256 of the full 116,378-byte log: `5eaaec33d031e445e26081622e3c43d9953d2e072788205315356fb3ef139ec7`.
+
+**Host check ordering.** An independent verifier acquired the guest lock before the harness printed the disk verdict. It refused the incomplete evidence. Repeating it after the harness exited passed. A regression using a real second lock handle reproduced the gap with a simulated QEMU exit. The [harness](../iso/vm_test.py) now holds the lock until the final disk checks and flushed verdict are complete. The regression checks both points and subsequent lock release.
+
 ### Local console login
 
 **A serial prompt masked a missing local login.** On the recovered VM, `serial-getty@ttyS0.service` was active and enabled at runtime. The [systemd generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) can provide this from `console=ttyS0`. `getty@tty1.service` was installed but inactive and disabled. Fedora’s `90-default.preset` enables `kmsconvt@.service` and disables `getty@.service`. The 494-package VM has no `kmsconvt@tty1.service`, `autovt@tty2.service` or display manager. The guest’s preset, system manager configuration, getty target and both getty templates matched signed `redhat-systemd-presets-common-102-3.fc45` and `systemd-262-3.fc45` file digests.

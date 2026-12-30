@@ -613,9 +613,9 @@ def preview(work, args):
         with guest(work, media, args.memory, 'preview', args.display, icount=args.icount,
                    file_ram=args.file_ram, accel=args.accel) as (proc, log):
             exercise_guide(work, proc, log, args.timeout, with_planner=args.with_planner)
-    unchanged(work)
-    require(digest(work / TARGET) == before, 'The target disk changed during the menu preview')
-    print('Guide, text, return and power off passed; both disks unchanged. No installer was present.')
+            unchanged(work)
+            require(digest(work / TARGET) == before, 'The target disk changed during the menu preview')
+            print('Guide, text, return and power off passed; both disks unchanged. No installer was present.', flush=True)
 
 
 def corrupt(image, altered):
@@ -868,21 +868,22 @@ def main():
             poweroff(proc, log, max(1, deadline - time.monotonic()))
         elif args.action == 'reject':
             reject(work, proc, log, args.timeout)
+            unchanged(work)
+            require(digest(work / TARGET) == before, 'The target disk changed after early rejection')
+            print('Altered media rejected; both disks unchanged', flush=True)
+            return
         else:
             poweroff(proc, log, args.timeout)
-    if args.action == 'reject':
-        unchanged(work)
-        require(digest(work / TARGET) == before, 'The target disk changed after early rejection')
-        print('Altered media rejected; both disks unchanged', flush=True)
-        return
-    if image:
-        evidence = work / PRECONFIRMATION
-        require(evidence.is_file(), 'Missing the pre-installation disk write check')
-        check_installation(work, before, json.loads(evidence.read_text(encoding='utf-8')), with_planner=planner)
-        (work / 'install.passed').touch(exist_ok=False)
-    else:
-        unchanged(work)
-    print(f'Clean poweroff after {time.monotonic() - start:.0f}s; unselected disk unchanged', flush=True)
+        # QEMU has exited. Keep the guest lock through the final disk checks
+        # and the verdict so a second boot cannot race this verification.
+        if image:
+            evidence = work / PRECONFIRMATION
+            require(evidence.is_file(), 'Missing the pre-installation disk write check')
+            check_installation(work, before, json.loads(evidence.read_text(encoding='utf-8')), with_planner=planner)
+            (work / 'install.passed').touch(exist_ok=False)
+        else:
+            unchanged(work)
+        print(f'Clean poweroff after {time.monotonic() - start:.0f}s; unselected disk unchanged', flush=True)
 
 
 if __name__ == '__main__':
