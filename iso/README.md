@@ -163,7 +163,7 @@ The first command makes a copy and changes one byte in the Korsi RPM. The second
 python3 -B iso/vm_test.py --display gtk --virgl boot "$work"
 ```
 
-The guest boots the installed target with no ISO or network adapter. This graphics test uses QEMU's GTK and OpenGL support with VirGL. Use a QEMU build with those modules and a working OpenGL context on the host. For a console-only check, omit `--virgl`. Log in on the VGA console and verify the installed RPM inventory:
+The guest boots the installed target with no ISO or network adapter. The harness starts QEMU paused. Before releasing the CPUs it checks the two lab disk images, their sizes, formats, lack of backing files, the absence of the ISO and all ten write and discard counters. This graphics test uses QEMU's GTK and OpenGL support with VirGL. Use a QEMU build with those modules and a working OpenGL context on the host. For a console-only check, omit `--virgl`. Log in on the VGA console and verify the installed RPM inventory:
 
 ```sh
 rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' |
@@ -190,6 +190,15 @@ lab=$(mktemp -d "$XDG_RUNTIME_DIR/korsi-lab.XXXXXXXX")
 sudo cat /sys/firmware/qemu_fw_cfg/by_name/opt/org.korsi/measure.py/raw > "$lab/measure.py"
 sha256sum "$lab/measure.py"
 ```
+
+**Check the installation.** On the host, run `sha256sum "$cache/installer-a/packages.txt"` for the exact installer you used. In the guest, supply those 64 hexadecimal characters at the prompt. Run this as the administrator you created, without `sudo`:
+
+```sh
+read -r -p 'Host inventory SHA-256: ' inventory
+python3 -IB "$lab/measure.py" --first-boot "$inventory"
+```
+
+The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows, and checks that `/` and `/home` use the target’s Btrfs filesystem, `/boot` uses ext4 and `/boot/efi` uses FAT. The JSON includes the kernel, inventory count and disk allocation. Run the graphical and recovery checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
 
 After first login, record the installed filesystems and startup phases. Count each distinct filesystem once; Fedora's Btrfs `/` and `/home` can share the same storage. Keep these numbers separate from [ISO and RPM sizes](../docs/testing.md#image-and-package-measurements).
 

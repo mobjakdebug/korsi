@@ -1,11 +1,14 @@
-"""Measure installed guest filesystems or sample Linux idle memory and CPU."""
+"""Check the offline installation, measure filesystems or sample Linux idle memory and CPU."""
 import argparse
 from datetime import datetime, timezone
+import grp
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import platform
+import re
 import statistics
 import subprocess as sp
 import time
@@ -13,12 +16,27 @@ import time
 
 CPU_FIELDS = ('user', 'nice', 'system', 'idle', 'iowait', 'irq', 'softirq', 'steal')
 MEMORY_FIELDS = ('MemTotal', 'MemAvailable', 'SwapTotal', 'SwapFree')
+LAB_LAYOUT = {'/': ('/dev/vda3', 'btrfs'), '/home': ('/dev/vda3', 'btrfs'),
+              '/boot': ('/dev/vda2', 'ext4'), '/boot/efi': ('/dev/vda1', 'vfat')}
 
 
-def storage():
+def inventory(expected):
+    """Repeat the Kickstart comparison on the running system, preserving duplicate rows."""
+    if not re.fullmatch(r'[0-9a-f]{64}', expected):
+        raise ValueError('Supply the SHA-256 of packages.txt from the host')
+    raw = sp.check_output(['/usr/bin/rpm', '-qa', '--qf', '%{NAME}.%{ARCH} %{EVR}\n'],
+                          env=dict(os.environ, LC_ALL='C'), timeout=120)
+    rows = sorted(line for line in raw.splitlines() if not line.startswith(b'gpg-pubkey.'))
+    actual = hashlib.sha256(b''.join(row + b'\n' for row in rows)).hexdigest()
+    if not rows or actual != expected:
+        raise ValueError(f'Installed inventory differs: {len(rows)} records, SHA-256 {actual}')
+    return {'count': len(rows), 'sha256': actual}
+
+
+def storage(*, check_layout=False):
     """Count each mounted device once for the lab's single-disk UEFI layout."""
     devices = {}
-    for path in ('/', '/home', '/boot', '/boot/efi'):
+    for path, layout in LAB_LAYOUT.items():
         # --nofsroot omits the Btrfs subvolume suffix (e.g. [/root] or [/home]).
         raw = sp.check_output(['findmnt', '--json', '--bytes', '--nofsroot', '--target', path,
                                '--output', 'SOURCE,TARGET,FSTYPE,SIZE,USED,AVAIL'], timeout=15)
@@ -28,6 +46,10 @@ def storage():
             raise ValueError(f'Expected an installed filesystem at {path}')
         if path == '/boot/efi' and row['target'] != path:
             raise ValueError('Mount the EFI system partition at /boot/efi before measuring')
+        if check_layout:
+            targets = ('/home', '/') if path == '/home' else (path,)
+            if (device, row['fstype']) != layout or row['target'] not in targets:
+                raise ValueError(f'Unexpected installation filesystem at {path}')
         if not all(type(row[k]) is int and row[k] >= 0 for k in ('size', 'used', 'avail')):
             raise ValueError(f'Missing filesystem statistics at {path}')
         if device not in devices:
@@ -40,6 +62,25 @@ def storage():
         measured['paths'].append(path)
     return {'filesystems': list(devices.values()),
             'used_bytes': sum(device['used_bytes'] for device in devices.values())}
+
+
+def first_boot(expected, sysfs=Path('/sys')):
+    """Read-only lab checks after console login. Never collect account or network identifiers."""
+    if os.geteuid() == 0 or grp.getgrnam('wheel').gr_gid not in os.getgroups():
+        raise ValueError('Run as the local administrator without sudo')
+    if not (sysfs / 'firmware/efi').is_dir():
+        raise ValueError('Expected UEFI firmware')
+    if {p.name for p in (sysfs / 'class/net').iterdir()} != {'lo'}:
+        raise ValueError('Expected only the loopback interface')
+    block = sysfs / 'block'
+    if any(block.glob('sr*')):
+        raise ValueError('Detach the optical drive before booting')
+    for device, serial in [('vda', 'KORSI-INSTALL'), ('vdb', 'KORSI-KEEP')]:
+        if (block / device / 'serial').read_text().strip() != serial:
+            raise ValueError(f'Unexpected lab disk at {device}')
+    return {'kernel': platform.release(), 'uefi': True, 'administrator': True,
+            'network': 'loopback only', 'inventory': inventory(expected),
+            'storage': storage(check_layout=True)}
 
 
 def memory(proc):
@@ -165,13 +206,15 @@ def measure(proc, pids, count, interval):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--storage', action='store_true', help='report the lab UEFI filesystems and exit')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--storage', action='store_true', help='report the lab UEFI filesystems and exit')
+    mode.add_argument('--first-boot', metavar='SHA256', help='check the lab guest against the host packages.txt digest')
     parser.add_argument('--pid', type=int, action='append', default=[], help='process to sample (repeatable)')
     parser.add_argument('--samples', type=int, help='number of readings (default: 31)')
     parser.add_argument('--interval', type=float, help='seconds between readings (default: 1)')
     args = parser.parse_args()
-    if args.storage and (args.pid or args.samples is not None or args.interval is not None):
-        parser.error('use --storage separately from idle sampling options')
+    if (args.storage or args.first_boot is not None) and (args.pid or args.samples is not None or args.interval is not None):
+        parser.error('use --storage or --first-boot separately from idle sampling options')
     if len(set(args.pid)) != len(args.pid) or any(pid <= 0 for pid in args.pid):
         parser.error('use distinct positive PIDs')
     count = 31 if args.samples is None else args.samples
@@ -179,8 +222,11 @@ def main():
     if count < 2 or not math.isfinite(interval) or interval <= 0:
         parser.error('use at least two samples and a finite positive interval')
     try:
-        result = storage() if args.storage else measure(Path('/proc'), args.pid, count, interval)
-    except (OSError, ValueError, sp.SubprocessError) as error:
+        if args.first_boot is not None:
+            result = first_boot(args.first_boot)
+        else:
+            result = storage() if args.storage else measure(Path('/proc'), args.pid, count, interval)
+    except (KeyError, OSError, ValueError, sp.SubprocessError) as error:
         parser.exit(1, f'{error}\n')
     print(json.dumps(result, indent=2, allow_nan=False))
 

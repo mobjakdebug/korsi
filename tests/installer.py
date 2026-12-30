@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess as sp
 import sys
 import tempfile
@@ -625,11 +626,40 @@ class InstallerTest(unittest.TestCase):
             self.assertNotIn('-fw_cfg', args)
         for args in (installed, accelerated):
             self.assertFalse(any('id=iso' in arg for arg in args))
+            self.assertIn('-S', args)
+        self.assertNotIn('-S', live)
         self.assertIn('virtio-vga,romfile=', live)
         self.assertIn('virtio-vga-gl,romfile=', accelerated)
         self.assertEqual(accelerated[accelerated.index('-display') + 1], 'gtk,gl=on')
         escaped = str(image).replace(',', ',,')
         self.assertIn(f'if=none,id=iso,format=raw,file={escaped},readonly=on', live)
+
+    def test_boot_resumes_only_after_checking_the_actual_disks(self):
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(self.work / installer.MONITOR))
+            proc = Mock(**{'poll.return_value': None})
+            disks = install_drives()[1:]
+            changed = counters()
+            changed['other']['unmap_operations'] = 1
+            for state, drives, values in [('running', disks, counters()), ('prelaunch', install_drives(), counters()),
+                                          ('prelaunch', disks[:1], counters()), ('prelaunch', disks, changed),
+                                          ('prelaunch', disks, counters())]:
+                replies = {'query-status': {'status': state}, 'query-block': drives,
+                           'query-blockstats': qemu_stats(values), 'cont': {}}
+                command = Mock(side_effect=replies.__getitem__)
+                with patch.object(installer, 'qmp') as monitor, patch('sys.stdout', new=StringIO()):
+                    monitor.return_value.__enter__.return_value = command
+                    if state == 'prelaunch' and drives == disks and values == counters():
+                        installer.start_installed(self.work, proc)
+                        self.assertEqual([call.args[0] for call in command.call_args_list], list(replies))
+                    else:
+                        with self.assertRaises(ValueError):
+                            installer.start_installed(self.work, proc)
+                        self.assertNotIn('cont', [call.args[0] for call in command.call_args_list])
+        (self.work / installer.MONITOR).unlink()
+        proc.poll.return_value = 1
+        with self.assertRaisesRegex(ValueError, 'Cannot reach QEMU'):
+            installer.start_installed(self.work, proc)
 
     def test_sampler_is_an_opt_in_firmware_file_for_installed_boots_only(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'
@@ -700,8 +730,11 @@ class InstallerTest(unittest.TestCase):
             report = measure.storage()
             self.assertEqual(report['used_bytes'], 1419)
             self.assertEqual([fs['paths'] for fs in report['filesystems']], [['/', '/home'], ['/boot'], ['/boot/efi']])
+            self.assertEqual(measure.storage(check_layout=True), report)
             data['/home'] = ('/dev/vda4', 'ext4', 60)
             self.assertEqual(measure.storage()['used_bytes'], 1479)
+            with self.assertRaisesRegex(ValueError, 'Unexpected installation filesystem'):
+                measure.storage(check_layout=True)
             data['/home'] = ('/dev/vda3', 'ext4', 60)
             with self.assertRaisesRegex(ValueError, 'Inconsistent'):
                 measure.storage()
@@ -718,6 +751,60 @@ class InstallerTest(unittest.TestCase):
         with patch.object(measure.sp, 'check_output', return_value=json.dumps({'filesystems': [row]})):
             with self.assertRaisesRegex(ValueError, 'installed filesystem'):
                 measure.storage()
+
+    def test_boot_inventory_matches_kickstart_sort_and_excludes_only_rpm_keys(self):
+        rows = b'K.x86_64 1:2-3\napp.noarch 0.6~dev.3-2\n'
+        pin = hashlib.sha256(rows).hexdigest()
+        with patch.object(measure.sp, 'check_output') as rpm:
+            for invalid in ('', 'packages.txt', 'a' * 63, '!' * 64):
+                with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                    measure.inventory(invalid)
+            rpm.assert_not_called()
+            rpm.return_value = b'app.noarch 0.6~dev.3-2\ngpg-pubkey.(none) 1-2\nK.x86_64 1:2-3\n'
+            self.assertEqual(measure.inventory(pin), {'count': 2, 'sha256': pin})
+            self.assertEqual(rpm.call_args.args[0], ['/usr/bin/rpm', '-qa', '--qf', '%{NAME}.%{ARCH} %{EVR}\n'])
+            self.assertEqual(rpm.call_args.kwargs['env']['LC_ALL'], 'C')
+            for wrong in (b'', rows + rows, rows.replace(b'1:', b''), rows + b'gpg-pubkey-extra.noarch 1-2\n'):
+                rpm.return_value = wrong
+                with self.assertRaisesRegex(ValueError, 'inventory differs'):
+                    measure.inventory(pin)
+
+    def test_first_boot_requires_the_lab_uefi_disks_user_and_loopback_only(self):
+        for path in ('firmware/efi', 'class/net/lo', 'block/vda', 'block/vdb'):
+            (self.work / path).mkdir(parents=True)
+        for disk, name in (('vda', 'INSTALL'), ('vdb', 'KEEP')):
+            (self.work / 'block' / disk / 'serial').write_text(f'KORSI-{name}\n')
+        with patch.object(measure.os, 'geteuid', return_value=1000) as user, \
+                patch.object(measure.os, 'getgroups', return_value=[10, 1000]) as groups, \
+                patch.object(measure.grp, 'getgrnam', return_value=Mock(gr_gid=10)), \
+                patch.object(measure, 'storage', return_value={'used_bytes': 419}) as storage, \
+                patch.object(measure, 'inventory', return_value={'count': 494}) as packages:
+            for uid, gids in ((0, [10]), (1000, [1000])):
+                user.return_value, groups.return_value = uid, gids
+                with self.assertRaisesRegex(ValueError, 'administrator'):
+                    measure.first_boot('pin', self.work)
+            groups.return_value = [10]
+            for path, reason in (('class/net/eth0', 'loopback'), ('block/sr0', 'optical')):
+                (self.work / path).mkdir()
+                with self.assertRaisesRegex(ValueError, reason):
+                    measure.first_boot('pin', self.work)
+                (self.work / path).rmdir()
+            (self.work / 'firmware/efi').rmdir()
+            with self.assertRaisesRegex(ValueError, 'UEFI'):
+                measure.first_boot('pin', self.work)
+            (self.work / 'firmware/efi').mkdir()
+            serial = self.work / 'block/vda/serial'
+            serial.write_text('KORSI-KEEP')
+            with self.assertRaisesRegex(ValueError, 'vda'):
+                measure.first_boot('pin', self.work)
+            packages.assert_not_called()
+            storage.assert_not_called()
+            serial.write_text('KORSI-INSTALL')
+            result = measure.first_boot('pin', self.work)
+            self.assertEqual(result['inventory']['count'], 494)
+            self.assertEqual(result['storage']['used_bytes'], 419)
+            storage.assert_called_once_with(check_layout=True)
+            packages.assert_called_once_with('pin')
 
     def test_idle_sampler_parses_linux_counters(self):
         proc = self.work

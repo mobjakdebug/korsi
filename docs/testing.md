@@ -612,6 +612,12 @@ Before pressing **b** we reviewed the recorded pages, active devices and summary
 
 The first Fedora 45 compact-window test could focus the acknowledgement below the visible area while the column was still laying out. The view now scrolls to the focused control after layout. All seven Qt checks then passed on Fedora Qt 6.11.2 at 100%, 125%, 150% and 200% scale in a read-only, disconnected desktop root. These tests include a 380 × 370 Persian view. The two published screenshots use the sample mode at 780 × 630 on Qt 6.9.3.
 
+### Installed guest checks
+
+The [first-boot procedure](../iso/README.md#measure-the-installed-guest) covers two separate boundaries. The host checks the drives QEMU actually opened while the guest CPUs are stopped. After login the guest compares the RPM database with the inventory from the build and checks the account, firmware, network interfaces, disk identities and mounted filesystems. The standalone storage sampler also works with other layouts.
+
+The 38 installer tests passed on the development host and in an isolated Fedora 45 root. The new tests include an extra ISO, a missing disk, a discard, a reversed disk identity, an extra interface, an unexpected mount, a changed RPM epoch and duplicate package records. Against the read-only Fedora desktop test root, the inventory check matched an independent sort of 504 RPM records, rejected the installer’s 494-package digest and left the RPM database unchanged. This root is a separate package test fixture. A live boot of the Anaconda target is still required.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

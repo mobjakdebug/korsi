@@ -104,6 +104,9 @@ def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with
     drive('other', OTHER, 'raw', 'virtio-blk-pci', ',serial=KORSI-KEEP')
     if image:
         drive('iso', image, 'raw', 'ide-cd', ',bus=ide.1,bootindex=1', readonly=True)
+    else:
+        # Keep firmware and guest CPUs stopped until we check the actual devices.
+        args.append('-S')
     return args
 
 
@@ -125,6 +128,8 @@ def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_
             with (work / f'{tag}.qemu.log').open('wb') as diagnostics:
                 proc = sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=diagnostics, stderr=sp.STDOUT)
                 try:
+                    if image is None:
+                        start_installed(work, proc)
                     yield proc, work / log
                 finally:
                     if proc.poll() is None:
@@ -188,21 +193,41 @@ def zero_writes(command):
     return result
 
 
-def check_install_drives(blocks):
-    """Verify the two writable lab disks and the read-only installation medium."""
+def check_lab_drives(blocks, *, installed=False):
+    """Require the expected disks, and the read-only installer only during installation."""
     attached = [row for row in blocks if 'inserted' in row]
     drives = {row['device']: row['inserted'] for row in attached}
-    require(len(drives) == len(attached) and drives.keys() - {'pflash0', 'pflash1'} == {'target', 'other', 'iso'}
-            and drives['iso'].get('ro') is True and isinstance(drives['iso'].get('file'), str)
-            and drives['iso']['file'], 'Expected just the lab disks and read-only ISO')
+    expected = set(DISK_DEVICES) if installed else {*DISK_DEVICES, 'iso'}
+    require(len(drives) == len(attached) and drives.keys() - {'pflash0', 'pflash1'} == expected,
+            'Expected just the lab disks with the ISO detached' if installed else 'Expected the lab disks and ISO')
     for name, filename, size, fmt in (('target', TARGET, 20 * 1024**3, 'qcow2'),
                                       ('other', OTHER, 512 * 1024**2, 'raw')):
         drive = drives[name]
         image = drive.get('image', {})
         require(drive.get('file') == filename and drive.get('ro') is False
                 and drive.get('backing_file_depth') == 0 and image.get('format') == fmt
-                and image.get('virtual-size') == size, f'Unexpected {name} disk in the installer guest')
-    return drives['iso']['file']
+                and image.get('virtual-size') == size, f'Unexpected {name} disk in the guest')
+    return drives
+
+
+def check_install_drives(blocks):
+    iso = check_lab_drives(blocks)['iso']
+    require(iso.get('ro') is True and isinstance(iso.get('file'), str) and iso['file'],
+            'Expected a read-only ISO')
+    return iso['file']
+
+
+def start_installed(work, proc):
+    deadline = time.monotonic() + 30
+    while not (work / MONITOR).is_socket():
+        require(proc.poll() is None and time.monotonic() < deadline, 'Cannot reach QEMU before installed boot')
+        time.sleep(0.05)
+    with qmp(work) as command:
+        require(command('query-status')['status'] == 'prelaunch', 'Expected a stopped guest before firmware boot')
+        check_lab_drives(command('query-block'), installed=True)
+        zero_writes(command)
+        print('Checked both lab disks before firmware boot. ISO detached.', flush=True)
+        command('cont')
 
 
 def serial_text(raw):
@@ -552,6 +577,8 @@ def main():
         before = digest(work / TARGET)
     else:
         require((work / 'install.passed').is_file(), 'Complete the interactive installation first')
+        for name in (TARGET, OTHER, VARS):
+            require((work / name).is_file() and not (work / name).is_symlink(), f'Expected regular lab file: {name}')
         unchanged(work)
     start = time.monotonic()
     with_sampler = args.action == 'boot' and args.with_sampler
