@@ -10,7 +10,8 @@ selinux --enforcing
 firewall --enabled
 firstboot --disable
 # Fedora 45 presets prefer kmsconvt, which the offline package set omits.
-services --enabled=getty@tty1.service
+# Leave metered or disconnected guests on manual metadata refresh.
+services --enabled=getty@tty1.service --disabled=dnf-makecache.timer
 shutdown
 
 %packages --nocore --exclude-weakdeps
@@ -70,6 +71,13 @@ if [ -s "$work/diff" ]; then
 fi
 if ! state=$(systemctl --root=/mnt/sysroot is-enabled getty@tty1.service) || [[ $state != enabled ]]; then
     echo 'Expected a persistent local login on tty1.' >&2
+    exit 1
+fi
+# is-enabled returns 1 for a disabled timer. A missing or masked unit is an error here.
+status=0
+state=$(systemctl --root=/mnt/sysroot is-enabled dnf-makecache.timer) || status=$?
+if [[ $status != 1 || $state != disabled ]]; then
+    echo 'Expected the DNF metadata timer to be disabled.' >&2
     exit 1
 fi
 echo KORSI_INSTALLATION_VERIFIED | tee /dev/console

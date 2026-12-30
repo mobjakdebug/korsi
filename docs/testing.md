@@ -745,6 +745,14 @@ The 38 installer tests passed on the development host and in an isolated Fedora 
 
 Two assumptions in the initial test were wrong. Enabling this instance created `autovt@tty1.service`, not the uninstantiated alias. Applying Fedora’s preset to the instance left the links enabled; applying it to the **template** `getty@.service` removed both. We repeated the test including the signed `getty.target` file. A complete new installation using the updated Kickstart is still pending.
 
+### Offline metadata refresh
+
+The [first guest](#nested-korsi-in-the-installed-vm) showed why a disconnected install needs a check after login. Fedora’s signed `90-default.preset` enables `dnf-makecache.timer`. We compared the running timer and service, and their two `dnf5-` aliases, with the signed `dnf5-5.4.6.0-3.fc45` RPM. All four matched. The timer specifies 10 minutes from boot, three hours from service inactivity and up to 60 minutes of random delay. The service requires AC power, orders itself after `network-online.target` and runs [`dnf5 makecache`](https://github.com/rpm-software-management/dnf5/blob/main/doc/commands/makecache.8.rst). The [systemd target](https://github.com/systemd/systemd/blob/v262/man/systemd.special.xml#L568-L598) does not track connectivity after startup.
+
+**New installs.** Both generated [Kickstarts](../iso/kickstart.ks) disable just that timer and enable tty1. They leave the Fedora preset, package signatures, repositories and manual commands alone. Anaconda tolerates a failed disable operation, so the post-install script requires the target to report `disabled` with status 1 before it prints the inventory marker. A masked unit also returns 1. Checking the output separately catches that case. A missing unit returned `not-found` and 4. Querying the alias returned `alias` and 0.
+
+**Reproduction.** With the same signed Fedora unit files in two disposable roots, we applied the preset to enable the timer. Fedora’s disconnected installer parsed both Kickstarts. Its `ConfigureServicesTask` ran twice per root and left only the two [local login links](#local-console-login) each time. The actual post-install service checks passed. Enabling, masking, reapplying the preset or removing the timer blocked verification. Disabling it again restored the expected result. See [how to opt in](../iso/README.md#choose-when-to-refresh-metadata). A complete installation and timed observation on a new guest remain open.
+
 ### Installed desktop
 
 We tested the [first-login instructions](../iso/README.md#first-login-guide) on the [recovered VM](#first-disk-boot), with the ISO detached, SELinux enforcing, a serial shell for measurements and the local login on tty1. These are captures of the installed **0.6.0-dev.3** desktop RPMs. Lahaf Studio shows a simulated desktop inside its window. The guest still had only loopback and no physical battery.

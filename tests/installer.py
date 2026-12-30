@@ -133,7 +133,7 @@ class InstallerTest(unittest.TestCase):
         for variant in (script, forma):
             config = variant.split('%packages')[0].splitlines()
             self.assertEqual([line for line in config if line.startswith('services ')],
-                             ['services --enabled=getty@tty1.service'])
+                             ['services --enabled=getty@tty1.service --disabled=dnf-makecache.timer'])
             self.assertIn('rootpw --lock', config)
             self.assertNotIn('autologin', variant)
         self.assertLess(forma.index('KORSI_MEDIA_VERIFIED'), forma.index('KORSI_PLANNER_STARTED'))
@@ -1474,30 +1474,53 @@ class InstallerTest(unittest.TestCase):
             self.assertIn('--erroronfail', command)
             sp.run(['bash', '-n'], input=body.split('%end', 1)[0], text=True, check=True)
 
-    def test_installation_marker_requires_a_persistent_login_in_the_target(self):
+    def run_service_check(self, login=('enabled', 0), timer=('disabled', 1)):
         post = (image.HERE / 'kickstart.ks').read_text().split('%post ', 1)[1].split('%end')[0]
         # Run the actual post script with a matching inventory and a fake systemctl.
         script = post.split('\n', 1)[1].replace('/run/korsi-inventory.', './korsi-inventory.')
         script = script.replace('/run/install/repo/packages.txt', 'packages.txt').replace('/dev/console', 'console')
         (self.work / 'packages.txt').write_text('example.x86_64 1-1\n')
-        functions = ('chroot() { cat packages.txt; }\n'
-                     'systemctl() { echo "$*" > args; echo "$unit_state"; return "$status"; }\n')
-        for state, status in [('disabled', 1), ('not-found', 4), ('enabled-runtime', 0),
-                              ('static', 0), ('enabled', 1), ('enabled', 0)]:
-            with self.subTest(state=state, status=status):
-                console = self.work / 'console'
-                console.unlink(missing_ok=True)
-                result = sp.run(['bash', '-c', functions + script], cwd=self.work, capture_output=True,
-                                env=dict(os.environ, unit_state=state, status=str(status)))
-                self.assertEqual((self.work / 'args').read_text().strip(),
-                                 '--root=/mnt/sysroot is-enabled getty@tty1.service')
-                if (state, status) == ('enabled', 0):
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(console.read_bytes(), installer.INSTALLATION_VERIFIED + b'\n')
-                else:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(b'persistent local login', result.stderr)
-                    self.assertFalse(console.exists())
+        functions = '''
+chroot() { cat packages.txt; }
+systemctl() {
+    echo "$*" >> args
+    case "$3" in
+        getty@tty1.service) echo "$login_state"; return "$login_rc" ;;
+        dnf-makecache.timer) echo "$timer_state"; return "$timer_rc" ;;
+        *) return 2 ;;
+    esac
+}
+'''
+        console = self.work / 'console'
+        console.unlink(missing_ok=True)
+        args = self.work / 'args'
+        args.write_text('')
+        result = sp.run(['bash', '-c', functions + script], cwd=self.work, capture_output=True,
+                        env=dict(os.environ, login_state=login[0], login_rc=str(login[1]),
+                                 timer_state=timer[0], timer_rc=str(timer[1])))
+        expected = ['--root=/mnt/sysroot is-enabled getty@tty1.service']
+        if login == ('enabled', 0):
+            expected.append('--root=/mnt/sysroot is-enabled dnf-makecache.timer')
+        self.assertEqual(args.read_text().splitlines(), expected)
+        if login == ('enabled', 0) and timer == ('disabled', 1):
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(console.read_bytes(), installer.INSTALLATION_VERIFIED + b'\n')
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'persistent local login' if len(expected) == 1 else b'DNF metadata timer', result.stderr)
+            self.assertFalse(console.exists())
+
+    def test_installation_marker_requires_a_persistent_login_in_the_target(self):
+        for login in [('disabled', 1), ('not-found', 4), ('enabled-runtime', 0), ('static', 0), ('enabled', 1)]:
+            with self.subTest(login=login):
+                self.run_service_check(login=login)
+
+    def test_installation_marker_requires_manual_metadata_refresh(self):
+        for timer in [('disabled', 1), ('enabled', 0), ('enabled-runtime', 0), ('not-found', 4),
+                      ('alias', 0), ('masked', 1), ('static', 0), ('disabled', 0), ('disabled', 2),
+                      ('', 1), ('disabled\nenabled', 1)]:
+            with self.subTest(timer=timer):
+                self.run_service_check(timer=timer)
 
     def test_markers_match_complete_lines(self):
         log = self.work / 'serial.log'

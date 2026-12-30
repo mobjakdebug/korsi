@@ -58,6 +58,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
 
+در نصب‌های تازهٔ آزمایشی، دریافت دوره‌ای اطلاعات مخزن‌های DNF غیرفعال است. این تنظیم از حالت کم‌مصرف کرسی جداست. هنگام دسترسی به اینترنت، به‌روزرسانی‌های امنیتی را بررسی کنید. [روش بررسی و فعال‌سازی زمان‌بندی](#choose-when-to-refresh-metadata)
+
 </div>
 
 ## Review the disks in Forma
@@ -418,6 +420,14 @@ The host [progress window](#follow-installation-progress) shows the guide after 
 5. Save your work. Leave Korsi with **Alt+Shift+E** and **Enter**. Exit Foot, then quit Niri with **Super+Shift+E** and **Enter**. **The console is still signed in**, including after a [Niri crash](https://niri-wm.github.io/niri/Getting-Started.html). At the console prompt, type `exit` and press **Enter**. Check that the login prompt returns. Log out of any separate serial session too, or shut down the VM with `systemctl poweroff` before leaving it.
 
 To capture the display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`. With GTK and VirGL, QEMU can report `no surface` after the GPU driver loads. Use a screenshot of the guest window in that case. Keep console and account details private.
+
+### Choose when to refresh metadata
+
+Both new VM [Kickstarts](kickstart.ks) disable Fedora’s `dnf-makecache.timer` on the target. The [original installation](../docs/testing.md#offline-metadata-refresh) still has the Fedora preset. On a new installation, `systemctl is-enabled dnf-makecache.timer` should print `disabled` and return status 1. Check the canonical name: `dnf5-makecache.timer` is an alias.
+
+When connected, review security updates promptly. `sudo dnf5 makecache` downloads repository metadata on demand. `sudo dnf5 upgrade --refresh` refreshes it and proposes package updates; review the transaction before confirming. The disconnected VM has no network adapter. These commands require a working connection to the configured repositories.
+
+To opt into periodic metadata downloads, run `sudo systemctl enable --now dnf-makecache.timer`. To stop scheduling them, use `sudo systemctl disable --now dnf-makecache.timer`. An already running refresh can finish. This timer does not install updates. Other DNF commands may still fetch metadata. Korsi’s low-data preference controls its own tools independently. Launching Korsi on an existing desktop leaves the timer alone.
 
 ### Measure the installed guest
 
