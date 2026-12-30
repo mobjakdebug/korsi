@@ -389,6 +389,16 @@ rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' |
 
 Compare the digest with `sha256sum "$cache/installer-a/packages.txt"` on the host. For the full lab test, follow the [measurement procedure](#measure-the-installed-guest) before launching applications.
 
+### Check a boot log
+
+`boot` prints the current serial log path. A second boot keeps the first pair of logs and uses `boot-2.serial.log` and `boot-2.qemu.log`, then `boot-3` and so on. Keep these files private: they can contain console input, identifying details and device paths. To inspect a saved or current log without connecting to QEMU:
+
+```sh
+python3 -B iso/vm_test.py boot-report "$work/boot.serial.log"
+```
+
+The JSON reports observed mount messages, device timeouts, dependency failures, failed units, emergency mode, a kernel panic and a known dracut generator error. It stops at the first Fedora serial login prompt. A prompt can appear after a [failed startup and recovery](../docs/testing.md#first-disk-boot). The report keeps those earlier errors visible. Exit 0 means the report was read successfully. Quiet boots, different locales and incomplete logs can omit messages. Check the actual login, service state and mounted filesystems separately.
+
 ### First login guide
 
 | From the console to Korsi | نخستین ورود و تایپ فارسی |

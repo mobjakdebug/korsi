@@ -1925,6 +1925,57 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result, installer.PLANNER_STOPPED)
         pause.assert_called_once()
 
+    def test_repeated_boot_keeps_both_logs_including_failed_starts(self):
+        self.assertEqual(installer.boot_log_name(self.work), 'boot')
+        original = self.work / 'boot.serial.log'
+        original.write_bytes(b'first boot')
+        self.assertEqual(installer.boot_log_name(self.work), 'boot-2')
+        (self.work / 'boot-2.qemu.log').write_bytes(b'failed start')
+        (self.work / 'boot-3.serial.log').symlink_to('missing')
+        proc = Mock(**{'poll.return_value': 0})
+        with patch.object(installer, 'start_installed'), patch.object(installer, 'qemu_command') as command, \
+                patch.object(installer.sp, 'Popen') as launch, patch('sys.stdout', new=StringIO()):
+            launch.return_value.__enter__.return_value = proc
+            with installer.guest(self.work, None, 2048, 'boot', 'none') as (_, log):
+                self.assertEqual(log.name, 'boot-4.serial.log')
+                self.assertEqual(command.call_args.args[2], log.name)
+                self.assertTrue((self.work / 'boot-4.qemu.log').is_file())
+        self.assertEqual(original.read_bytes(), b'first boot')
+        self.assertEqual((self.work / 'boot-2.qemu.log').read_bytes(), b'failed start')
+        self.assertTrue((self.work / 'boot-3.serial.log').is_symlink())
+        self.assertFalse((self.work / 'missing').exists())
+
+    def test_boot_report_keeps_failures_after_recovery_and_stops_at_login(self):
+        raw = (b"[   34.501104] (gene[151]: '/usr/lib/systemd/system-generators/dracut-crypt-generator' failed with exit status 2.\r\n"
+               b'[\x1b[0;1;31m TIME \x1b[0m] Timed out waiting for device private-uuid.\r\r\n'
+               b'[DEPEND] Dependency failed for home.mount - /home.\r\r\n'
+               b'[FAILED] Failed to start a service.\r\n'
+               b'You are in emergency mode. After logging in, type "journalctl -xb" to view\r\n'
+               b'\x1bM\r\x1b[K[\x1b[0;32m  OK  \x1b[0m] Mounted \x1b[0;1;39mboot.mount\x1b[0m - /boot.\r\r\n'
+               b'[  OK  ] Mounted home.mount - /home.\r\n[  OK  ] Mounted boot-efi.mount - /boot/efi.\r\n')
+        result = installer.boot_report(BytesIO(raw))
+        self.assertEqual(result, {'login_prompt': False, 'emergency': True, 'kernel_panic': False,
+                                  'device_timeouts': 1, 'dependency_failures': 1, 'failed_units': 1,
+                                  'dracut_generator_error': True, 'mounts_seen': ['/boot', '/boot/efi', '/home']})
+        after = b'Kernel panic - not syncing: shell text\n'
+        stream = BytesIO(raw + b'private-host login: private-user\r\n' + after)
+        self.assertEqual(installer.boot_report(stream), dict(result, login_prompt=True))
+        self.assertEqual(stream.read(), after)
+        self.assertTrue(installer.boot_report(BytesIO(after))['kernel_panic'])
+
+    def test_boot_report_cli_is_read_only_and_never_claims_a_pass(self):
+        log = self.work / 'boot.serial.log'
+        raw = b'echo fedora login: example\n[  OK  ] Mounted home.mount - /home.'
+        log.write_bytes(raw)
+        with patch.object(installer, 'qmp', side_effect=AssertionError('Unexpected connection')), \
+                patch('sys.argv', ['vm_test.py', 'boot-report', str(log)]), patch('sys.stdout', new=StringIO()) as out:
+            installer.main()
+        self.assertFalse(any(json.loads(out.getvalue()).values()))
+        self.assertEqual(log.read_bytes(), raw)
+        self.assertEqual(list(self.work.iterdir()), [log])
+        self.assertTrue(installer.boot_report(BytesIO(b'fedora login: '))['login_prompt'])
+        self.assertFalse(installer.boot_report(BytesIO(b'fedora login:'))['login_prompt'])
+
     def test_qemu_is_offline_and_boot_has_no_iso(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'
         image = self.work / 'installer,lab.iso'

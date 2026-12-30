@@ -152,6 +152,16 @@ def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with
     return args
 
 
+def boot_log_name(work):
+    """Choose a fresh pair of logs under the guest lock, including after a failed start."""
+    attempt = 1
+    while True:
+        name = 'boot' if attempt == 1 else f'boot-{attempt}'
+        if not any(os.path.lexists(work / f'{name}.{suffix}.log') for suffix in ('serial', 'qemu')):
+            return name
+        attempt += 1
+
+
 @contextmanager
 def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_sampler=False,
           file_ram=False, accel='tcg'):
@@ -162,13 +172,15 @@ def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_
             raise RuntimeError(f'The test guest is already running in {work}') from None
         for name in (CONSOLE, MONITOR):
             (work / name).unlink(missing_ok=True)
+        if tag == 'boot':
+            tag = boot_log_name(work)
         log = f'{tag}.serial.log'
-        (work / log).unlink(missing_ok=True)
+        require(not os.path.lexists(work / log), f'Log already exists: {log}')
         command = qemu_command(image, memory, log, display, virgl=virgl, icount=icount,
                                with_sampler=with_sampler, file_ram=file_ram, accel=accel)
         print(f'QEMU accelerator: {accel}' + (' (instruction-counted clock)' if icount else ''), flush=True)
         try:
-            with (work / f'{tag}.qemu.log').open('wb') as diagnostics:
+            with (work / f'{tag}.qemu.log').open('xb') as diagnostics:
                 proc = sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=diagnostics, stderr=sp.STDOUT)
                 try:
                     if image is None:
@@ -275,6 +287,35 @@ def start_installed(work, proc):
 
 def serial_text(raw):
     return re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][ -~]', b'', raw)
+
+
+def boot_report(stream):
+    """Report observable events up to the first Fedora serial login prompt, without echoing the log."""
+    # An emergency startup may later mount all three filesystems and reach a login.
+    # Keep both sets of facts. Never include device UUIDs, account names or console input.
+    lines = []
+    prompt = False
+    for raw in stream:
+        text = serial_text(raw)
+        if re.search(rb'(?:^|\r)[a-zA-Z0-9_.-]+ login: ', text):
+            prompt = True
+            break
+        if text.endswith(b'\n'):
+            # A systemd progress redraw may precede the status on the same line.
+            lines.append(text.rstrip(b'\r\n').rsplit(b'\r', 1)[-1])
+    text = b'\n'.join(lines)
+    mounts = {'boot.mount': '/boot', 'boot-efi.mount': '/boot/efi', 'home.mount': '/home'}
+    return {
+        'login_prompt': prompt,
+        'mounts_seen': [path for unit, path in mounts.items()
+                        if f'[  OK  ] Mounted {unit} - {path}.'.encode() in lines],
+        'device_timeouts': sum(line.startswith(b'[ TIME ] Timed out waiting for device ') for line in lines),
+        'failed_units': sum(line.startswith(b'[FAILED] ') for line in lines),
+        'dependency_failures': sum(line.startswith(b'[DEPEND] Dependency failed for ') for line in lines),
+        'emergency': b'Reached target emergency.target' in text or b'You are in emergency mode.' in text,
+        'kernel_panic': b'Kernel panic - not syncing:' in text,
+        'dracut_generator_error': b"/dracut-crypt-generator' failed with exit status " in text,
+    }
 
 
 def check_planner_records(raw, outcome=PLANNER_REVIEWED):
@@ -736,6 +777,8 @@ def main():
     boot = actions.add_parser('boot', help='boot without the ISO')
     boot.add_argument('--with-sampler', action='store_true',
                       help='expose iso/measure.py read-only through QEMU firmware configuration')
+    report = actions.add_parser('boot-report', help='summarize a saved Fedora startup log through the first login prompt')
+    report.add_argument('log', type=Path, help='the boot serial log printed by the harness')
     review = actions.add_parser('check-writes', help='check writes before confirming installation')
     review.add_argument('--forma', action='store_true', help='review the VM plan in a bilingual Qt window')
     progress = actions.add_parser('progress', help='read the latest stage of a confirmed installation')
@@ -754,6 +797,13 @@ def main():
         parser.error('--virgl requires boot or install --with-planner and --display gtk or --display sdl')
     if args.action == 'corrupt':
         return corrupt(args.original, args.copy)
+    if args.action == 'boot-report':
+        try:
+            with args.log.open('rb') as stream:
+                print(json.dumps(boot_report(stream), sort_keys=True))
+            return
+        except OSError as error:
+            parser.exit(1, f'Cannot read boot log: {error}\n')
     work = args.work.resolve()
     if args.action == 'attach':
         return attach(work)

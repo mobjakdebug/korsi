@@ -708,9 +708,30 @@ The [host guide](../iso/README.md#first-login-guide) uses local text. The [windo
 
 The [first-boot procedure](../iso/README.md#measure-the-installed-guest) covers two separate boundaries. The host checks the drives QEMU actually opened while the guest CPUs are stopped. After login the guest compares the RPM database with the inventory from the build and checks the account, firmware, network interfaces, disk identities and mounted filesystems. The standalone storage sampler also works with other layouts.
 
-The 38 installer tests passed on the development host and in an isolated Fedora 45 root. The new tests include an extra ISO, a missing disk, a discard, a reversed disk identity, an extra interface, an unexpected mount, a changed RPM epoch and duplicate package records. Against the read-only Fedora desktop test root, the inventory check matched an independent sort of 504 RPM records, rejected the installer’s 494-package digest and left the RPM database unchanged. This root is a separate package test fixture. A live boot of the Anaconda target is still required.
+The 38 installer tests passed on the development host and in an isolated Fedora 45 root. The new tests include an extra ISO, a missing disk, a discard, a reversed disk identity, an extra interface, an unexpected mount, a changed RPM epoch and duplicate package records. Against the read-only Fedora desktop test root, the inventory check matched an independent sort of 504 RPM records, rejected the installer’s 494-package digest and left the RPM database unchanged. See the [first disk boot](#first-disk-boot) for the actual installed guest.
 
 **Settings recovery in isolation.** We overlaid the trial’s signed dev.3 application and runtime files read-only in that disconnected Fedora root. We called the [optional recovery check](../iso/README.md#measure-the-installed-guest) directly, separately from the UEFI test. Both runs restored Canvas, the named copy `کرسی۱` and the Lahaf Studio dock pin after truncating only the temporary test files. Each restored file and its recovery point matched the original backup byte for byte. We checked the three results through Korsi’s command line as well. The separate home’s original settings, Niri configuration, personal file and the RPM database were unchanged. Both temporary test homes were removed.
+
+### First disk boot
+
+**30 December 2026 · recovered after emergency mode.** QEMU 8.2.2 started the installed disk with its saved UEFI variables, two virtual CPUs, 2,048 MiB, multi-threaded TCG, a normal clock and GTK with VirGL on private Xvfb. The two-CPU host had no KVM and limited the guest scope to 128% of one CPU. Before firmware execution we checked both disk attachments, the absence of the ISO and all ten zero write and discard counters. Linux `7.2.11-300.fc45.x86_64` booted from the target, mounted its Btrfs root and loaded SELinux policy.
+
+**Device timeouts.** The guest journal showed four device timeouts at 184.8–185.7 seconds and emergency mode at 188.0 seconds. `/home`, `/boot`, `/boot/efi` and zram were affected. The root account was locked. At the explicit **Press Enter to continue** prompt we pressed Enter once. The installed system’s udev service started at 293.6 seconds. All three mounts succeeded by 327.7 seconds; zram activated too. We changed no UUID, mount option, boot parameter or account. Systemd reported a 45-second default device timeout. Its 418.493-second total included recovery and manual input. This is a failed unattended startup. The cause still needs a controlled repeat.
+
+**Checking the record.** The [boot report](../iso/README.md#check-a-boot-log) found four timeouts, nine dependency failures and emergency mode both before continuing and at the first serial login prompt. Only the second report showed all three mounts and the prompt. An initial parser missed two mount messages after a cursor redraw. We checked the corrected counts against the original escape sequences. The reports were unchanged after sign-in. SHA-256 of the 98,676-byte prefix before continuing: `08bd266116d6cf959a11e90e8764ec2a598f9b2e63a268d98797eb4832161d86`. Through the first login prompt: 112,143 bytes, `75b299e06e5a56c3088d3417b9b3904deed64dcad5e9a3a20ca5360b37648d47`.
+
+**Separate early warning.** `dracut-crypt-generator` exited with status 2 before the root mount. We compared the generator, libraries and utility with signed `dracut-111-4.fc45` records. In a disconnected namespace with Fedora’s shell and the guest kernel command line, the generator failed on the top-level `return` at line 28 when `/etc/crypttab` was absent and succeeded with an empty file. A temporary copy with [the upstream change](https://github.com/dracut-ng/dracut/commit/fbb7270edcf9fbc1c60959dc35e532dfe5c382b8) succeeded in both cases. See [the Arch report](https://github.com/dracut-ng/dracut/issues/2490). The guest and RPMs remain unchanged. This reproduction does not explain the later device timeouts or test encrypted storage.
+
+**After serial login.** We signed in as the local administrator, loaded `qemu_fw_cfg` with `sudo`, and compared the sampler with the host (`c4bd0830e625e22c804b3764ed2a74ae4feef5d8bba466143139e82f1a59a06c`). Running `--first-boot` with `--check-recovery` as the regular user verified UEFI, wheel membership, loopback only, no optical drive, both disk identities, all 494 installed RPM records and their inventory digest. The installed Korsi tools restored Canvas, `کرسی۱` and the dock pins in a temporary home. The user’s own Korsi configuration directory remained absent. SELinux was enforcing. `systemctl is-system-running` reported `running` after recovery.
+
+| Filesystem | Mounts | Used bytes, first reading |
+| --- | --- | ---: |
+| `/dev/vda3` Btrfs | `/`, `/home` | 917,868,544 |
+| `/dev/vda2` ext4 | `/boot` | 93,736,960 |
+| `/dev/vda1` FAT | `/boot/efi` | 8,294,400 |
+| **Count each device once** | | **1,019,899,904** |
+
+`df -B1` and `lsblk` confirmed the allocation and mount layout. The preservation disk was unmounted. Btrfs uses zstd compression. These figures describe this installed VM before desktop use. Compare with the distinct [package and image sizes](#image-and-package-measurements).
 
 ### Payload source review
 
