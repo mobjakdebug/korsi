@@ -9,6 +9,8 @@ rootpw --lock
 selinux --enforcing
 firewall --enabled
 firstboot --disable
+# Fedora 45 presets prefer kmsconvt, which the offline package set omits.
+services --enabled=getty@tty1.service
 shutdown
 
 %packages --nocore --exclude-weakdeps
@@ -64,6 +66,10 @@ comm --check-order -3 /run/install/repo/packages.txt "$work/inventory" > "$work/
 if [ -s "$work/diff" ]; then
     echo 'The installed RPM inventory differs from the pinned repository.' >&2
     cat "$work/diff" >&2
+    exit 1
+fi
+if ! state=$(systemctl --root=/mnt/sysroot is-enabled getty@tty1.service) || [[ $state != enabled ]]; then
+    echo 'Expected a persistent local login on tty1.' >&2
     exit 1
 fi
 echo KORSI_INSTALLATION_VERIFIED | tee /dev/console

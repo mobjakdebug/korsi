@@ -130,6 +130,12 @@ class InstallerTest(unittest.TestCase):
         extra = (image.HERE / 'planner.ks').read_text().rstrip()
         forma = (self.work / 'forma.ks').read_text()
         self.assertEqual(forma.replace(extra + '\n\n', ''), script)
+        for variant in (script, forma):
+            config = variant.split('%packages')[0].splitlines()
+            self.assertEqual([line for line in config if line.startswith('services ')],
+                             ['services --enabled=getty@tty1.service'])
+            self.assertIn('rootpw --lock', config)
+            self.assertNotIn('autologin', variant)
         self.assertLess(forma.index('KORSI_MEDIA_VERIFIED'), forma.index('KORSI_PLANNER_STARTED'))
         self.assertLess(forma.index('KORSI_PLANNER_REVIEWED'), forma.index('%post '))
         self.assertIn('--erroronfail', extra.splitlines()[0])
@@ -1467,6 +1473,31 @@ class InstallerTest(unittest.TestCase):
             command, _, body = config.split(f'%{section} ', 1)[1].partition('\n')
             self.assertIn('--erroronfail', command)
             sp.run(['bash', '-n'], input=body.split('%end', 1)[0], text=True, check=True)
+
+    def test_installation_marker_requires_a_persistent_login_in_the_target(self):
+        post = (image.HERE / 'kickstart.ks').read_text().split('%post ', 1)[1].split('%end')[0]
+        # Run the actual post script with a matching inventory and a fake systemctl.
+        script = post.split('\n', 1)[1].replace('/run/korsi-inventory.', './korsi-inventory.')
+        script = script.replace('/run/install/repo/packages.txt', 'packages.txt').replace('/dev/console', 'console')
+        (self.work / 'packages.txt').write_text('example.x86_64 1-1\n')
+        functions = ('chroot() { cat packages.txt; }\n'
+                     'systemctl() { echo "$*" > args; echo "$unit_state"; return "$status"; }\n')
+        for state, status in [('disabled', 1), ('not-found', 4), ('enabled-runtime', 0),
+                              ('static', 0), ('enabled', 1), ('enabled', 0)]:
+            with self.subTest(state=state, status=status):
+                console = self.work / 'console'
+                console.unlink(missing_ok=True)
+                result = sp.run(['bash', '-c', functions + script], cwd=self.work, capture_output=True,
+                                env=dict(os.environ, unit_state=state, status=str(status)))
+                self.assertEqual((self.work / 'args').read_text().strip(),
+                                 '--root=/mnt/sysroot is-enabled getty@tty1.service')
+                if (state, status) == ('enabled', 0):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(console.read_bytes(), installer.INSTALLATION_VERIFIED + b'\n')
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b'persistent local login', result.stderr)
+                    self.assertFalse(console.exists())
 
     def test_markers_match_complete_lines(self):
         log = self.work / 'serial.log'

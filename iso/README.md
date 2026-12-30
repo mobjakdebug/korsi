@@ -389,6 +389,8 @@ rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' |
 
 Compare the digest with `sha256sum "$cache/installer-a/packages.txt"` on the host. For the full lab test, follow the [measurement procedure](#measure-the-installed-guest) before launching applications.
 
+**No login on the VM display?** Check the [boot log](#check-a-boot-log) for emergency mode first. The original serial installation also left the local console inactive. On that older disposable VM, sign in on the serial console and check `systemctl status getty@tty1.service`. If the machine reached `multi-user.target`, the unit is installed but disabled and nothing else owns tty1, `sudo systemctl start getty@tty1.service` starts a local password prompt for this boot. New [Kickstarts](kickstart.ks) request a persistent tty1 login and check it before reporting success. This applies only to the lab’s console-only package set. [Test evidence](../docs/testing.md#local-console-login)
+
 ### Check a boot log
 
 `boot` prints the current serial log path. A second boot keeps the first pair of logs and uses `boot-2.serial.log` and `boot-2.qemu.log`, then `boot-3` and so on. Keep these files private: they can contain console input, identifying details and device paths. To inspect a saved or current log without connecting to QEMU:

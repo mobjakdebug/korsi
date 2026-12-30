@@ -17,9 +17,10 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5d. Handle the actual serial redraw before the final inventory message. Recheck the untouched log, host exit, disk evidence and package records before removing the ISO.
 - [x] 5e. Boot without the ISO, test local login, verify the installed system and exercise recovery. The first attempt needed manual recovery; keep unattended boot open.
 - [x] 5e.1. Preserve each boot log and flag startup failures even if the guest reaches a login prompt later. Replay the first attempt and test the reports without a VM.
-- [ ] 5e.2. Make the local tty1 login available on a fresh install. Check both Kickstarts with the pinned Fedora installer and compare the actual systemd units with the signed RPMs.
+- [x] 5e.2. Request and verify the tty1 login in both Kickstarts. Check Fedora’s installer task against disposable roots and compare the installed systemd units with the signed RPMs.
 - [ ] 5e.3. After a controlled shutdown, repeat the detached boot. Distinguish an uninterrupted startup from a recovery or a boot with different clock settings.
 - [ ] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
+- [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
 ## 1. Starting point · 30 December 2026
@@ -125,3 +126,11 @@ The separate Parch installer [builds fstab](https://github.com/parchlinux/parch-
 **Checked in the installed guest.** We authenticated on the serial console. Both the guest sampler and a separate `rpm` query matched all 494 packages. `rpm -V` passed for Korsi and Quickshell. Recovery of the design, library and dock passed. `df` confirmed 1,019,899,904 bytes used. `findmnt` showed `root` and `home` on the same Btrfs partition. The only installed Wayland session was Niri. There was no `install`, `install-user` or `liveuser` account.
 
 **Plan review.** The VGA console had no login. Fedora disabled the traditional getty and this image lacks its replacement. Starting `getty@tty1.service` once on the disposable machine produced a password prompt and a local session on seat0. Fix this before a second boot, without changing Fedora’s global presets, enabling automatic login or adding packages. Exercise the installed desktop on the recovered system while preparing the fix.
+
+## 5e.2. A local login on tty1
+
+**Research.** Parch [removes three live login overrides](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/shellprocess-remove-livecd.conf). Its [Calamares service list](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/services-systemd.conf) also sets services in the target. Fedora’s [serial console generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) and [local getty](https://github.com/systemd/systemd/blob/v262/units/getty@.service.in) are separate. Only the local one needed enabling on this package set.
+
+**Checked.** GitHub `main` matched `f4a7774a6b91`. Five files in the installed VM matched signed Fedora RPMs. The [two generated Kickstarts](testing.md#local-console-login) passed F45 parsing. Anaconda enabled the local login twice on each temporary root with exactly the links observed when we enabled it on the installed guest. The final script refused to report success with a disabled login. The real installation replay, both GRUB menus, 107 Python tests, 21 Qt checks and six host window cases passed in 21.8 seconds.
+
+**Plan review.** Finish the graphical test on this boot, then shut down and use the same disk and UEFI variables for 5e.3. This will test the manually enabled service across a restart. Keep 5g open until a new installation has exercised the updated scripts end to end. The original installation transcript predates the tty1 check.
