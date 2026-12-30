@@ -166,9 +166,10 @@ def candidates(index, names):
 
 def write_report(out, files, contents, index):
     names = {'/' + name for archive in contents.values() for name in archive}
-    # Both pinned archives use lib -> usr/lib. The Fedora kernel RPMs list
-    # /lib/modules instead. Keep a visible record of each alternate spelling.
-    aliases = {name: name.removeprefix('/usr') for name in names if name.startswith('/usr/lib/modules/')}
+    # Both pinned archives use lib -> usr/lib. Some kernel and firmware RPMs
+    # record /lib paths. Only fall back when no exact candidate exists.
+    aliases = {name: name.removeprefix('/usr') for name in names
+               if name.startswith(('/usr/lib/modules/', '/usr/lib/firmware/'))}
     names.update(aliases.values())
     matches, info = candidates(index, names)
     report = {'scope': 'Fedora boot inputs only; archive paths suggest candidates, not verified ownership',

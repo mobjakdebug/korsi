@@ -17,12 +17,12 @@
   },
   "boot": {
     "files": "377df5796cf9ae14a9d55f7e0b75137117ce14fe8324a0fa8c23bf17ec99da4d",
-    "inventory": "aa67c36dc1b80d7cfb5ef44fc04976e9fbb7ebbc8cfb796410debce9a0627203",
+    "inventory": "e23f07ef41ef2fbe0a741e2e6cfa986bd192273bd335d09e0c704179556da061",
     "stage2": "10bfd89e8b09785197692da45aeb745d042f443a193c9f646565b275f5aa853c",
     "initramfs": "9660b6b253ac5864fd4e5b66d7d2d2c28d8b164e8a60a66d17de00b7249a75d4",
     "firmware": {
-      "stage2": "fe09e972167b888d5648a03d940adfe83ad9e71e6de76924a3fdc76498a84b69",
-      "initramfs": "31545ec93ba6449afa170ad80019fb5cfe1d9f0cadce1b72a03751f5fb2ddc5f"
+      "stage2": "14ea62d3e2d06341fb81c2ecaddf86d15cee0c08606c7004e8afe65c33f8aac8",
+      "initramfs": "50fad2aed685847960fc53abbfdad983c3deb8fa86dfb73e803fe519904bac74"
     },
     "cdboot": {
       "location": "Packages/g/grub2-efi-x64-cdboot-2.12-81.fc45.x86_64.rpm",

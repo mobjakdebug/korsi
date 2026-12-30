@@ -231,7 +231,7 @@ python3 -B iso/boot_inventory.py --cache "$cache" --previous-media /path/to/old.
 Either command can use either boot input. Omit `--fetch-cdboot` to forbid downloads. The tool verifies the media, each boot file’s size and digest as a set, and the two lists of archive paths and file types. Read the reports separately:
 
 - `boot.json`: digests of all ten files, five `rpm_match` records based on file checksums in signed Fedora RPMs, and a lookup table for the candidate packages below. Fedora ships a distinct CD build of GRUB.
-- `initramfs.tsv` and `stage2.tsv`: one row per regular file or symlink, with possible Fedora packages based on paths. The `rpm_path` column makes `/usr/lib/modules` → `/lib/modules` lookups visible. Blank rows in the candidate column and multiple matches need investigation. Even a single path match needs a content check before assigning ownership or licensing terms.
+- `initramfs.tsv` and `stage2.tsv`: one row per regular file or symlink, with possible Fedora packages based on paths. `path` preserves the archive name. If that name has no candidates and the archive contains `lib → usr/lib`, the tool also looks under `/lib/modules` or `/lib/firmware` for the corresponding `/usr/lib` path. `rpm_path` records the spelling used. Blank rows in the candidate column and multiple matches need investigation. Even a single path match needs a content check before assigning ownership or licensing terms.
 
 See the [boot inventory results](../docs/testing.md#fedora-boot-inputs) for the limits of the path search. You can use the same reports to check file contents and look up source RPMs.
 
@@ -269,6 +269,16 @@ python3 -c 'import json; print(json.load(open("build/firmware.json"))["summary"]
 - **Hardware after reboot:** `rpms` shows which candidate RPMs are in the payload by exact digest. `summary.packages` totals compressed and logical installed bytes of the absent candidates, counting each once across both archives. This estimate excludes dependencies, media overhead and packages with no matching archive path. The VM list disables weak dependencies.
 - **Origin and terms:** find a path in `archives.stage2` or `archives.initramfs`. `whence` records the line, section and any `.xz` or `.zst` suffix removed for lookup. Read the lines in `build/rpm-notices/files/<whence.sha256>`. Follow `whence.sections` to **all** the section’s license lines. `whence.references` maps companion filenames to their verified notice digests. Read inline terms too.
 - **Review separately:** `listed` means the name and type agree, including the target text for a link. Investigate missing or ambiguous names, changed types or targets, compressed raw files and sections with multiple license lines. See `boot_compare.py` for actual RPM content comparisons. [Results and caveats](../docs/testing.md#installer-firmware)
+
+If your reports predate the firmware path correction, regenerate the inventory and content tables in new directories. To check the [25 alternate paths](../docs/testing.md#firmware-outside-whence), add these three `--fetch` arguments to the **same** `boot_compare.py` command (647,170 bytes total if absent):
+
+```sh
+python3 -B iso/boot_compare.py --cache "$cache" \
+  --fetch atmel-firmware-1.3-38.fc45.noarch.rpm --fetch b43-openfwwf-5.2-49.fc45.noarch.rpm \
+  --fetch spacemit-firmware-20240829-6.fc45.noarch.rpm build/boot-review build/boot-content-fw
+```
+
+Check `matches` for the firmware and `/usr/share/licenses/` entries in `stage2.tsv`. The firmware report pins both spellings and the candidate names, so its results remain stable as the set of downloaded RPMs grows. Downloading candidates only changes which contents can be compared.
 
 ### Include possible boot sources
 

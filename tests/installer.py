@@ -536,6 +536,23 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('/usr/lib/modules/core.ko\tfile\t/lib/modules/core.ko\tkernel.rpm',
                       (out / 'stage2.tsv').read_text())
 
+    def test_firmware_lib_alias_requires_verified_link_and_prefers_the_direct_spelling(self):
+        files = {'usr/lib/firmware/a': '-', 'usr/lib/firmware/b': '-', 'usr/lib/other': '-'}
+        matches = {'/lib/firmware/a': {'a'}, '/lib/firmware/b': {'a'}, '/usr/lib/firmware/b': {'b'}}
+        info = {'a': {'rpm': 'old.rpm'}, 'b': {'rpm': 'new.rpm'}}
+        with patch.object(boot, 'candidates', return_value=(matches, info)) as find:
+            report = boot.write_report(self.work / 'inventory', {}, {'stage2': dict(files, lib='l'),
+                                                                     'initramfs': files}, {})
+        names = find.call_args.args[1]
+        self.assertIn('/lib/firmware/a', names)
+        self.assertNotIn('/lib/other', names)
+        self.assertEqual(report['stage2']['via_lib'], 1)
+        self.assertEqual(report['initramfs']['via_lib'], 0)
+        for kind in report:
+            table = (self.work / 'inventory' / (kind + '.tsv')).read_text()
+            self.assertIn('/usr/lib/firmware/b\tfile\t/usr/lib/firmware/b\tnew.rpm', table)
+            self.assertEqual('/usr/lib/firmware/a\tfile\t/lib/firmware/a\told.rpm' in table, kind == 'stage2')
+
     def test_squashfs_comparison_consumes_file_bytes_and_preserves_literal_links(self):
         data = (b'/ D 1 555 0 0\nlib S 1 777 0 0 usr/lib\nusr/lib/boot\\ file R 1 644 0 0 3 0 0\n'
                 b'usr/lib/copy L usr/lib/boot\\ file\nusr/lib/empty R 1 644 0 0 0 3 0\n'
@@ -1217,15 +1234,17 @@ class InstallerTest(unittest.TestCase):
         table = self.work / 'stage2.tsv'
         prefix = 'path\ttype\tsha256_or_link\trpm_path\tmatches\tdifferent\tno_digest\tuncached\n'
         path = '/usr/lib/firmware/chip A.xz'
-        sha = hashlib.sha256(f'{path}\tsymlink\tA.xz\ta.rpm b.rpm\n'.encode()).hexdigest()
-        row = f'{path}\tsymlink\tA.xz\t{path}\t'
+        lookup = path.removeprefix('/usr')
+        sha = hashlib.sha256(f'{path}\tsymlink\tA.xz\t{lookup}\ta.rpm b.rpm\n'.encode()).hexdigest()
+        row = f'{path}\tsymlink\tA.xz\t{lookup}\t'
         for columns in ('b.rpm\t\t\ta.rpm', 'a.rpm b.rpm\t\t\t', '\ta.rpm\tb.rpm\t'):
             table.write_text(prefix + row + columns + '\n')
             self.assertEqual(firmware.firmware_rows(table, sha), {
-                path: {'type': 'symlink', 'sha256_or_link': 'A.xz', 'candidates': ['a.rpm', 'b.rpm']}})
+                path: {'type': 'symlink', 'sha256_or_link': 'A.xz', 'rpm_path': lookup, 'candidates': ['a.rpm', 'b.rpm']}})
         full = row + 'b.rpm\t\t\ta.rpm\n'
         for change in ('', full * 2, full.replace('b.rpm', 'c.rpm'), full.replace('b.rpm', 'a.rpm'),
-                       full.replace('A.xz', 'B.xz'), full.replace('symlink', 'file')):
+                       full.replace('A.xz', 'B.xz'), full.replace('symlink', 'file'),
+                       full.replace(f'\t{lookup}\t', f'\t{path}\t')):
             table.write_text(prefix + change)
             with self.assertRaises(ValueError):
                 firmware.firmware_rows(table, sha)

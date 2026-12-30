@@ -32,8 +32,9 @@ def firmware_rows(table, expected):
             kind, value = row['type'], row['sha256_or_link']
             names = sorted(name for k in ('matches', 'different', 'no_digest', 'uncached') for name in row[k].split())
             require(path not in rows and len(set(names)) == len(names), f'Duplicate firmware record: {path}')
-            digest.update(f"{path}\t{kind}\t{value}\t{' '.join(names)}\n".encode())
-            rows[path] = {'type': kind, 'sha256_or_link': value, 'candidates': names}
+            lookup = row['rpm_path']
+            digest.update(f"{path}\t{kind}\t{value}\t{lookup}\t{' '.join(names)}\n".encode())
+            rows[path] = {'type': kind, 'sha256_or_link': value, 'rpm_path': lookup, 'candidates': names}
     require(digest.hexdigest() == expected, f'Unexpected firmware records: {table}')
     return rows
 
