@@ -4,6 +4,8 @@ This experimental image targets a **disposable x86-64 UEFI VM**. It uses Fedora'
 
 **Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
 
+**VM only.** The test package list omits device firmware for many Wi-Fi adapters and graphics cards. Hardware that works in the installer may stop working after the first reboot. [Check the firmware inventory](#check-installer-firmware).
+
 ## Quick installer checks
 
 Run `./tools/check.sh installer` after changing the boot menu, Forma screens or installation checks. It uses Python and [Qt Quick Test or PySide6](../docs/testing.md#routine-checks), runs offline and has a 60-second limit. It needs no ISO, disk images or VM. Add `--windows` for the PySide6 host window tests.
@@ -38,7 +40,9 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 <div dir="rtl" lang="fa">
 
-این نسخه فقط برای آزمایش در ماشین مجازی است. در منوی آغازین، گزینهٔ سوم، **Before you install**، راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
+این نسخه فقط برای آزمایش در ماشین مجازی است. بسته‌های میان‌افزار بسیاری از کارت‌های وای‌فای و گرافیک در سیستم نصب‌شده وجود ندارند. ممکن است دستگاهی که در محیط نصب کار می‌کند، پس از راه‌اندازی دوباره کار نکند. [بررسی میان‌افزار](#check-installer-firmware)
+
+در منوی آغازین، گزینهٔ **Before you install** راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
 
 برای [تمرین بازبینی نصب](#review-the-disks-in-forma) با داده‌های نمونه، روی میزبان دستور `python3 -IB iso/review.py` را با پایتون مجهز به PySide6 اجرا کنید. با **Ctrl+L** زبان را تغییر دهید. این پیش‌نمایش به دیسک‌های واقعی یا ماشین مجازی دسترسی ندارد.
 
@@ -252,6 +256,19 @@ Add `--previous-media /path/to/old.iso` to use the pinned lab ISO. By default th
 - `unlisted`: no candidate from the Fedora file lists. Generated configuration and installer-specific modifications need manual review.
 
 The firmware counts cover paths under `/usr/lib/firmware/` in each archive. The same file can appear in both. A content match covers the file bytes or symlink text; it does not establish permission to redistribute that file.
+
+### Check installer firmware
+
+[firmware.py](firmware.py) uses the two archive tables above, the [RPM notices](#collect-rpm-notices-offline), `zstd` and cached Fedora release metadata. It reads them offline without accessing devices, downloading packages or changing the image.
+
+```sh
+python3 -B iso/firmware.py --cache "$cache" build/boot-content build/rpm-notices > build/firmware.json
+python3 -c 'import json; print(json.load(open("build/firmware.json"))["summary"])'
+```
+
+- **Hardware after reboot:** `rpms` shows which candidate RPMs are in the payload by exact digest. `summary.packages` totals compressed and logical installed bytes of the absent candidates, counting each once across both archives. This estimate excludes dependencies, media overhead and packages with no matching archive path. The VM list disables weak dependencies.
+- **Origin and terms:** find a path in `archives.stage2` or `archives.initramfs`. `whence` records the line, section and any `.xz` or `.zst` suffix removed for lookup. Read the lines in `build/rpm-notices/files/<whence.sha256>`. Follow `whence.sections` to **all** the section’s license lines. `whence.references` maps companion filenames to their verified notice digests. Read inline terms too.
+- **Review separately:** `listed` means the name and type agree, including the target text for a link. Investigate missing or ambiguous names, changed types or targets, compressed raw files and sections with multiple license lines. See `boot_compare.py` for actual RPM content comparisons. [Results and caveats](../docs/testing.md#installer-firmware)
 
 ### Include possible boot sources
 

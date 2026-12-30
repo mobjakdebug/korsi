@@ -28,6 +28,8 @@
 - [x] **Check archive contents.** [Compare files and symlink targets](../iso/README.md#compare-files-inside-the-boot-archives) with signed Fedora RPM headers. [List possible boot sources](../iso/README.md#include-possible-boot-sources) separately from installed binaries.
 - [x] **Collect payload notices offline.** [Verify the notice files](testing.md#payload-notices) and identify source packages needing a separate search.
 - [x] **Search the sources for notices.** Check the [21 groups and shim build input](testing.md#source-notice-review). Keep filename candidates, header hints and unresolved cases separate.
+- [x] **Compare installer and payload firmware.** [Look up firmware names and vendor notices](../iso/README.md#check-installer-firmware) and estimate the size of missing device packages.
+- [ ] **Test hardware support after reboot.** Choose and test an offline way to supply [missing Wi-Fi, graphics and other firmware](testing.md#installer-firmware). Keep the current image limited to disposable VMs.
 - [ ] **Finish the distribution review.** Verify the remaining 338 Fedora payload source RPMs, review notices and firmware terms, resolve outstanding archive paths and prepare the corresponding source offer.
 - [ ] **Experimental download.** Publish a pre-1.0 ISO only after installation, boot and recovery pass and the [license, matching sources, firmware, notices, trademarks and signing review](../THIRD_PARTY.md#local-installer-image) is complete.
 

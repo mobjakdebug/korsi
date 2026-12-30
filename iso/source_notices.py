@@ -12,7 +12,7 @@ import tempfile
 
 from image import DEFAULT_CACHE, ENV
 from inputs import require
-from notices import report, write_index
+from notices import fedora_records, report, write_index
 from sources import LOCAL, PINS, fedora_sources, plan, read_payload
 
 
@@ -27,9 +27,7 @@ def groups(info, payload, index):
     """Reconstruct the gaps from the pinned Fedora records, independent of the lab signing key."""
     rows = {row['name.arch']: row for row in payload}
     records = index['binaries']
-    fedora = {name: records[name] for name in rows if name not in LOCAL}
-    require(hashlib.sha256(json.dumps(fedora, sort_keys=True).encode()).hexdigest() == PINS['fedora_notice_records'],
-            'Unexpected Fedora notice records')
+    fedora_records(index)
     expected = report(info, rows, {name: records[name]['notices'] for name in rows})
     require(index == expected, 'Notice report differs from the installer or its package records')
     return expected['sources_without_entries']

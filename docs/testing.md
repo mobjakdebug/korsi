@@ -778,6 +778,23 @@ RPM 4.18.2 and a disconnected Fedora 45 root with RPM 6.1 produced identical ind
 
 These are leads for human review. For example, CMake includes a file named `License.cmake` while the image includes only `cmake-filesystem`. The shim packaging spec declares `BSD-3-Clause` and the supplementary source spec declares `BSD-2-Clause AND OpenSSL`. Check which notices and sources apply to the shipped EFI files. We have not rebuilt those files or established correspondence to the signed binaries.
 
+### Installer firmware
+
+The [firmware report](../iso/README.md#check-installer-firmware) identified a first-boot risk. The Fedora installer archives include firmware names from **22 candidate RPMs**. The test installation contains just two of those exact packages, `linux-firmware` and `wireless-regdb`. It also contains `linux-firmware-whence` for documentation. The [Kickstart](../iso/kickstart.ks) excludes weak dependencies. The signed `linux-firmware` header recommends 13 other packages, including graphics, audio, Wi-Fi and AMD CPU microcode. None of those recommendations are in the 494-package list.
+
+The 20 absent candidates total **372,437,618 compressed bytes** and 376,868,611 logical installed bytes. The Intel, AMD and NVIDIA GPU packages alone total 146,489,435 compressed bytes. Four Intel Wi-Fi packages (`iwlegacy`, `iwlwifi-dvm`, `iwlwifi-mld`, `iwlwifi-mvm`, each with the `-firmware` suffix) total 90,458,067 bytes. Adding all 20 RPMs to the [Forma image](#forma-to-anaconda) would already exceed the proposed 2 GB target by simple addition. These are release metadata sizes. No device was probed or tested.
+
+| Archive | Firmware entries | Name and type agree | Type differs | Absent from WHENCE | Multiple license lines¹ | No RPM path candidate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Installer runtime | 4,297 | 3,711 | 559 | 27 | 483 | 25 |
+| Initramfs | 1,587 | 1,337 | 248 | 2 | 21 | 0 |
+
+¹ A separate count among unique name matches, including those with a different type. All 1,586 shared paths had identical bytes or link targets across the two archives. `phanfw.bin.xz` appeared only in the initramfs. In every type difference a WHENCE `File` appeared as a symlink. `regulatory.db` and its signature matched the separate `wireless-regdb` RPM in both archives. The other 25 unlisted paths need further checks: 21 Atmel files, three `b43-open` files and `esos.elf`.
+
+We used the signed `linux-firmware-whence-20260916-1.fc45.noarch.rpm` record for `WHENCE` (474,322 bytes, SHA-256 `9350832c1e9afc35df50fa8b9793b31d60d78ef963152eec903fc0dbc6b4a559`). It contains 4,495 `File`, 107 `RawFile` and 2,419 `Link` entries. Thirteen of 259 sections contained multiple license lines. We verified all 130 distinct companion files named by `See … for details` against the [binary notices](#payload-notices). Eighteen license lines had no such reference. A filename match leaves the contents and terms for each device to be checked separately.
+
+An independent reader compared every entry against the earlier SquashFS and cpio readback, original RPM candidates, Fedora lock, metadata and `WHENCE` line numbers. The reader initially counted an extra space before an NVIDIA link arrow as part of its name. Trimming delimiter whitespace fixed the comparison. The report pins the archive paths, types, digests or link text and sorted candidate names. It deliberately ignores changes in cache availability. SHA-256 of `firmware.json`: `6bb1c28a701c6a312a094a58179a3d05b83afa40fd8fc3d0327eddd441d827c3`.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

@@ -13,7 +13,7 @@ import tempfile
 
 from image import DEFAULT_CACHE, ENV, cached_packages, rpm_headers, run, stage_korsi
 from inputs import digest, key, require
-from sources import read_payload
+from sources import LOCAL, PINS, read_payload
 
 
 RPMFILE_LICENSE = 1 << 7
@@ -122,6 +122,14 @@ def report(info, rows, selected):
                'unique_files': len(unique), 'unique_bytes': sum(unique.values())}
     return {'inventory': info['inventory'], 'iso': info['iso'], 'korsi_key': info['korsi_key'],
             'summary': summary, 'sources_without_entries': gaps, 'binaries': binaries}
+
+
+def fedora_records(index):
+    """Verify the Fedora portion independently of the two locally signed RPMs."""
+    records = {name: row for name, row in index['binaries'].items() if name not in LOCAL}
+    require(hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest() == PINS['fedora_notice_records'],
+            'Unexpected Fedora notice records')
+    return records
 
 
 def write_index(out, filename, result):

@@ -21,6 +21,7 @@ from xml.etree import ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'iso'))
 import boot_compare as compare
 import boot_inventory as boot
+import firmware
 import guest
 import image
 import image_inputs
@@ -1211,6 +1212,98 @@ class InstallerTest(unittest.TestCase):
                 sources.plan(self.work, wanted, True)
             obtain.assert_not_called()
             decompress.assert_not_called()
+
+    def test_firmware_rows_pin_archive_data_and_candidate_names_independently_of_cache(self):
+        table = self.work / 'stage2.tsv'
+        prefix = 'path\ttype\tsha256_or_link\trpm_path\tmatches\tdifferent\tno_digest\tuncached\n'
+        path = '/usr/lib/firmware/chip A.xz'
+        sha = hashlib.sha256(f'{path}\tsymlink\tA.xz\ta.rpm b.rpm\n'.encode()).hexdigest()
+        row = f'{path}\tsymlink\tA.xz\t{path}\t'
+        for columns in ('b.rpm\t\t\ta.rpm', 'a.rpm b.rpm\t\t\t', '\ta.rpm\tb.rpm\t'):
+            table.write_text(prefix + row + columns + '\n')
+            self.assertEqual(firmware.firmware_rows(table, sha), {
+                path: {'type': 'symlink', 'sha256_or_link': 'A.xz', 'candidates': ['a.rpm', 'b.rpm']}})
+        full = row + 'b.rpm\t\t\ta.rpm\n'
+        for change in ('', full * 2, full.replace('b.rpm', 'c.rpm'), full.replace('b.rpm', 'a.rpm'),
+                       full.replace('A.xz', 'B.xz'), full.replace('symlink', 'file')):
+            table.write_text(prefix + change)
+            with self.assertRaises(ValueError):
+                firmware.firmware_rows(table, sha)
+
+    def test_whence_keeps_whole_sections_and_both_spellings_without_assigning_one_license(self):
+        text = ('WHENCE\n-----------\nDriver: one\nDriver: two\nFile: "chip A.bin"\n'
+                'Licence: See A, B and C for details.\nLink: chip\\ B.bin -> "chip A.bin"\n'
+                'License: Inline terms\n-----------\nDriver: three\nRawFile: ucode.bin\n')
+        sections, entries = firmware.whence(text)
+        self.assertEqual(sections[3], {'drivers': [3, 4], 'terms': [
+            {'line': 6, 'references': ['A', 'B', 'C']}, {'line': 8, 'references': []}]})
+        self.assertEqual(entries['chip B.bin'][0]['target'], 'chip A.bin')
+        rows = {firmware.PREFIX + 'chip A.bin.xz': {'type': 'file', 'candidates': ['one.rpm']},
+                firmware.PREFIX + 'chip B.bin.xz': {'type': 'symlink', 'sha256_or_link': 'chip A.bin.xz',
+                                                    'candidates': []},
+                firmware.PREFIX + 'ucode.bin': {'type': 'file', 'candidates': []},
+                firmware.PREFIX + 'unknown': {'type': 'file', 'candidates': []}}
+        result = firmware.annotate(rows, entries, sections)
+        self.assertEqual(result['names'], {'listed': 3, 'unlisted': 1})
+        self.assertEqual(result['section_terms_for_unique_names'], {'multiple': 2, 'none': 1})
+        self.assertEqual(result['without_rpm_candidate'], 3)
+        self.assertEqual(rows[firmware.PREFIX + 'chip B.bin.xz']['whence'][0]['suffix'], '.xz')
+        for bad in ('', 'File: a', 'Driver: test\nLink: a => b', 'Driver: test\nFile: name with spaces',
+                    'Driver: test\n-----------\nLicence: MIT\nFile: abc'):
+            with self.assertRaises(ValueError):
+                firmware.whence(bad)
+
+    def test_whence_keeps_ambiguous_names_and_link_disagreements_visible(self):
+        _, entries = firmware.whence('Driver: a\nFile: a\nFile: a.xz\nFile: b\nFile: b\nRawFile: c\n'
+                                     'Link: ll -> ../dest\nFile: d\nLicense: inline')
+        file = {'type': 'file'}
+        link = {'type': 'symlink', 'sha256_or_link': '../dest.xz'}
+        for name, row, status, count in [('a.xz', file, 'ambiguous_name', 2), ('b', file, 'ambiguous_name', 2),
+                                         ('c.zst', file, 'compressed_raw_file', 1), ('d', link, 'different_type', 1),
+                                         ('ll', link, 'different_target', 1), ('ll.xz', link, 'listed', 1),
+                                         ('ll', file, 'different_type', 1), ('d.xz.xz', file, 'unlisted', 0)]:
+            actual, found = firmware.lookup(name, row, entries)
+            self.assertEqual((actual, len(found)), (status, count))
+
+    def test_firmware_license_text_requires_matching_bytes_and_skips_unresolved_names(self):
+        files = self.work / 'files'
+        files.mkdir()
+        def put(data):
+            sha = hashlib.sha256(data).hexdigest()
+            (files / sha).write_bytes(data)
+            return {'sha256': sha, 'bytes': len(data)}
+        whence = put(b'Driver: sample\nFile: sample\nLicence: See A and B for details.\n')
+        notice = put(b'abc')
+        payload = {'linux-firmware-whence.noarch': {'notices': {'/usr/share/licenses/linux-firmware-whence/WHENCE': whence}},
+                   'linux-firmware.noarch': {'notices': {'/usr/share/licenses/linux-firmware/A': notice}}}
+        manifest, _ = firmware.references(self.work, payload)
+        self.assertEqual(manifest['references'], {'A': notice['sha256']})
+        self.assertEqual(manifest['unresolved_references'], ['B'])
+        file = files / notice['sha256']
+        file.write_bytes(b'xyz')
+        with self.assertRaisesRegex(ValueError, 'Changed firmware notice'):
+            firmware.references(self.work, payload)
+        file.rename(files / 'outside')
+        file.symlink_to('outside')
+        with self.assertRaisesRegex(ValueError, 'invalid firmware notice'):
+            firmware.references(self.work, payload)
+
+    def test_firmware_cost_requires_matching_payload_digest_and_counts_each_absent_rpm_once(self):
+        def node(name, digest):
+            return ET.fromstring(f'<package><name>{name}</name><arch>noarch</arch><location href="p/{name}.rpm"/>'
+                                 f'<checksum type="sha256">{digest}</checksum><size package="3" installed="7"/></package>')
+        records = [node('a', 'x'), node('b', 'y'), node('c', 'z')]
+        payload = {'a.noarch': {'rpm_sha256': 'x'}, 'b.noarch': {'rpm_sha256': 'other'}}
+        with patch.object(firmware, 'packages', return_value=records):
+            summary, rpms = firmware.package_sizes('primary', {'a.rpm', 'b.rpm', 'c.rpm'}, payload)
+            self.assertEqual(summary, {'candidates': 3, 'absent': 2, 'rpm_bytes': 6, 'installed_bytes': 14})
+            self.assertTrue(rpms['a.rpm']['in_payload'])
+            self.assertFalse(rpms['b.rpm']['in_payload'])
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                firmware.package_sizes('primary', {'unknown.rpm'}, payload)
+            records.append(records[0])
+            with self.assertRaisesRegex(ValueError, 'Duplicate firmware RPM'):
+                firmware.package_sizes('primary', {'a.rpm'}, payload)
 
     def test_boot_source_review_separates_possible_owners_and_deduplicates_shared_sources(self):
         payload = b'a' * 64 + b' 32 Packages/f/foo-1-2.src.rpm\n'
