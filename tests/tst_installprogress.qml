@@ -45,6 +45,19 @@ TestCase {
             compare(view.warning, phase === "attention" || phase === "unavailable")
         }
     }
+    function test_final_configuration_replaces_the_count_and_clears_stale_names() {
+        view.progress = {phase: "configuring", package: "grub2-common.noarch"}
+        verify(!part("bar").visible && part("configuring").visible)
+        compare(part("configuring").text, "\u2066grub2-common.noarch\u2069")
+        verify(part("note").text.includes("after the last package"))
+        view.fa = true
+        verify(part("note").text.includes("آخرین بسته"))
+        view.progress = {phase: "configuring"}
+        verify(!part("configuring").visible)
+        compare(part("configuring").text, "")
+        view.progress = {phase: "verified"}
+        verify(!part("configuring").visible && !part("bar").visible)
+    }
     function test_compact_persian_progress_is_mirrored_with_a_literal_package_name() {
         view.width = 380; view.height = 350
         const rpm = "google-noto-sans-arabic-vf-fonts.noarch"

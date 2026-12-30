@@ -1067,6 +1067,18 @@ class InstallerTest(unittest.TestCase):
             with self.subTest(counts=counts), self.assertRaisesRegex(ValueError, 'Inconsistent'):
                 self.progress(tail + b'Installing app.noarch (' + counts + b')\n')
 
+    def test_final_scriptlets_replace_the_full_bar_only_after_a_complete_record(self):
+        tail = b'Installing bash.x86_64 (1/2)\r\nConfiguring filesystem.x86_64\r\n'
+        self.assertEqual(self.progress(tail)['phase'], 'installing')
+        tail += b'Installing rootfiles.noarch (2/2)\r\nConfiguring grub2-common.noarch'
+        self.assertEqual(self.progress(tail)['phase'], 'installing')
+        tail += b'\x1b[K\r\nConfiguring private message\r\n'
+        self.assertEqual(self.progress(tail), {'phase': 'configuring', 'package': 'grub2-common.noarch'})
+        tail += b'Configuring fontconfig.x86_64\r\nConfiguring <b>html</b>.noarch\r\n'
+        self.assertEqual(self.progress(tail), {'phase': 'configuring', 'package': 'fontconfig.x86_64'})
+        self.assertEqual(self.progress(tail + b'Installing boot loader\r\n'), {'phase': 'configuring'})
+        self.assertEqual(self.progress(tail + installer.INSTALLATION_VERIFIED + b'\r\n'), {'phase': 'verified'})
+
     def test_progress_needs_inventory_poweroff_and_host_pass_in_order(self):
         last = b'Installing app.noarch (3/3)\n'
         self.assertEqual(self.progress(last)['phase'], 'installing')
@@ -1417,6 +1429,71 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(result['storage']['used_bytes'], 419)
             storage.assert_called_once_with(check_layout=True)
             packages.assert_called_once_with('pin')
+
+    def test_recovery_requires_explicit_request_and_successful_first_boot_checks(self):
+        with patch.object(measure, 'first_boot', return_value={'uefi': True}) as first, \
+                patch.object(measure, 'recovery', return_value={'design': True}) as recover, \
+                patch('sys.stdout', new=StringIO()) as out, patch('sys.stderr', new=StringIO()):
+            with patch('sys.argv', ['measure.py', '--check-recovery']), self.assertRaises(SystemExit):
+                measure.main()
+            first.assert_not_called()
+            cmd = ['measure.py', '--first-boot', 'expected']
+            with patch('sys.argv', cmd):
+                measure.main()
+            self.assertEqual(json.loads(out.getvalue()), {'uefi': True})
+            out.seek(0)
+            out.truncate()
+            with patch('sys.argv', cmd + ['--check-recovery']):
+                first.side_effect = ValueError('unexpected inventory')
+                with self.assertRaises(SystemExit):
+                    measure.main()
+                self.assertEqual(out.getvalue(), '')
+                recover.assert_not_called()
+                first.side_effect = None
+                measure.main()
+            recover.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue()), {'uefi': True, 'recovery': {'design': True}})
+
+    def test_recovery_uses_a_disposable_home_and_cleans_up_failed_commands(self):
+        with patch.object(measure.os, 'geteuid', return_value=0), self.assertRaisesRegex(ValueError, 'sudo'):
+            measure.recovery()
+        with patch.object(measure.os, 'geteuid', return_value=1000), \
+                patch.dict(os.environ, HOME=str(self.work), XDG_CONFIG_HOME=str(self.work),
+                           DBUS_SESSION_BUS_ADDRESS='host', WAYLAND_DISPLAY='host'), \
+                patch.object(measure.sp, 'check_output', side_effect=sp.TimeoutExpired('profile', 60)) as run:
+            with self.assertRaises(sp.TimeoutExpired):
+                measure.recovery()
+        self.assertEqual(run.call_args.args[0], ['/usr/bin/korsi', 'profile', 'apply', 'canvas'])
+        options = run.call_args.kwargs
+        env = options['env']
+        home = Path(env['HOME'])
+        self.assertEqual(home.parent, Path('/tmp'))
+        self.assertNotEqual(home, self.work)
+        self.assertEqual(Path(env['XDG_CONFIG_HOME']), home / '.config')
+        self.assertEqual(Path(options['cwd']), home)
+        self.assertEqual(options['stdin'], sp.DEVNULL)
+        self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', env)
+        self.assertNotIn('WAYLAND_DISPLAY', env)
+        self.assertFalse(home.exists())
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_recovery_rejects_lost_backups_even_if_the_restore_returned_success(self):
+        def command(args, *, env, **kwargs):
+            folder = Path(env['XDG_CONFIG_HOME']) / 'korsi/preview'
+            if args[1:] == ['profile', 'apply', 'edge']:
+                folder.mkdir(parents=True)
+                (folder / 'current.json').write_bytes(b'{"layout":"edge"}')
+                (folder / 'previous.json').write_bytes(b'{"layout":"canvas"}')
+            if args[1:] == ['profile', 'restore']:
+                self.assertEqual((folder / 'current.json').read_bytes(), b'{')
+                (folder / 'current.json').write_bytes((folder / 'previous.json').read_bytes())
+                (folder / 'previous.json').write_bytes(b'{')
+            return {'export': b'{"layout":"canvas"}', 'pin': b'["org.korsi.Preview"]',
+                    'pins': b'[]'}.get(args[2], b'')
+
+        with patch.object(measure.os, 'geteuid', return_value=1000), patch.object(measure.sp, 'check_output', command):
+            with self.assertRaisesRegex(ValueError, 'recover the test preview'):
+                measure.recovery()
 
     def test_idle_sampler_parses_linux_counters(self):
         proc = self.work

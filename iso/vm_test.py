@@ -354,8 +354,9 @@ def installation_progress(work):
         result['phase'] = 'storage'
     if b'Downloading packages' in text or b'Preparing transaction from installation source' in text:
         result['phase'] = 'reading'
-    records = re.finditer(rb'^Installing ([A-Za-z0-9_+.-]{1,100}\.(?:x86_64|noarch)) '
-                          rb'\(([0-9]{1,5})/([0-9]{1,5})\)\r?\n', text, re.M)
+    rpm = rb'([A-Za-z0-9_+.-]{1,100}\.(?:x86_64|noarch))'
+    records = re.finditer(rb'^Installing ' + rpm + rb' \(([0-9]{1,5})/([0-9]{1,5})\)\r?\n', text, re.M)
+    last_package = None
     for record in records:
         current, total = int(record[2]), int(record[3])
         package = record[1].decode('ascii')
@@ -363,6 +364,13 @@ def installation_progress(work):
                 and (current != result.get('current') or package == result['package']),
                 'Inconsistent package progress')
         result.update(phase='installing', package=package, current=current, total=total)
+        if current == total:
+            last_package = record.end()
+    # Scriptlets also run between packages. Only show the final configuration
+    # phase after the last numbered record and a subsequent complete message.
+    if last_package is not None:
+        for setup in re.finditer(rb'^Configuring ' + rpm + rb'\r?\n', text[last_package:], re.M):
+            result = {'phase': 'configuring', 'package': setup[1].decode('ascii')}
     if re.search(rb'Running post-installation|Installing (?:the )?boot ?loader|Generating initramfs', text, re.I):
         result = {'phase': 'configuring'}
     # Require a complete %post message on its own console line. Neither the last

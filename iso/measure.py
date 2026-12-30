@@ -11,6 +11,7 @@ import platform
 import re
 import statistics
 import subprocess as sp
+import tempfile
 import time
 
 
@@ -81,6 +82,54 @@ def first_boot(expected, sysfs=Path('/sys')):
     return {'kernel': platform.release(), 'uefi': True, 'administrator': True,
             'network': 'loopback only', 'inventory': inventory(expected),
             'storage': storage(check_layout=True)}
+
+
+def recovery():
+    """Exercise the installed CLI in a throwaway home with no graphical or bus connection."""
+    if os.geteuid() == 0:
+        raise ValueError('Run the recovery check without sudo')
+    with tempfile.TemporaryDirectory(prefix='korsi-recovery-', dir='/tmp') as tmp:
+        config = Path(tmp) / '.config'
+        env = {'HOME': tmp, 'XDG_CONFIG_HOME': str(config), 'PATH': '/usr/bin:/usr/sbin',
+               'LC_ALL': 'C.UTF-8', 'XDG_CURRENT_DESKTOP': 'Korsi:niri'}
+
+        def run(*args, core=False):
+            binary = '/usr/libexec/korsi/korsi-core' if core else '/usr/bin/korsi'
+            return sp.check_output([binary, *args], env=env, cwd=tmp, stdin=sp.DEVNULL, timeout=60)
+
+        name = 'کرسی۱'
+        run('profile', 'apply', 'canvas')
+        design = json.loads(run('profile', 'export'))
+        if design.get('layout') != 'canvas':
+            raise ValueError('Could not apply the test design')
+        run('profile', 'copy', name)
+        run('profile', 'remove', name)
+        run('profile', 'apply', 'edge')
+        app = 'org.korsi.Preview'
+        pins = json.loads(run('apps', 'pin', app, core=True))
+        run('apps', 'unpin', app, core=True)
+        if app not in pins or app in json.loads(run('apps', 'pins')):
+            raise ValueError('Could not change the test dock')
+
+        # Each store has a different recovery command. Keep the known-good
+        # previous file and require an exact restore after a truncated save.
+        for folder, command in [('preview', ('profile', 'restore')), ('profiles', ('profile', 'restore-copies')),
+                                ('dock', ('apps', 'restore-pins'))]:
+            store = config / 'korsi' / folder
+            current, previous = store / 'current.json', store / 'previous.json'
+            backup = previous.read_bytes()
+            if current.read_bytes() == backup:
+                raise ValueError(f'Missing distinct {folder} test values')
+            current.rename(store / 'saved.json')
+            with current.open('xb') as f:
+                f.write(b'{')
+            run(*command)
+            if current.read_bytes() != backup or previous.read_bytes() != backup:
+                raise ValueError(f'Failed to recover the test {folder}')
+        if (json.loads(run('profile', 'export')) != design or json.loads(run('profile', 'export', name)) != design
+                or json.loads(run('apps', 'pins')) != pins):
+            raise ValueError('Recovered test settings differ')
+    return {'design': True, 'library': True, 'dock': True}
 
 
 def memory(proc):
@@ -209,10 +258,14 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--storage', action='store_true', help='report the lab UEFI filesystems and exit')
     mode.add_argument('--first-boot', metavar='SHA256', help='check the lab guest against the host packages.txt digest')
+    parser.add_argument('--check-recovery', action='store_true',
+                        help='after --first-boot, test design and dock recovery in a temporary home')
     parser.add_argument('--pid', type=int, action='append', default=[], help='process to sample (repeatable)')
     parser.add_argument('--samples', type=int, help='number of readings (default: 31)')
     parser.add_argument('--interval', type=float, help='seconds between readings (default: 1)')
     args = parser.parse_args()
+    if args.check_recovery and args.first_boot is None:
+        parser.error('--check-recovery requires --first-boot')
     if (args.storage or args.first_boot is not None) and (args.pid or args.samples is not None or args.interval is not None):
         parser.error('use --storage or --first-boot separately from idle sampling options')
     if len(set(args.pid)) != len(args.pid) or any(pid <= 0 for pid in args.pid):
@@ -224,6 +277,8 @@ def main():
     try:
         if args.first_boot is not None:
             result = first_boot(args.first_boot)
+            if args.check_recovery:
+                result['recovery'] = recovery()
         else:
             result = storage() if args.storage else measure(Path('/proc'), args.pid, count, interval)
     except (KeyError, OSError, ValueError, sp.SubprocessError) as error:

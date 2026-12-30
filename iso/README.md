@@ -273,7 +273,7 @@ python3 -B iso/vm_test.py progress "$work"
 
 The window follows local file changes. It never connects to the VM. **Ctrl+L** switches languages. **Page Up/Down** scroll on small displays. **Esc** or **Ctrl+W** closes the window without affecting installation. If updates stop, check Anaconda and the host terminal. A saved log can show an earlier stage even after a VM stops.
 
-Anaconda calls reading the local RPMs “Downloading”. The bar starts with the first **Installing** record and counts packages. System configuration, inventory verification and the host disk check can take more time. Wait for **Installation checks passed** (`phase: passed`) and the host command to finish successfully before [booting the installed disk](#boot-with-the-iso-detached). [Progress tests](../docs/testing.md#installation-progress)
+Anaconda calls reading the local RPMs “Downloading”. The bar starts with the first **Installing** record and counts packages. After the last package, **Configuring the system** replaces the full bar and shows the package being configured when Anaconda reports one. Setup can still take a while. Wait for **Installation checks passed** (`phase: passed`) and the host command to finish successfully before [booting the installed disk](#boot-with-the-iso-detached). [Progress tests](../docs/testing.md#installation-progress)
 
 ### Reject altered media
 
@@ -325,7 +325,9 @@ read -r -p 'Host inventory SHA-256: ' inventory
 python3 -IB "$lab/measure.py" --first-boot "$inventory"
 ```
 
-The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows, and checks that `/` and `/home` use the target’s Btrfs filesystem, `/boot` uses ext4 and `/boot/efi` uses FAT. The JSON includes the kernel, inventory count and disk allocation. Run the graphical and recovery checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
+The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows, and checks that `/` and `/home` use the target’s Btrfs filesystem, `/boot` uses ext4 and `/boot/efi` uses FAT. The JSON includes the kernel, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
+
+**Optional recovery test.** Add `--check-recovery` to the `--first-boot` command above. After all read-only checks succeed, the installed Korsi tools create a sample design, a named copy and a dock pin in a separate temporary home. The test simulates three truncated files there, restores all three and compares the results and backups before removing the temporary home. It leaves your own settings alone. This checks application settings; system or bootloader recovery needs separate testing.
 
 After first login, record the installed filesystems and startup phases. Count each distinct filesystem once; Fedora's Btrfs `/` and `/home` can share the same storage. Keep these numbers separate from [ISO and RPM sizes](../docs/testing.md#image-and-package-measurements).
 

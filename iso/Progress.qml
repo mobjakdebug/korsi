@@ -102,6 +102,12 @@ Window {
                 }
             }
             Copy {
+                objectName: "progress-configuring"
+                visible: root.phase === "configuring" && !!root.progress.package
+                text: visible ? "\u2066" + root.progress.package + "\u2069" : ""
+                color: F.Style.text; font.family: F.Style.mono; size: 14; wrapMode: Text.WrapAnywhere
+            }
+            Copy {
                 objectName: "progress-note"
                 text: root.warning ? root.tr("Check the VM and host terminal for details. This window cannot resume or stop installation.",
                                              "جزئیات را در ماشین مجازی و پایانهٔ میزبان ببینید. از این پنجره نمی‌توان نصب را ادامه داد یا متوقف کرد.")
@@ -113,6 +119,8 @@ Window {
                                                                                            "منتظر خاموش شدن ماشین مجازی و بررسی دیسک دوم روی میزبان بمانید. پیام‌های آناکوندا را دنبال کنید.")
                     : root.packages ? root.tr("This bar tracks packages only. System setup and the final checks follow.",
                                               "این نوار فقط روند نصب بسته‌ها را نشان می‌دهد. سپس سیستم پیکربندی و بررسی می‌شود.")
+                    : root.phase === "configuring" ? root.tr("System setup can take a while after the last package. Keep the VM running until the package list is verified and the guest shuts down.",
+                                                              "پس از آخرین بسته، پیکربندی سیستم ممکن است طول بکشد. تا تأیید فهرست بسته‌ها و خاموش شدن ماشین مجازی، آن را روشن نگه دارید.")
                     : root.tr("Korsi is installing from the local ISO. Follow any prompts in Anaconda.",
                               "کرسی از فایل ایزوی محلی نصب می‌شود. پیام‌های آناکوندا را دنبال کنید.")
             }

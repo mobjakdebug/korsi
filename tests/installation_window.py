@@ -74,9 +74,14 @@ def exercise(mode, work):
                 assert pane.property('contentY') > 0
                 QTest.keyClick(window, Qt.Key_PageUp)
                 assert pane.property('contentY') == 0
+                append(b'Configuring grub2-common.noarch\r\n')
+                expect('configuring')
+                package = window.findChild(QObject, 'progress-configuring')
+                assert not bar.isVisible() and package.isVisible()
+                assert package.property('text') == '\u2066grub2-common.noarch\u2069'
                 append(installer.INSTALLATION_VERIFIED + b'\r\n')
                 expect('verified')
-                assert not bar.isVisible()
+                assert not bar.isVisible() and not package.isVisible()
                 append(b'Installation complete. Press ENTER to quit\r\n')
                 expect('finish')
                 append(b'reboot: Power down\r\n')
