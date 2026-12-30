@@ -438,7 +438,15 @@ python3 -B iso/vm_test.py boot-report "$work/boot.serial.log"
 
 The JSON reports observed mount messages, device timeouts, dependency failures, failed units, emergency mode, a kernel panic and a known dracut generator error. It stops at the first Fedora serial login prompt. A prompt can appear after a [failed startup and recovery](../docs/testing.md#first-disk-boot). The report keeps those earlier errors visible. Exit 0 means the report was read successfully. Quiet boots, different locales and incomplete logs can omit messages. Check the actual login, service state and mounted filesystems separately.
 
-If a slow TCG guest times out waiting for devices, keep that log. After a clean shutdown and a successful host disk check, a separate `python3 -B iso/vm_test.py --icount --display gtk --virgl boot "$work"` can help [compare startup under a different clock](../docs/testing.md#instruction-counted-disk-boot). Check the [local screen](../docs/images/guest-tty1.webp) as well as serial. This mode changes CPU scheduling too. Use a normal clock for performance measurements. Wait for the harness to finish before reusing the guest directory.
+If a slow TCG guest times out waiting for devices, keep the log. Check the [local screen](../docs/images/guest-tty1.webp) as well as serial. After clean shutdown and a successful host disk check, compare one setting at a time. Use the same RAM, display and CPU limits. Wait for the harness to finish before reusing the guest directory.
+
+| Installed boot | Host command | Threads running the two virtual CPUs | Guest clock |
+| --- | --- | ---: | --- |
+| Baseline | `python3 -B iso/vm_test.py --accel tcg --display gtk --virgl boot "$work"` | 2 | Normal |
+| Scheduling comparison | `python3 -B iso/vm_test.py --accel tcg --display gtk --virgl boot --single-thread "$work"` | 1 | Normal |
+| [Clock comparison](../docs/testing.md#instruction-counted-disk-boot) | `python3 -B iso/vm_test.py --icount --display gtk --virgl boot "$work"` | 1 | Instruction-counted |
+
+The [TCG check](../docs/testing.md#checking-tcg-threads) verifies CPU assignments before releasing the firmware. `boot --single-thread` requires explicit `--accel tcg` and rejects `--icount`. It applies only to the installed disk. Keep a normal clock for performance measurements. All three commands use software emulation.
 
 ### First login guide
 

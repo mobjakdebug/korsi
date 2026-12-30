@@ -835,6 +835,12 @@ At the last counter check before shutdown the target had received 2,390 writes t
 | First login prompt | 99,947 | `b14d0bc4bef0f815bfec088171b552b57a31736ed0941e48187c34b45290f1da` |
 | Complete | 129,654 | `7af92147715328789bfc78644c93a0f31fb6166573d9a956aa3cb07e1feed274` |
 
+### Checking TCG threads
+
+The [third boot](#instruction-counted-disk-boot) changed both scheduling and timekeeping. The [comparison command](../iso/README.md#check-a-boot-log) can now change just `tcg,thread=multi` to `tcg,thread=single`. We compared the generated QEMU arguments for the fourth boot’s settings, including two virtual CPUs, unchanged RTC defaults, detached ISO, sampler, GTK and VirGL. This was the only argument that changed. All twelve previous launch combinations we checked (live or installed, VirGL on or off, three acceleration and clock combinations) kept their exact arguments.
+
+For TCG disk boots the host asks QEMU for [`query-cpus-fast`](https://github.com/qemu/qemu/blob/v8.2.2/qapi/machine.json#L74-L129) while the VM is paused. Each CPU’s top-level `thread-id` identifies its host worker. The nested `props.thread-id` describes the guest topology. In a real instruction-counted QEMU 8.2.2 installer session, CPUs 0 and 1 shared one positive host thread ID and both nested IDs were zero. We replayed that reply against the new check. It passed for one worker and failed for two. Simulated prelaunch tests covered both modes, missing and duplicate CPUs, invalid IDs and the wrong number of threads. None of the rejected replies led to `cont`. Booting the installed disk under this check is a separate test.
+
 ### Local console login
 
 **A serial prompt masked a missing local login.** On the recovered VM, `serial-getty@ttyS0.service` was active and enabled at runtime. The [systemd generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) can provide this from `console=ttyS0`. `getty@tty1.service` was installed but inactive and disabled. Fedora’s `90-default.preset` enables `kmsconvt@.service` and disables `getty@.service`. The 494-package VM has no `kmsconvt@tty1.service`, `autovt@tty2.service` or display manager. The guest’s preset, system manager configuration, getty target and both getty templates matched signed `redhat-systemd-presets-common-102-3.fc45` and `systemd-262-3.fc45` file digests.

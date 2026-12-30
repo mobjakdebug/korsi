@@ -2137,8 +2137,9 @@ systemctl() {
         (self.work / 'keep.sha256').write_text(installer.digest(self.work / installer.OTHER))
         proc = Mock(**{'poll.return_value': 0, 'wait.return_value': 0})
 
-        def startup(work, process):
+        def startup(work, process, *, tcg_threads):
             self.assertIs(process, proc)
+            self.assertEqual(tcg_threads, 2)
             (work / 'boot.serial.log').write_bytes(b'reboot: Power down\n')
 
         events = []
@@ -2250,6 +2251,34 @@ systemctl() {
         with self.assertRaisesRegex(ValueError, 'Cannot reach QEMU'):
             installer.start_installed(self.work, proc)
 
+    def test_tcg_boot_checks_host_threads_for_both_cpus_before_resuming(self):
+        # props.thread-id describes the guest topology, not the host worker.
+        def cpu(index, tid):
+            return {'cpu-index': index, 'thread-id': tid, 'props': {'thread-id': 0}}
+
+        with socket.socket(socket.AF_UNIX) as sock, patch.object(installer, 'qmp') as monitor, \
+                patch('sys.stdout', new=StringIO()):
+            sock.bind(str(self.work / installer.MONITOR))
+            proc = Mock(**{'poll.return_value': None})
+            first = cpu(0, 28)
+            for count in (1, 2):
+                valid = [cpu(1, 28 if count == 1 else 29), first]
+                for rows in ([], [first], [first, first], [first, cpu(1, 28 if count == 2 else 29)],
+                             [*valid, cpu(2, 30)], [first, cpu(2, 28)], [first, cpu(1, None)],
+                             [first, cpu(1, True)], [first, cpu(1, 0)], [{'cpu-index': 1}, first], valid):
+                    replies = {'query-status': {'status': 'prelaunch'}, 'query-cpus-fast': rows,
+                               'query-block': install_drives()[1:], 'query-blockstats': qemu_stats(counters()), 'cont': {}}
+                    command = Mock(side_effect=replies.__getitem__)
+                    monitor.return_value.__enter__.return_value = command
+                    with self.subTest(count=count, rows=rows):
+                        if rows is valid:
+                            installer.start_installed(self.work, proc, tcg_threads=count)
+                            self.assertEqual([c.args[0] for c in command.call_args_list], list(replies))
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'TCG'):
+                                installer.start_installed(self.work, proc, tcg_threads=count)
+                            self.assertNotIn('cont', [c.args[0] for c in command.call_args_list])
+
     def test_sampler_is_an_opt_in_firmware_file_for_installed_boots_only(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'
         sampler = self.work / 'lab,copy' / 'measure.py'
@@ -2319,6 +2348,47 @@ systemctl() {
                 self.assertNotIn('-icount', args)
                 with self.assertRaises(ValueError):
                     installer.qemu_command(image, 2304, 'serial.log', 'none', accel='kvm', icount=True)
+
+    def test_single_thread_boot_changes_only_the_tcg_thread_setting(self):
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        args = (None, 2048, 'boot.log', 'gtk')
+        with patch.object(installer, 'locate_firmware', return_value=firmware):
+            standard = installer.qemu_command(*args, virgl=True, with_sampler=True)
+            single = installer.qemu_command(*args, virgl=True, with_sampler=True, single_thread=True)
+            for opts in ({'accel': 'kvm'}, {'icount': True}):
+                with self.assertRaises(ValueError):
+                    installer.qemu_command(*args, single_thread=True, **opts)
+            with self.assertRaises(ValueError):
+                installer.qemu_command(self.work / 'lab.iso', *args[1:], single_thread=True)
+        self.assertEqual(standard[standard.index('-accel') + 1], 'tcg,thread=multi')
+        standard[standard.index('-accel') + 1] = 'tcg,thread=single'
+        self.assertEqual(single, standard)
+        self.assertEqual(single[single.index('-smp') + 1], '2')
+        self.assertNotIn('-icount', single)
+        self.assertNotIn('-rtc', single)
+
+    def test_single_thread_cli_requires_explicit_normal_clock_tcg_boot(self):
+        for name in (installer.TARGET, installer.VARS, installer.OTHER, 'install.passed'):
+            (self.work / name).touch()
+        (self.work / 'keep.sha256').write_text(installer.digest(self.work / installer.OTHER))
+        proc = Mock(**{'poll.return_value': 0})
+        with patch.object(installer.os, 'geteuid', return_value=1000), patch.object(installer, 'start_installed') as start, \
+                patch.object(installer, 'locate_firmware', return_value=(self.work / 'code.fd', None)), \
+                patch.object(installer.sp, 'Popen', return_value=proc) as launch, patch.object(installer, 'poweroff'), \
+                patch('sys.stdout', new=StringIO()), patch('sys.stderr', new=StringIO()):
+            for flags in ([], ['--accel', 'kvm'], ['--icount'], ['--accel', 'tcg', '--icount']):
+                argv = ['vm_test.py', *flags, 'boot', '--single-thread', str(self.work)]
+                with patch('sys.argv', argv), self.assertRaises(SystemExit) as error:
+                    installer.main()
+                self.assertEqual(error.exception.code, 2)
+            launch.assert_not_called()
+            for flags in (['--accel', 'tcg', 'boot', '--single-thread'], ['--icount', 'boot']):
+                with patch('sys.argv', ['vm_test.py', *flags, str(self.work)]):
+                    installer.main()
+                start.assert_called_with(self.work, proc, tcg_threads=1)
+                command = launch.call_args.args[0]
+                self.assertIn('tcg,thread=single', command)
+                self.assertEqual('-icount' in command, '--icount' in flags)
 
     def test_instruction_counted_clock_uses_single_threaded_tcg(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'

@@ -101,7 +101,7 @@ def unchanged(work):
 
 
 def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with_sampler=False,
-                 file_ram=False, accel='tcg'):
+                 file_ram=False, accel='tcg', single_thread=False):
     code, _ = locate_firmware()
     args = ['qemu-system-x86_64']
     if directory := os.environ.get('QEMU_DATA_DIR'):
@@ -109,9 +109,11 @@ def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with
     graphics = 'virtio-vga-gl' if virgl else 'virtio-vga'
     display = display + ',gl=on' if virgl else display
     require(accel in ('tcg', 'kvm') and not (icount and accel == 'kvm'), 'Invalid accelerator or guest clock')
+    require(not single_thread or (image is None and accel == 'tcg' and not icount),
+            'Use --single-thread only for a normal-clock TCG disk boot')
     cpu = 'host' if accel == 'kvm' else 'max'
     if accel == 'tcg':
-        accel = 'tcg,thread=single' if icount else 'tcg,thread=multi'
+        accel = 'tcg,thread=single' if icount or single_thread else 'tcg,thread=multi'
     machine = 'q35'
     if file_ram:
         # The VM's working directory is private. Passing a directory lets QEMU
@@ -164,7 +166,7 @@ def boot_log_name(work):
 
 @contextmanager
 def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_sampler=False,
-          file_ram=False, accel='tcg'):
+          file_ram=False, accel='tcg', single_thread=False):
     with (work / '.guest.lock').open('ab') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -177,14 +179,15 @@ def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_
         log = f'{tag}.serial.log'
         require(not os.path.lexists(work / log), f'Log already exists: {log}')
         command = qemu_command(image, memory, log, display, virgl=virgl, icount=icount,
-                               with_sampler=with_sampler, file_ram=file_ram, accel=accel)
+                               with_sampler=with_sampler, file_ram=file_ram, accel=accel, single_thread=single_thread)
         print(f'QEMU accelerator: {accel}' + (' (instruction-counted clock)' if icount else ''), flush=True)
         try:
             with (work / f'{tag}.qemu.log').open('xb') as diagnostics:
                 proc = sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=diagnostics, stderr=sp.STDOUT)
                 try:
                     if image is None:
-                        start_installed(work, proc)
+                        threads = 1 if icount or single_thread else 2
+                        start_installed(work, proc, tcg_threads=threads if accel == 'tcg' else None)
                     yield proc, work / log
                 finally:
                     if proc.poll() is None:
@@ -272,13 +275,23 @@ def check_install_drives(blocks):
     return iso['file']
 
 
-def start_installed(work, proc):
+def start_installed(work, proc, *, tcg_threads=None):
     deadline = time.monotonic() + 30
     while not (work / MONITOR).is_socket():
         require(proc.poll() is None and time.monotonic() < deadline, 'Cannot reach QEMU before installed boot')
         time.sleep(0.05)
     with qmp(work) as command:
         require(command('query-status')['status'] == 'prelaunch', 'Expected a stopped guest before firmware boot')
+        if tcg_threads is not None:
+            # Top-level thread-id is the host worker. props.thread-id is part
+            # of the guest CPU topology and may be zero for both vCPUs.
+            cpus = command('query-cpus-fast')
+            require(len(cpus) == 2 and all(type(cpu.get('cpu-index')) is int and
+                                          type(cpu.get('thread-id')) is int and cpu['thread-id'] > 0 for cpu in cpus)
+                    and {cpu['cpu-index'] for cpu in cpus} == {0, 1}
+                    and len({cpu['thread-id'] for cpu in cpus}) == tcg_threads,
+                    'Unexpected TCG thread assignment before firmware boot')
+            print(f'Checked TCG: 2 virtual CPUs, {tcg_threads} host CPU thread{"s" if tcg_threads != 1 else ""}.', flush=True)
         check_lab_drives(command('query-block'), installed=True)
         zero_writes(command)
         print('Checked both lab disks before firmware boot. ISO detached.', flush=True)
@@ -834,6 +847,8 @@ def main():
     shot = actions.add_parser('screenshot', help='save the screen of the running test guest as PPM')
     shot.add_argument('file', type=Path)
     boot = actions.add_parser('boot', help='boot without the ISO')
+    boot.add_argument('--single-thread', action='store_true',
+                      help='run both virtual CPUs on one TCG thread with a normal clock (requires --accel tcg)')
     boot.add_argument('--with-sampler', action='store_true',
                       help='expose iso/measure.py read-only through QEMU firmware configuration')
     report = actions.add_parser('boot-report', help='summarize a saved Fedora startup log through the first login prompt')
@@ -849,6 +864,9 @@ def main():
     require(os.geteuid() != 0, 'Run the VM as a regular user')
     planner = args.action == 'install' and args.with_planner
     summary_trial = args.action == 'install' and args.stop_at_summary
+    single_thread = args.action == 'boot' and args.single_thread
+    if single_thread and (args.accel != 'tcg' or args.icount):
+        parser.error('boot --single-thread requires --accel tcg and a normal clock (omit --icount)')
     if args.action == 'install' and args.stop_after_review and not planner:
         parser.error('--stop-after-review requires install --with-planner')
     if planner and args.display == 'none':
@@ -903,7 +921,8 @@ def main():
     start = time.monotonic()
     with_sampler = args.action == 'boot' and args.with_sampler
     with guest(work, image, args.memory, args.action, args.display, virgl=args.virgl,
-               icount=args.icount, with_sampler=with_sampler, file_ram=args.file_ram, accel=args.accel) as (proc, log):
+               icount=args.icount, with_sampler=with_sampler, file_ram=args.file_ram, accel=args.accel,
+               single_thread=single_thread) as (proc, log):
         if summary_trial or (planner and args.stop_after_review):
             print('Leave the serial console untouched. This trial stops before installation.', flush=True)
         else:

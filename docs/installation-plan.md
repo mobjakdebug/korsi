@@ -21,7 +21,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5e.3. Repeat the detached boot after a controlled shutdown and compare device and login timing. Both normal-clock starts required recovery.
 - [x] 5e.4. Check the same guest without input under instruction-counted TCG. Hold the guest lock through the final disk check and host verdict.
 - [x] 5e.5. Repeat normal-clock startup with the second boot’s settings. Keep graphics tests, builds and other guests off the host during startup. Record the first prompt before intervening. The failure repeated.
-- [ ] 5e.6. Isolate TCG scheduling from the clock change. Try one normal-clock, single-threaded run with the same two virtual CPUs and capture both consoles before input. Keep the hardware test separate.
+- [x] 5e.6a. Add an explicit single-threaded TCG boot with the normal clock. Check host thread assignments using captured and simulated replies. Keep the default and KVM launch commands unchanged.
+- [ ] 5e.6b. After the review guest exits, compare the new mode with boot four, saving both consoles before input. Verify the stricter mount check on the running system. Keep the hardware test separate.
 - [x] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
 - [x] 5f.1. Verify the console, launcher and first applications. Check the documented logout procedure. Update and recheck the guide in English and Persian.
 - [x] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
@@ -255,3 +256,11 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** GitHub `main` matched `fb0393d0a6e6`. The revised image [booted with the expected kernel arguments](testing.md#updated-planner-image) on new disks. The [summary test](testing.md#first-anaconda-summary) passed with the earlier text log and a simulated Forma handoff. Cancellation, late input and a changed ISO or disk failed. Both GRUB menus, 115 Python tests, 23 Qt checks, six window cases and the 494-package replay passed in 16 seconds. Disconnected Fedora repeated the Python tests and the Qt checks at four scales.
 
 **Plan review.** Use `--stop-after-review` to check the graphical outcome, then `--stop-at-summary` on separate disks to check the real handoff. Neither trial may claim an installation. Keep the unselected disk, authentication and final confirmation checks for a later full run.
+
+## 5e.6a. Separate CPU scheduling from the guest clock
+
+**Research.** Parch’s [VM procedure](https://developer.parchlinux.com/iso/testing-iso/) uses KVM and calls for logging the firmware, boot choice and exact QEMU command. Its [Mini image](https://github.com/parchlinux/parch-iso-mini/blob/5a7c292016a51417401fb0319a933af48201a3bb/iso/packages.x86_64#L94) includes a QEMU guest agent. We can check the CPU assignment from the host with the current 494 packages. QEMU 8.2.2 [shares a worker](https://github.com/qemu/qemu/blob/v8.2.2/accel/tcg/tcg-accel-ops-rr.c#L319-L339) in single-thread mode and [creates one per virtual CPU](https://github.com/qemu/qemu/blob/v8.2.2/accel/tcg/tcg-accel-ops-mttcg.c#L133-L150) in multi-thread mode. [Instruction counting](https://github.com/qemu/qemu/blob/v8.2.2/docs/devel/tcg-icount.rst) requires the first mode.
+
+**Checked.** GitHub `main` matched `7d2c0c772f9f`. Its 584-entry source archive reproduced three times, and the wider checks passed (170 Python, 38 Rust, 165 Qt). The [new boot control](testing.md#checking-tcg-threads) changed one QEMU argument. Reports from all four earlier boots stayed identical. Both menus, 118 Python tests, 23 Qt checks, six windows and the full package replay passed in 19 seconds. Disconnected Fedora repeated the Python suite and all three Qt suites at four scales.
+
+**Plan review.** Run the fifth boot only after the Forma guest releases the lab. Verify QEMU’s paused state and worker count, keep the 45-second device timeout and record the first prompt before any recovery. Compare the journal and actual mounts even if serial omits messages. The original guest still uses the earlier DNF timer policy.
