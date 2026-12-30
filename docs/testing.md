@@ -761,6 +761,37 @@ We tested the [first-login instructions](../iso/README.md#first-login-guide) on 
 
 **Warnings.** Niri reported a denied power-key inhibitor. Foot used proportional Noto Sans and warned about the spacing. `fc-list :spacing=100 family` returned no fonts; the bundled JetBrains Mono was private to Korsi. See the [isolated font comparison](#application-menus). Qt reported a portal connection already associated with an application ID when opening Studio. The windows rendered; power controls, file choosers and a system font change remain untested here.
 
+#### Nested Korsi in the installed VM
+
+`korsi session` in Foot opened a second Niri compositor. At scale 1, its maximized window provided a 984 × 704 Wayland output at 60 Hz inside Fedora Niri. The inner compositor reported `korsi-wallpaper`, `korsi-dock` and `korsi-bar`. Quickshell reported `connected: true`. This is the installed VM’s live nested session. The terminal launching it remained open behind the window.
+
+[![Korsi’s Fold wallpaper, bar, workspaces and dock in the installed guest](images/guest-korsi.webp)](images/guest-korsi.webp)
+
+**Input.** We opened a test Foot process through the inner Niri socket and checked its focus. **Alt+Shift+Space** changed the layout index to 1 (Persian) and the bar showed FA. The outer compositor still reported only English (US). The physical US key positions **S G H L**, then Enter, produced exactly `سلام` in the temporary runtime directory. We checked the UTF-8 bytes against a separate host calculation. **Alt+Shift+Space** returned to layout 0 and EN. No changes to the outer keyboard configuration were needed.
+
+**Leaving the session.** **Alt+Shift+E**, then **Enter**, closed the inner session. Its socket, temporary configuration, Quickshell and core process disappeared. The original Foot regained focus. We typed `exit` in Foot and used **Super+Shift+E**, then **Enter**, to close Fedora Niri. Its service exited successfully. The local console showed the signed-in shell. Typing `exit` there restored the login prompt. `loginctl` confirmed that the tty1 user session was gone. The Niri configuration still matched its original SHA-256, `993aa205ed47eada18b0ed85a8d4c7b31480c56c9d182840121943dd286ad080`.
+
+**Failures after login.** The earlier `running` result described the system just after manual recovery. Checking both `systemctl --failed` and `systemctl --user --failed` before poweroff found three later failures:
+
+- Fedora’s enabled `dnf-makecache.timer` triggered a metadata download at 22:29:46 UTC, after both idle samples. `dnf5 makecache` failed resolving Fedora’s metalinks on the disconnected guest. The timer runs independently of Essentials preferences. No package update was attempted.
+- The user’s `xdg-document-portal.service` exited with status 21 during the nested launch. [Document portal 1.22.1](https://github.com/flatpak/xdg-desktop-portal/blob/1.22.1/document-portal/document-portal.c#L1748-L1760) uses 21 for an external FUSE unmount. Its [startup code](https://github.com/flatpak/xdg-desktop-portal/blob/1.22.1/document-portal/document-portal-fuse.c#L3644-L3664) can unmount an existing FUSE filesystem at `$XDG_RUNTIME_DIR/doc`. The two session buses shared that runtime directory. The journal alone cannot identify which process unmounted it.
+- `xdg-desktop-portal-gtk.service` reported a broken display connection and exited with status 1 when we closed the outer compositor. This happened separately from the document mount failure. The desktop portal also logged a timeout contacting the secret service earlier in the session.
+
+**Poweroff.** The last monitor check before shutdown showed 6,759 target writes (95,102,976 bytes), zero target discards and zero writes or discards on the preservation disk. We powered off from the authenticated serial session. QEMU exited successfully after 2,303 host seconds, including the earlier manual recovery and all desktop tests. The complete 249,882-byte log ended in `reboot: Power down` (SHA-256 `a3d4edb857ba49122efc148900bcde78e12099af859acab0250c6de9e3e0d66f`). The [preservation disk](#offline-installation-result) still matched its initial digest. `qemu-img check` found no errors, corruption or leaks. We recorded the new target and UEFI variable digests for the repeat boot.
+
+#### Installed idle measurements
+
+One [measurement run](../iso/README.md#measure-the-installed-guest) per state on the same recovered boot. Each had 30 seconds to settle and 31 readings at one-second intervals. The serial shell ran the sampler as a regular user. The first sample had no application windows or help overlay. The second followed the application tests and included the outer desktop and Foot with no windows inside Korsi. Whole-guest RAM is `MemTotal − MemAvailable`. CPU is the active fraction of aggregate ticks across both virtual CPUs, including sampling overhead. Both readings had zero guest swap, I/O wait and steal.
+
+| Guest state | Median RAM | Active ticks / total | Guest CPU | Selected processes, median PSS | % of one CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fedora Niri | 494,596 KiB (483.0 MiB) | 192 / 5,986 | 3.21% | Niri: 77,328 KiB | 0.40% |
+| Fedora Niri, Foot and nested Korsi | 651,232 KiB (636.0 MiB) | 510 / 5,904 | 8.64% | Inner Niri, Quickshell and core: 155,410 KiB | 3.17% |
+
+The inner compositor used 42,512 KiB median PSS and 65 CPU ticks, Quickshell 111,877 KiB and 30 ticks, `korsi-core` 1,021 KiB and zero ticks. Each reading had all selected processes. We recomputed the medians and tick differences from the raw samples using 100 ticks/second; the intervals spanned 30.0005 and 30.0003 seconds. The two reports have SHA-256 `2106b7cca5849c7dee0190cb8e8e357ba79b727c1f28c22cd5e00d4a5773f295` and `45aa1fb0b12aa27b8a8db90b1691d33a7c5dd4d27ffa8244ca4497bb4800e4b7`.
+
+**Limits.** The [first boot conditions](#first-disk-boot) included software CPU emulation and software OpenGL on a two-CPU host. Host one-minute load around the readings was about 0.9–1.35. The guest scope had experienced CPU throttling and used host swap. The nested result exceeds both proposed whole-system idle targets. The difference between the two runs includes other processes, previous application use and caches. Measure a native Korsi login on hardware before drawing conclusions about Aurora. Keep [earlier process-only samples](#nested-idle-measurements) separate.
+
 ### Payload source review
 
 For the 0.6.0-dev.3 trial ISO, the [source review](../iso/README.md#review-the-source-rpms) linked all **494 binary packages** to **366 distinct source RPM names**. We checked the 492 signed Fedora RPMs again and reconstructed their rows in `packages.tsv` from the cached packages and pinned binary lock. The Fedora rows alone, without a header, had SHA-256 `f19099311c00ff95cbe642f07fc77700b6e4c70562e80d6be0e8d2d16ed44537`.
@@ -941,7 +972,7 @@ On 2026-12-27 we measured the ISO, summed the sizes of the signed RPM files and 
 
 The ISO occupies **1.65 GiB**. The two Korsi packages account for **14.1 MiB** of logical installed files, excluding system dependencies. Filesystem allocation also depends on compression, shared files, generated initramfs images, logs, metadata and caches.
 
-In the **isolated ext4 transaction** above, `du -x -s -B1 /` inside the fresh target reported **1,594,327,040 allocated bytes (1.48 GiB)**. With `--apparent-size` it reported 1,487,429,741 bytes. This includes generated files such as the initramfs, with `/boot` on the same filesystem. It excludes other mounts, the installer's own storage and free space. An installed VM with separate boot partitions and Btrfs needs its own measurements.
+In the **isolated ext4 transaction** above, `du -x -s -B1 /` inside the fresh target reported **1,594,327,040 allocated bytes (1.48 GiB)**. With `--apparent-size` it reported 1,487,429,741 bytes. This includes generated files such as the initramfs, with `/boot` on the same filesystem. It excludes other mounts, the installer's own storage and free space. See [the installed VM](#first-disk-boot) for Btrfs and separate boot partitions.
 
 The `packages.tsv` records match an independent query of the cached and locally signed RPMs. All 494 records include a license tag and together name 366 distinct source RPMs. This identifies the sources to review; see [distribution requirements](../THIRD_PARTY.md#local-installer-image).
 

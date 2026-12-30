@@ -19,10 +19,12 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5e.1. Preserve each boot log and flag startup failures even if the guest reaches a login prompt later. Replay the first attempt and test the reports without a VM.
 - [x] 5e.2. Request and verify the tty1 login in both Kickstarts. Check Fedora’s installer task against disposable roots and compare the installed systemd units with the signed RPMs.
 - [ ] 5e.3. After a controlled shutdown, repeat the detached boot. Distinguish an uninterrupted startup from a recovery or a boot with different clock settings.
-- [ ] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
+- [x] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
 - [x] 5f.1. Verify the console, launcher and first applications. Check the documented logout procedure. Update and recheck the guide in English and Persian.
-- [ ] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
-- [ ] 5f.3. Test a fixed, non-secret keyboard exercise in Forma before account creation. Identify which window receives input. Keep the serial keyboard and desktop language independent.
+- [x] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
+- [ ] 5f.3. Keep DNF metadata downloads manual on new offline VM installations. Check the real timer, both Kickstarts and how to opt back in.
+- [ ] 5f.4. Isolate nested document portals. Check the parent session’s existing document mount before, during and after a nested launch. Keep accessibility and private bus choices explicit.
+- [ ] 5f.5. Test a fixed, non-secret keyboard exercise in Forma before account creation. Identify which window receives input. Keep the serial keyboard and desktop language independent.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -138,7 +140,7 @@ The separate Parch installer [builds fstab](https://github.com/parchlinux/parch-
 
 **Plan review.** Finish the graphical test on this boot, then shut down and use the same disk and UEFI variables for 5e.3. This will test the manually enabled service across a restart. Keep 5g open until a new installation has exercised the updated scripts end to end. The original installation transcript predates the tty1 check.
 
-## 5f. The installed desktop · in progress
+## 5f. The installed desktop
 
 **Checked.** GitHub `main` matched `498c8028f169`. In the recovered guest, `niri-session` started the signed Fedora compositor on the virtual GPU. We changed the mode to 1024 × 768 for this session only. **Super+D**, `foot`, **Enter** opened Foot. `korsi` opened Lahaf Studio. Closing the preview returned focus to the same terminal. Foot warned about the proportional font; the Qt portal also warned about application registration. Keep these visible in the results.
 
@@ -153,3 +155,15 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** [Four screenshots from the installed guest](testing.md#installed-desktop) show Fuzzel, Lahaf Studio and Essentials. **Ctrl+L** changed the same running window to Persian and saved `fa`. The English locale, US console keymap, outer Niri keyboard and configuration stayed unchanged. We added console logout to both [guide languages](../iso/README.md#first-login-guide). The first Persian capture required scrolling, so we shortened the last paragraph. Both now fit the 720 × 760 guide. We checked all six WebP files against the original pixels. Both GRUB menus, 107 Python tests, 21 Qt checks, six window cases and the offline installation replay passed in 15 seconds. Fedora repeated the Python suite and all Qt checks at four scales.
 
 **Plan review.** Verify the nested display, switching back to English, both exits and actual logout on the guest before shutdown. Preserve the unmodified outer Niri configuration. Investigate the missing monospace font and portal warning separately from the login change.
+
+## 5f.2. The nested desktop and idle measurements
+
+**Checked.** The remote branch matched `f67e452b5561`. [Korsi started inside the installed guest](testing.md#nested-korsi-in-the-installed-vm) with a connected shell, bar, dock and wallpaper. We verified `سلام` byte for byte, switched back to English and closed the inner session. Its temporary directory, socket and processes disappeared. The original Niri configuration digest was unchanged. The [two samples](testing.md#installed-idle-measurements) measured 483.0 MiB and 3.21% CPU for the guest with Niri, then 636.0 MiB and 8.64% with Foot and nested Korsi. We verified the 31 readings per run independently. Keep the proposed limits open for native and hardware measurements.
+
+**Plan review.** Later service checks found two failures. Fedora’s preset DNF timer fired on a disconnected system and the user document portal exited with status 21 during the nested session. Prioritize these over adding the keyboard exercise. Test with the original RPMs and preserve existing desktop settings. Recheck the second disk after shutdown and repeat the boot before considering a new image.
+
+## 5f conclusion · logout and poweroff
+
+**Checked.** Both [exit shortcuts and console logout](testing.md#nested-korsi-in-the-installed-vm) worked as written. A separate GTK portal failure appeared when Niri closed. `loginctl` confirmed the local logout. The guest powered off cleanly and the preservation disk was byte-identical. We acquired the VM lock after shutdown, checked the target with `qemu-img` and recorded both disk hashes, UEFI variables and the first pair of boot logs.
+
+**Plan review.** Resume 5e.3. Leave the guest configuration alone for the repeat. Allow the two emulated CPUs more host time (188% CPU quota instead of 128%). Keep the normal clock, graphics, firmware, memory and disks. A later success under different host limits cannot explain the first failure. Record whether the guest reaches both login prompts before any input.
