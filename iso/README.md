@@ -201,6 +201,18 @@ In `notices.json`, look up `binaries` by `name.arch`. Each notice records its or
 
 Start manual review with `sources_without_entries`. These are source packages for which none of the included binaries yielded a notice. Also check packages with entries for missing terms and attribution. The collection excludes the boot archives and cannot establish redistribution rights. [Results and remaining work](../docs/testing.md#payload-notices)
 
+### Check the sources for missing notices
+
+Use the same build reports and `notices.json`, plus the [Fedora source lock and key](#review-the-source-rpms). [source_notices.py](source_notices.py) checks the pinned Fedora notice records, reconstructs the list of gaps and verifies the size, digest and Fedora signature of each required source RPM. It includes a separate build input for shim. The first run lists any missing names and their download sizes. Repeat with `--fetch NAME.src.rpm` for each source you want to download. Without that option the command stays offline.
+
+```sh
+python3 -B iso/source_notices.py --cache "$cache" \
+  "$cache/installer-a" build/rpm-notices/notices.json build/source-notices
+(cd build/source-notices && sha256sum --check --quiet SHA256SUMS)
+```
+
+In `source-notices.json`, look up `sources` by source RPM name. Each `findings` entry lists `filenames` and `header_hints` for the RPM itself and for each first-level upstream tarball in `archives`. The reader skips links and never runs spec files or patches. It stores regular files with names like `COPYING` or `LICENSE.txt` under `files/<sha256>`. Header hints are paths where the first 8 KiB of text contained a possible notice. The scan skips spec, patch and diff headers. Read the [results](../docs/testing.md#source-notice-review) alongside the source: a candidate can belong to a test, a different subpackage or a bundled dependency.
+
 ### Inspect the Fedora boot files
 
 The installer uses Fedora files that never appear in the installed package list. [boot_inventory.py](boot_inventory.py) reads those ten files directly from the pinned netinst or original 0.4 lab ISO. Use the prepared installer cache, `xorriso`, `unsquashfs`, GNU `cpio`, `xz`, `zstd` and the RPM tools. The command runs as a regular user without mounting the ISO or unpacking a filesystem onto disk.

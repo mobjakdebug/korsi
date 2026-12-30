@@ -124,6 +124,16 @@ def report(info, rows, selected):
             'summary': summary, 'sources_without_entries': gaps, 'binaries': binaries}
 
 
+def write_index(out, filename, result):
+    index = out / filename
+    index.write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')
+    sums = [f'{digest(index)}  {filename}\n']
+    for file in sorted((out / 'files').iterdir()):
+        require(digest(file) == file.name, f'Changed notice: {file}')
+        sums.append(f'{file.name}  files/{file.name}\n')
+    (out / 'SHA256SUMS').write_text(''.join(sums))
+
+
 def review(args):
     require(not args.out.exists() and not args.out.is_symlink(), 'Use a new output directory')
     info, payload = read_payload(args.media)
@@ -153,13 +163,7 @@ def review(args):
             for path, row in zip(paths, batch, strict=True):
                 read_rpm(path, row, selected[row['name.arch']], files)
         result = report(info, rows, selected)
-        index = out / 'notices.json'
-        index.write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')
-        sums = [f'{digest(index)}  notices.json\n']
-        for file in sorted(files.iterdir()):
-            require(digest(file) == file.name, f'Changed notice: {file}')
-            sums.append(f'{file.name}  files/{file.name}\n')
-        (out / 'SHA256SUMS').write_text(''.join(sums))
+        write_index(out, 'notices.json', result)
         out.rename(args.out)
     return result
 

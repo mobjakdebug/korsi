@@ -763,6 +763,21 @@ For 21 of 366 source packages, none of their 25 included binaries yielded a noti
 
 Review the source contents too. For example, `shim-16.1-7.src.rpm` contains prebuilt EFI files. Its build requirements name `shim-unsigned-x64 = 16.1-1`. That separate source package is outside both lists. Firmware, installer archives and the [other distribution requirements](../THIRD_PARTY.md#local-installer-image) remain open.
 
+### Source notice review
+
+We [searched the sources](../iso/README.md#check-the-sources-for-missing-notices) for the 21 groups above (38,701,914 bytes). The Fedora source index also identified `shim-unsigned-x64-16.1-1.src.rpm` (2,368,302 bytes, SHA-256 `e52ba9071e460f5fe28dd42bc826d3d76a6bbffa60c5604c53d600fe3656f0e9`). All 22 source RPMs passed Fedora signature verification. The additional input stays separate from the payload and boot source counts.
+
+| Result | Sources |
+| --- | --- |
+| Filename candidates in 11 payload groups | acl, attr, cdparanoia, cmake, efi-rpm-macros, fonts-rpm-macros, libbpf, libglvnd, xcb-util-keysyms, xorg-x11-server-Xwayland, zlib-ng |
+| Header hints only | ca-certificates, libdrm, mesa-demos, qt6 |
+| Neither | emacs-filesystem, fedora-repos, filesystem, langpacks, rootfiles, shim |
+| Separate shim build input | `shim-16.1/COPYRIGHT` in `shim-16.1.tar.bz2` |
+
+RPM 4.18.2 and a disconnected Fedora 45 root with RPM 6.1 produced identical indexes, checksums and file contents. A separate libarchive reader checked the RPM payloads and 15 tarballs, comparing every selected file and header path. Across both scopes the scan found **41 filename candidates, 40 unique files (377,689 bytes) and 3,596 header hints**. SHA-256 of `source-notices.json`: `40efa073ebd2198f933b809bf30f73236068ac3a5fe2b2392a0cba2052b35802`. Repeating the binary collection reproduced the [original report](#payload-notices).
+
+These are leads for human review. For example, CMake includes a file named `License.cmake` while the image includes only `cmake-filesystem`. The shim packaging spec declares `BSD-3-Clause` and the supplementary source spec declares `BSD-2-Clause AND OpenSSL`. Check which notices and sources apply to the shipped EFI files. We have not rebuilt those files or established correspondence to the signed binaries.
+
 ## Fedora 45 RPM and installer validation
 
 **These results cover the earlier 0.4.0-dev.3 lab packages and image.** See [Essentials validation](#essentials-validation) for 0.5 and [Fedora software catalog](#fedora-software-catalog) for 0.6. The installer image predates both Essentials and the launcher changes.

@@ -11,6 +11,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 3. Show what happens after the package count reaches 494 in English and Persian. Check real output, errors and interrupted records.
 - [x] 4. Help people get from the console to a terminal, Korsi and Persian input without a network. Check the instructions against shipped files and test both languages.
 - [ ] 5. Check the offline installation, shutdown and second disk. Once verified, boot the installed drive without the ISO, test login, applications and recovery.
+- [x] 5a. In parallel with the existing trial, inspect the 21 Fedora source groups without binary notices and the separate shim build input. Check the evidence independently, preserving incomplete and ambiguous results.
+- [ ] 5b. Check the firmware paths in both installer archives against the signed `WHENCE` file. Preserve original paths, link targets, ambiguous records and gaps. Separate these names from signed RPM content matches.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
 ## 1. Starting point · 30 December 2026
@@ -62,3 +64,15 @@ Follow a Persian-speaking user from the [installation guide in Persian](https://
 **Checked.** [Open the new guide](../iso/README.md#first-login-guide) without a VM or after the host reports success. We checked eight RPMs against the installation manifest and [exercised the desktop in isolation](testing.md#first-login-guide). Fuzzel opened Foot, `korsi` opened Studio and **Ctrl+L** switched Essentials to Persian. Inside `korsi session` the keyboard shortcut changed the layout and the terminal received `سلام`. We returned to English and exited both sessions. After correcting the timing of a layout test, 91 Python tests, all 21 installer Qt checks and the six host window cases passed. Fedora Qt passed at four scales.
 
 **Plan review.** Keep `niri-session` and the installed VM login open in step 5. The isolated test used a private Wayland display and a temporary modifier override to simulate the outer session. While Anaconda works, review the already verified source RPMs for the 21 groups without binary notices. This can proceed offline without another VM or the full source download.
+
+## 5. Offline guest · in progress
+
+**Checked 21:25 UTC.** The original guest was running at `Generating initramfs`. The target had received 2,277,657,088 bytes of writes. The second disk still matched its original digest and all five write and discard counters were zero. The final inventory marker and `install.passed` were absent.
+
+**Plan review.** Preserve this guest and the original disk review. Wait for the inventory, clean shutdown and host checks before removing the ISO. Use step 5a for independent work. The source index identifies an additional 2,368,302-byte shim build input. Check it separately so it cannot change the payload or boot archive totals.
+
+## 5a. Where the notice files came from
+
+**Checked.** [Verified 22 signed source RPMs](testing.md#source-notice-review). Eleven of the 21 payload groups had filename candidates, four had only header hints and six had neither. The extra shim input contained a `COPYRIGHT` file. A second reader confirmed all 41 filename candidates and 3,596 hint paths. Disconnected Fedora reproduced all 42 output files and the earlier binary collection. The 494-package replay, both GRUB checks, 95 Python tests and 21 Qt checks passed in 11.3 seconds.
+
+**Plan review.** Keep the 21 groups open for manual review. Header hints alone cannot determine which notices belong with an installed binary. Next compare the 4,297 runtime and 1,587 initramfs firmware entries with the vendor records we already have. Preserve the distinction between a matching name, matching bytes and permission to distribute.

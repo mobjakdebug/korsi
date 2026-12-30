@@ -27,6 +27,7 @@ import image_inputs
 import measure
 import notices
 import preview_plan
+import source_notices
 import sources
 import vm_test as installer
 
@@ -1102,6 +1103,82 @@ class InstallerTest(unittest.TestCase):
             args.out.symlink_to(self.work / 'absent')
             with self.assertRaisesRegex(ValueError, 'new output directory'):
                 notices.review(args)
+
+    def test_source_notices_check_the_fedora_records_and_derive_gaps_again(self):
+        info = {'iso': 'image', 'inventory': 'inventory', 'korsi_key': 'key'}
+        row = {'name.arch': 'a.noarch', 'sourcerpm': 'a.src.rpm', 'rpm_license': 'MIT', 'sha256': 'a' * 64}
+        data = notices.report(info, {'a.noarch': row}, {'a.noarch': {}})
+        sha = hashlib.sha256(json.dumps(data['binaries'], sort_keys=True).encode()).hexdigest()
+        with patch.dict(source_notices.PINS, fedora_notice_records=sha):
+            self.assertEqual(source_notices.groups(info, [row], data), {'a.src.rpm': ['a.noarch']})
+            for change in ({'iso': 'other'}, {'sources_without_entries': {}}, {'summary': {}}):
+                with self.assertRaisesRegex(ValueError, 'report differs'):
+                    source_notices.groups(info, [row], dict(data, **change))
+            data['binaries']['a.noarch']['notices']['invented'] = {}
+            with self.assertRaisesRegex(ValueError, 'Fedora notice records'):
+                source_notices.groups(info, [row], data)
+
+    def test_source_notice_candidates_and_hints_do_not_follow_links_or_execute_specs(self):
+        upstream = self.notice_stream([('src/LICENSE.txt', b'abc'), ('src/COPYING', '/outside'),
+                                       ('src/foo.c', b'// SPDX-License-Identifier: MIT'),
+                                       ('src/test', b'\x00Licensed under a license'),
+                                       ('src/late', b'x' * 8192 + b'Permission is hereby granted'),
+                                       ('src/embedded.tar', b'not opened')])
+        outer = self.notice_stream([('./COPYRIGHT', b'abc'), ('./source.tar', upstream.getvalue()),
+                                    ('./package.spec', b'Copyright (C)\n%build\nexit 1'),
+                                    ('./script', b'Licensed under a license')])
+        result = source_notices.inspect_archive(outer, self.work)
+        sha = hashlib.sha256(b'abc').hexdigest()
+        self.assertEqual(result['filenames'], [{'path': 'COPYRIGHT', 'bytes': 3, 'sha256': sha}])
+        self.assertEqual(result['header_hints'], ['script'])
+        self.assertEqual(result['archives'], {'source.tar': {
+            'filenames': [{'path': 'src/LICENSE.txt', 'bytes': 3, 'sha256': sha}], 'header_hints': ['src/foo.c']}})
+        self.assertEqual(list(self.work.iterdir()), [self.work / sha])
+        self.assertEqual((self.work / sha).read_bytes(), b'abc')
+
+    def test_source_notice_reader_rejects_ambiguous_paths_and_bad_archives(self):
+        for entries in [[('./a', b'1'), ('a', b'2')], [('../LICENSE', b'x')], [('/COPYING', b'x')],
+                        [('source.tar', '/outside')], [('LICENSE', b'')], [('COPYRIGHT', b'0' * (2 * 1024**2 + 1))],
+                        [('source.tgz', b'truncated')], []]:
+            with self.subTest(name=entries[0][0] if entries else 'empty'), \
+                    self.assertRaises((ValueError, tarfile.TarError)):
+                source_notices.inspect_archive(self.notice_stream(entries), self.work)
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_source_notice_review_stays_offline_and_keeps_shim_separate(self):
+        name = 'shim-16.1-7.src.rpm'
+        extra = Path(sources.PINS['shim_unsigned']['location']).name
+        args = Mock(cache=self.work, notices=self.work / 'notices.json', out=self.work / 'review', fetch=[])
+        args.notices.write_bytes(b'{}')
+        row = {'name.arch': 'shim-x64.x86_64', 'sourcerpm': name}
+        missing = {'status': 'missing', 'bytes': 3}
+        found = {'status': 'signature verified', 'bytes': 3, 'sha256': 'a' * 64}
+        with patch.object(source_notices, 'read_payload', return_value=({}, [row])), \
+                patch.object(source_notices, 'groups', return_value={name: [row['name.arch']]}), \
+                patch.object(source_notices, 'plan', return_value={name: found}), \
+                patch.object(source_notices, 'fedora_sources', return_value={name: found, extra: missing}) as obtain, \
+                patch.object(source_notices, 'inspect_rpm', wraps=source_notices.inspect_rpm) as inspect:
+            with self.assertRaisesRegex(ValueError, 'Missing 3 source bytes'):
+                source_notices.review(args)
+            obtain.assert_called_once_with(self.work, {name: found, extra: sources.PINS['shim_unsigned']}, set(), False)
+            inspect.assert_not_called()
+            self.assertFalse(args.out.exists())
+            obtain.return_value = {name: found.copy(), extra: found.copy()}
+            (self.work / 'srpms').mkdir()
+            (self.work / 'srpms' / name).write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, 'Source RPM mismatch'), patch('subprocess.Popen') as convert:
+                source_notices.review(args)
+            convert.assert_not_called()
+            self.assertFalse(args.out.exists())
+            inspect.return_value = {'archives': {}, 'filenames': [], 'header_hints': []}
+            summary = source_notices.review(args)
+            self.assertEqual((summary['payload_sources'], summary['supplementary_sources']), (1, 1))
+            result = json.loads((args.out / 'source-notices.json').read_text())
+            self.assertEqual(result['supplementary'], extra)
+            self.assertEqual(result['sources'][extra]['binaries'], [])
+            self.assertEqual(result['sources'][name]['binaries'], [row['name.arch']])
+            with self.assertRaisesRegex(ValueError, 'new output directory'):
+                source_notices.review(args)
 
     def test_source_index_matches_exact_versions_and_fails_on_duplicates(self):
         entry = ('<package><arch>src</arch><checksum type="sha256">' + 'a' * 64 + '</checksum>'
