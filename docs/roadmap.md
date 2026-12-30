@@ -6,6 +6,8 @@
 
 **In progress.** The [latest source release](https://github.com/mobjakdebug/korsi/releases/tag/v0.6.0-dev.3) includes Super+V. Work on `main` now focuses on an offline installation that leaves the other disk alone. The first test uses the same desktop packages as the last release.
 
+[Installation plan, checks and decisions](installation-plan.md)
+
 | [UEFI menu](../iso/README.md#preview-the-boot-menu) | [Before you install · پیش از نصب](../iso/README.md#راهنمای-نصب-آزمایشی) |
 | :---: | :---: |
 | [![Korsi waiting for a boot choice](images/boot-menu.webp)](images/boot-menu.webp) | [![English and Persian guidance on selecting the destination and removing the ISO](images/boot-guide.webp)](images/boot-guide.webp) |
