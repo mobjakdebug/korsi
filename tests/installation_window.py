@@ -1,5 +1,6 @@
-"""Exercise the optional PySide6 review window with disposable QEMU replies."""
+"""Exercise the optional PySide6 windows with disposable QEMU replies and logs."""
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ os.environ.update(QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', LC_A
 from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQuick import QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from installer import PROGRESS, counters, install_drives, install_summary, installer, qemu_stats
@@ -42,6 +43,51 @@ def exercise(mode, work):
     def drive():
         try:
             window, = [w for w in QGuiApplication.topLevelWindows() if isinstance(w, QQuickWindow)]
+            if mode == 'progress':
+                def expect(phase):
+                    if window.property('phase') != phase:
+                        assert QSignalSpy(window.phaseChanged).wait(2500), window.property('phase')
+                    assert window.property('phase') == phase, window.property('phase')
+
+                def append(data):
+                    with log.open('ab') as stream:
+                        stream.write(data)
+
+                expect('preparing')
+                assert window.activeFocusItem().objectName() == 'progress-close'
+                append(b'Installing foo.noarch (1/3)\r\n')
+                expect('installing')
+                bar = window.findChild(QObject, 'progress-bar')
+                count = window.findChild(QObject, 'progress-count')
+                assert bar.property('value') == 1 and count.property('text') == 'Package 1 of 3'
+                assert QAccessible.queryAccessibleInterface(bar).role() == QAccessible.Role.ProgressBar
+                window.resize(380, 350)
+                QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                assert 'نصب' in window.title() and count.property('text') == 'بستهٔ ۱ از ۳'
+                append(b'Installing app.x86_64 (2/3)\r\nInstalling z.noarch (3/3)\r\n')
+                assert QSignalSpy(window.progressChanged).wait(2500)
+                assert bar.property('value') == 3
+                assert window.property('phase') == 'installing'
+                pane = window.findChild(QObject, 'progress-content')
+                assert pane.property('contentHeight') > pane.height()
+                QTest.keyClick(window, Qt.Key_PageDown)
+                assert pane.property('contentY') > 0
+                QTest.keyClick(window, Qt.Key_PageUp)
+                assert pane.property('contentY') == 0
+                append(installer.INSTALLATION_VERIFIED + b'\r\n')
+                expect('verified')
+                assert not bar.isVisible()
+                append(b'Installation complete. Press ENTER to quit\r\n')
+                expect('finish')
+                append(b'reboot: Power down\r\n')
+                expect('poweroff')
+                assert not (work / 'install.passed').exists()
+                (work / 'install.passed').touch()
+                expect('passed')
+                log.write_bytes(b'other guest')
+                expect('unavailable')
+                QTest.keyClick(window, Qt.Key_Escape)
+                return
             assert window.isVisible() and window.property('preview') == (mode == 'preview')
             assert window.property('account') == ('aurora' if mode == 'preview' else 'lab-guest')
             seat = window.activeFocusItem()
@@ -79,13 +125,23 @@ def exercise(mode, work):
     class Host(QGuiApplication):
         def exec(self):
             QTimer.singleShot(100, drive)
-            QTimer.singleShot(10000, lambda: self.exit(1))
+            QTimer.singleShot(30000, lambda: self.exit(1))
             code = super().exec()
             if errors:
                 raise errors[0]
             return code
 
     with patch.object(installer, 'qmp', monitor), patch('PySide6.QtGui.QGuiApplication', Host):
+        if mode == 'progress':
+            record = json.dumps({'disks': counters(), 'serial_bytes': len(raw),
+                                 'serial_sha256': hashlib.sha256(raw).hexdigest()})
+            proof.write_text(record)
+            log.write_bytes(raw + PROGRESS)
+            with patch('sys.argv', ['vm_test.py', 'progress', '--forma', str(work)]):
+                installer.main()
+            assert not probes and proof.read_text() == record and log.read_bytes() == b'other guest'
+            print('Installation window: progress passed')
+            return
         if mode == 'preview':
             assert review.show('aurora', None)
         else:
@@ -105,7 +161,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept'):
+        for mode in ('preview', 'cancel', 'changed', 'accept', 'progress'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

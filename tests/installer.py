@@ -601,6 +601,66 @@ class InstallerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 installer.check_confirmation(invalid, raw + PROGRESS)
 
+    def progress(self, tail, *, summary=None):
+        raw = install_summary()
+        proof = {'disks': counters(), 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()}
+        (self.work / installer.PRECONFIRMATION).write_text(json.dumps(proof))
+        (self.work / 'install.serial.log').write_bytes((summary or raw) + PROGRESS + tail)
+        return installer.installation_progress(self.work)
+
+    def test_progress_requires_the_review_and_only_exposes_complete_package_records(self):
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            self.progress(b'', summary=install_summary().replace(b'aurora', b'others'))
+        tail = b'Setting up the installation environment\r\n'
+        self.assertEqual(self.progress(tail), {'phase': 'preparing'})
+        tail += b'Configuring storage\r\nCreating btrfs on /dev/vda3\r\n'
+        self.assertEqual(self.progress(tail), {'phase': 'storage'})
+        tail += b'Downloading packages\r\nDownloading 494 RPMs, 486.91 MiB / 487.56 MiB (99%) done.\r\n'
+        self.assertEqual(self.progress(tail), {'phase': 'reading'})
+        tail += b'private line\r\nInstalling <b>html</b>.noarch (1/494)\nInstalling libstdc++.x86_64 (2/494)\x1b[K\r\n'
+        next_package = b'Installing foo.noarch (3/494)'
+        self.assertEqual(self.progress(tail + next_package),
+                         {'phase': 'installing', 'package': 'libstdc++.x86_64', 'current': 2, 'total': 494})
+        self.assertEqual(self.progress(tail + next_package + b'\r\n')['current'], 3)
+
+    def test_progress_rejects_inconsistent_counts_and_accepts_repeated_lines(self):
+        tail = b'Installing libusb.x86_64 (2/3)\r\n'
+        self.assertEqual(self.progress(tail * 2)['current'], 2)
+        for counts in (b'0/3', b'1/3', b'2/3', b'3/4', b'4/3'):
+            with self.subTest(counts=counts), self.assertRaisesRegex(ValueError, 'Inconsistent'):
+                self.progress(tail + b'Installing app.noarch (' + counts + b')\n')
+
+    def test_progress_needs_inventory_poweroff_and_host_pass_in_order(self):
+        last = b'Installing app.noarch (3/3)\n'
+        self.assertEqual(self.progress(last)['phase'], 'installing')
+        setup = last + b'Installing boot loader\r\nRunning post-installation scripts\r\n'
+        marker = installer.INSTALLATION_VERIFIED
+        for incomplete in (marker, marker + b' EXTRA\n', b'echo ' + marker + b'\r\n'):
+            self.assertEqual(self.progress(setup + incomplete), {'phase': 'configuring'})
+        verified = setup + marker + b'\r\n'
+        self.assertEqual(self.progress(verified), {'phase': 'verified'})
+        prompt = b'Installation complete. Press ENTER to quit\r\n'
+        self.assertEqual(self.progress(verified + prompt), {'phase': 'finish'})
+        poweroff = b'[   83.0] reboot: Power down\r\n'
+        self.assertEqual(self.progress(verified + prompt + poweroff), {'phase': 'poweroff'})
+        passed = self.work / 'install.passed'
+        self.assertFalse(passed.exists())
+        passed.touch()
+        self.assertEqual(self.progress(verified + poweroff), {'phase': 'passed'})
+        self.assertEqual(self.progress(verified), {'phase': 'verified'})
+        for failed in (prompt, poweroff, verified + b'Installation failed\n' + poweroff,
+                       verified + b'Traceback (most recent call last):'):
+            self.assertEqual(self.progress(failed), {'phase': 'attention'})
+
+    def test_progress_cli_does_not_connect_to_guest_or_change_evidence(self):
+        expected = self.progress(b'Downloading packages\r\n')
+        before = {p.name: p.read_bytes() for p in self.work.iterdir()}
+        with patch.object(installer, 'console', side_effect=AssertionError('Unexpected guest connection')), \
+                patch('sys.argv', ['vm_test.py', 'progress', str(self.work)]), patch('sys.stdout', new=StringIO()) as out:
+            installer.main()
+        self.assertEqual(json.loads(out.getvalue()), expected)
+        self.assertEqual({p.name: p.read_bytes() for p in self.work.iterdir()}, before)
+
     def test_records_only_verified_zero_writes(self):
         log = self.work / 'install.serial.log'
         evidence = self.work / installer.PRECONFIRMATION

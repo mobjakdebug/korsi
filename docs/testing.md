@@ -600,6 +600,12 @@ An early version painted the panel over the menu entries. GRUB paints the first 
 
 The two theme definitions and 17 generated files total 295,686 bytes. To regenerate the artwork, install Pillow with libraqm, CairoSVG (see [versions](../tools/requirements-art.txt)) and `grub-mkfont`, then run `python3 tools/boot_art.py`. Pillow 13.0.0, libraqm 0.11.0, CairoSVG 2.9.1 and `grub-mkfont` 2.12-1ubuntu7.3 reproduced all 17 files byte for byte. `grub-mkfont` warned about unsupported font feature parameters; all 95 printable ASCII glyphs were present. The Persian guidance uses pre-rendered Vazirmatn. The console and text page use Fedora’s Unifont.
 
+### Full image with the themed menu
+
+With the same signed inputs as the [installation trial](#offline-installation-review), two builds with umasks `077` and `022` produced identical **1,769,549,824-byte** ISO streams (SHA-256 `889079dc7aa78bb8da8caa79c237316ea5c0ae6f8d30c5f8ad38d47bf2a40b11`). The menu and notices added 368,640 bytes. `packages.txt` and `packages.tsv` stayed identical to the trial. The two builds also matched each other on `buildinfo.json` and `SHA256SUMS`.
+
+To leave space for the running guest, the lab used a read-only copy of the pinned image’s `images/` directory via `xorriso -graft-points` and streamed the output. A control build with the old menu reproduced the trial ISO byte for byte. For each themed build we saved a local VCDIFF against the retained dev.3 build and reconstructed the entire stream, checking its length and digest. A separate readback used `xorriso` to locate the files, then checked all 541 file contents, including the 494 signed RPMs, the 504 Kickstart checksums and all ten Fedora boot inputs. The GPT EFI partition and El Torito entry pointed to the same FAT image. All 25 files on that partition matched their ISO copies. The firmware tests above used the EFI preview; the running installation used the older menu.
+
 ### Offline installation review
 
 The first 0.7 installation trial used a separate, locally signed **0.6.0-dev.3** image, with the previous text boot menu. It contained 492 Fedora RPMs and two Korsi RPMs (511,248,545 compressed bytes). The 1,769,181,184-byte ISO had SHA-256 `e2bda4135a4296dd9f2e9c7d191b1cd547bca2d099a373b3c0ad04b983c6cb35`. Its 494-line inventory matched the earlier dev.3 rebuild (`da5047afb899502ad034f75f193d66563137f79c36889de2c826c309e23f6896`). The disposable signature changes with each new test key.
@@ -611,6 +617,14 @@ Before pressing **b** we reviewed the recorded pages, active devices and summary
 **Forma on the host.** The [review window](../iso/README.md#review-the-disks-in-forma) came after the manual confirmation above. We used simulated QEMU replies to check the window separately. The 35 Python installer tests include changed media, stale serial output, an unexpected write, cancelled review and a single successful record. With PySide6 Essentials 6.9.3, `.venv/bin/python -IB tests/installation_window.py` exercises the [window and Python callback](../tests/installation_window.py) together by keyboard. Only the successful case writes a record in the temporary test directory. The changed-summary case intentionally reports a failed review.
 
 The first Fedora 45 compact-window test could focus the acknowledgement below the visible area while the column was still laying out. The view now scrolls to the focused control after layout. All seven Qt checks then passed on Fedora Qt 6.11.2 at 100%, 125%, 150% and 200% scale in a read-only, disconnected desktop root. These tests include a 380 × 370 Persian view. The two published screenshots use the sample mode at 780 × 630 on Qt 6.9.3.
+
+### Installation progress
+
+We replayed the first 165,897 bytes of the offline trial with the matching review reconstructed above. All 340 numbered installation messages were consecutive, each named a distinct package from `packages.txt`, and each reported a total of 494. The [English](images/install-progress-en.webp) and [Persian](images/install-progress-fa.webp) screenshots show that replay at `selinux-policy-targeted.noarch` on Qt 6.9.3. The original trial started with the older harness; its counters-only file stayed untouched.
+
+The [progress command](../iso/README.md#follow-installation-progress) checks the reviewed prefix and confirmation first. The 47 installer tests include partial writes, conflicting package positions, changed totals, stale reviews, failure messages, an incomplete final marker and shutdown before verification. A simulated run through [both Qt windows](../tests/installation_window.py) checked file notifications, the complete package bar, inventory verification, the console prompt, shutdown, host verdict and replacement of the log. The test driver supplied the final messages and pass file. The progress window made no monitor calls and wrote no evidence.
+
+At 125% scale Page Up once left a 0.2-pixel offset in the compact review. Page navigation now snaps to an edge within one logical pixel. The seven review checks and four [progress checks](../tests/tst_installprogress.qml) passed in an isolated Fedora 45 root on Qt 6.11.2 at 100%, 125%, 150% and 200%. The PySide6 progress test also passed at those scales, including Persian at 380 × 350.
 
 ### Installed guest checks
 

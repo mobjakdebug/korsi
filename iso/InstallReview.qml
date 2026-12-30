@@ -48,8 +48,8 @@ FocusScope {
     Keys.onEscapePressed: event => { if (!event.isAutoRepeat) root.back() }
     Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
     Shortcut { sequence: "Ctrl+W"; onActivated: root.dismiss() }
-    Shortcut { sequence: "PgDown"; onActivated: pane.scroll(1) }
-    Shortcut { sequence: "PgUp"; onActivated: pane.scroll(-1) }
+    Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
+    Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
 
     component Copy: F.Label {
         width: parent.width
@@ -79,44 +79,12 @@ FocusScope {
     }
 
     Rectangle { anchors.fill: parent; color: F.Style.bg }
-    Item {
+    InstallBanner {
         id: banner
-        height: root.compact ? 72 : 108
-        width: parent.width; clip: true
-        Image {
-            anchors.fill: parent; source: F.Style.wallpaper("fold", false)
-            fillMode: Image.PreserveAspectCrop; sourceSize.width: 1280
-            verticalAlignment: Image.AlignVCenter
-        }
-        Rectangle { anchors.fill: parent; color: "#750C0B24" }
-        Image {
-            id: mark
-            anchors { left: parent.left; leftMargin: root.pad; verticalCenter: parent.verticalCenter }
-            width: root.compact ? 36 : 48; height: width
-            source: F.Style.asset("brand/korsi.svg"); sourceSize: Qt.size(width, height)
-        }
-        Column {
-            anchors { left: mark.right; leftMargin: 12; verticalCenter: parent.verticalCenter; right: language.left; rightMargin: 8 }
-            spacing: 3
-            F.Label {
-                width: parent.width; horizontalAlignment: Text.AlignLeft
-                text: root.tr("Korsi Linux", "لینوکس کرسی"); color: "white"
-                size: root.compact ? 19 : 23; weight: Font.Bold
-            }
-            F.Label {
-                width: parent.width; horizontalAlignment: Text.AlignLeft
-                text: root.preview ? root.tr("Preview  ·  Sample disks", "پیش‌نمایش  ·  دیسک‌های نمونه")
-                                   : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
-                size: root.compact ? 12 : 14; color: "#E1DDFF"; weight: Font.Medium
-            }
-        }
-        F.Action {
-            id: language
-            objectName: "review-language"
-            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
-            text: root.tr("فارسی", "English"); hint: "Ctrl+L"; hintBelow: true
-            onClicked: root.fa = !root.fa
-        }
+        width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
+        subtitle: root.preview ? root.tr("Preview  ·  Sample disks", "پیش‌نمایش  ·  دیسک‌های نمونه")
+                               : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
+        onSwitchLanguage: root.fa = !root.fa
     }
 
     F.ScrollPane {
@@ -134,9 +102,6 @@ FocusScope {
         Connections {
             target: pane.body
             function onPositioningComplete() { Qt.callLater(pane.revealFocus) }
-        }
-        function scroll(direction: int) {
-            contentY = Math.max(0, Math.min(contentHeight - height, contentY + direction * height * 0.8))
         }
         Column {
             width: parent.width; spacing: 8

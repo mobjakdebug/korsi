@@ -32,7 +32,7 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
 
-در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
+در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. بعد از شروع نصب می‌توانید [روند نصب](#follow-installation-progress) را با دستور `progress --forma` ببینید. نوار پیشرفت فقط تعداد بسته‌ها را نشان می‌دهد. بستن پنجره نصب را متوقف نمی‌کند. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
 
 </div>
 
@@ -168,11 +168,28 @@ python3 -B iso/vm_test.py attach "$work"
 1. Wait for the Anaconda summary. The Kickstart checks that the source is mounted read-only as ISO9660, compares the RPM and repository file digests, and verifies Fedora and Korsi RPM signatures in separate keyrings. `KORSI_MEDIA_VERIFIED` in `install.serial.log` records success. A failed check stops installation in `%pre`; see `/tmp/pre-anaconda-logs/korsi-verify.log` in the guest.
 2. Open **Installation Destination**. **Check each disk individually.** In our Fedora 45 VM both disks started checked even though **Select all** was clear. Toggle the **512 MiB** disk off. Continue only if the sole checked disk is the empty **20 GiB** target and Anaconda reports `1 disk selected; 20 GiB capacity; 20 GiB free`. In **Partitioning Options**, change **Use All Space** to **Use Free Space**. Verify **Btrfs** on the next screen. In **User creation**, enable **Create user**, set a user name, enable **Use password**, enter the password twice and check **Administrator**. In the summary, check that the source and software selection are ready, the administrator will be created and Anaconda is waiting for **b**.
 3. Before pressing **b**, run `python3 -B iso/vm_test.py check-writes "$work"` in another terminal. **Stop if the check fails.** Verify the target and summary yourself, then press **b** as the next input. If you want to change something, quit the trial and start again with a new work directory.
-4. Wait for installation. Anaconda compares the installed inventory with `packages.txt`, excluding RPM key records. When Anaconda shows **Installation complete. Press ENTER to quit**, press **Enter** to let the Kickstart power the guest off. The harness requires both verification messages, clean poweroff, a changed target disk and an unchanged hash for the unselected disk. It writes `install.passed` after those checks.
+4. [Follow installation progress](#follow-installation-progress) or stay at the console. Anaconda compares the installed inventory with `packages.txt`, excluding RPM key records. If Anaconda shows **Installation complete. Press ENTER to quit**, press **Enter** in its console to let the Kickstart power the guest off. The harness requires both verification messages, clean poweroff, a changed target disk and an unchanged hash for the unselected disk. It writes `install.passed` after those checks.
 
 `check-writes` checks the last disk, space, scheme and user choices in the pinned English text installer. It compares the administrator name with the summary, checks the local source, the two disk images and read-only ISO, and records ten zero write and discard counters plus the serial log length and SHA-256 in `before-install.json`. After shutdown, the harness matches that part of the log and requires **b** followed by installation progress. Changing the summary invalidates the test. A different language or terminal layout can also fail the check.
 
 This check only validates the lab run. It cannot prevent someone at the console from pressing **b**. Use disposable virtual disks and a temporary password. Keep the work directory and logs private.
+
+### Follow installation progress
+
+| Package count | روند نصب بسته‌ها |
+| :---: | :---: |
+| [![English progress window showing package 340 of 494](../docs/images/install-progress-en.webp)](../docs/images/install-progress-en.webp) | [![Persian progress window showing the same package with a right-to-left bar](../docs/images/install-progress-fa.webp)](../docs/images/install-progress-fa.webp) |
+
+After **b** opens Anaconda’s progress page, use another host terminal. The first command prints the last recorded stage as JSON. The second follows the same log in a [PySide6](../README.md#run-the-preview) window. Both require the matching `before-install.json` from step 3.
+
+```sh
+python3 -B iso/vm_test.py progress "$work"
+.venv/bin/python -B iso/vm_test.py progress --forma "$work"
+```
+
+The window follows local file changes. It never connects to the VM. **Ctrl+L** switches languages. **Page Up/Down** scroll on small displays. **Esc** or **Ctrl+W** closes the window without affecting installation. If updates stop, check Anaconda and the host terminal. A saved log can show an earlier stage even after a VM stops.
+
+Anaconda calls reading the local RPMs “Downloading”. The bar starts with the first **Installing** record and counts packages. System configuration, inventory verification and the host disk check can take more time. Wait for **Installation checks passed** (`phase: passed`) and the host command to finish successfully before [booting the installed disk](#boot-with-the-iso-detached). [Progress tests](../docs/testing.md#installation-progress)
 
 ### Reject altered media
 

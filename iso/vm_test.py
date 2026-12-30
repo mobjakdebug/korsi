@@ -337,6 +337,49 @@ def check_confirmation(evidence, raw):
             'Expected b and installation progress immediately after the reviewed summary')
 
 
+def installation_progress(work):
+    """Summarize a reviewed lab install. Never forward a console line or login name."""
+    evidence = json.loads((work / PRECONFIRMATION).read_text(encoding='utf-8'))
+    raw = (work / 'install.serial.log').read_bytes()
+    check_confirmation(evidence, raw)
+    tail = raw[evidence['serial_bytes']:]
+    text = serial_text(tail)
+    if re.search(rb'KORSI_MEDIA_REJECTED|Installation failed|Installer encountered|Press ENTER to exit|'
+                 rb'Kernel panic|Traceback \(most recent call last\)', text, re.I):
+        return {'phase': 'attention'}
+    result = {'phase': 'preparing'}
+    # The local file repository also prints "Downloading". This percentage
+    # describes copying RPMs, not installation progress or network use.
+    if b'Configuring storage' in text:
+        result['phase'] = 'storage'
+    if b'Downloading packages' in text or b'Preparing transaction from installation source' in text:
+        result['phase'] = 'reading'
+    records = re.finditer(rb'^Installing ([A-Za-z0-9_+.-]{1,100}\.(?:x86_64|noarch)) '
+                          rb'\(([0-9]{1,5})/([0-9]{1,5})\)\r?\n', text, re.M)
+    for record in records:
+        current, total = int(record[2]), int(record[3])
+        package = record[1].decode('ascii')
+        require(0 < current <= total and current >= result.get('current', 0) and total == result.get('total', total)
+                and (current != result.get('current') or package == result['package']),
+                'Inconsistent package progress')
+        result.update(phase='installing', package=package, current=current, total=total)
+    if re.search(rb'Running post-installation|Installing (?:the )?boot ?loader|Generating initramfs', text, re.I):
+        result = {'phase': 'configuring'}
+    # Require a complete %post message on its own console line. Neither the last
+    # package nor a message saying that the installer is done is a host verdict.
+    marker = re.search(rb'(?m)^[ \t]*' + INSTALLATION_VERIFIED + rb'[ \t]*\r?\n', tail)
+    if marker:
+        after = serial_text(tail[marker.end():])
+        if b'reboot: Power down' in after:
+            return {'phase': 'passed' if (work / 'install.passed').is_file() else 'poweroff'}
+        if re.search(rb'Installation complete\.\s+Press ENTER to quit', after, re.I):
+            return {'phase': 'finish'}
+        return {'phase': 'verified'}
+    if b'reboot: Power down' in tail or b'Installation complete.' in text:
+        return {'phase': 'attention'}
+    return result
+
+
 def screenshot(work, path):
     with qmp(work) as command:
         command('screendump', filename=str(path.resolve()))
@@ -548,7 +591,9 @@ def main():
                       help='expose iso/measure.py read-only through QEMU firmware configuration')
     review = actions.add_parser('check-writes', help='check writes before confirming installation')
     review.add_argument('--forma', action='store_true', help='review the VM plan in a bilingual Qt window')
-    for action in (install, altered, menu, demo, shot, boot, review,
+    progress = actions.add_parser('progress', help='read the latest stage of a confirmed installation')
+    progress.add_argument('--forma', action='store_true', help='follow progress in a read-only Qt window')
+    for action in (install, altered, menu, demo, shot, boot, review, progress,
                    actions.add_parser('attach', help='open the serial port of the running test guest')):
         action.add_argument('work', type=Path)
     args = parser.parse_args()
@@ -564,6 +609,15 @@ def main():
         return attach(work)
     if args.action == 'screenshot':
         return screenshot(work, args.file)
+    if args.action == 'progress':
+        try:
+            if args.forma:
+                from review import follow
+                return follow(work, lambda: installation_progress(work))
+            print(json.dumps(installation_progress(work), sort_keys=True))
+            return
+        except (OSError, ValueError, ImportError, RuntimeError) as error:
+            parser.exit(1, f'Cannot read installation progress: {error}\n')
     if args.action == 'check-writes':
         try:
             return check_before_confirmation(work, forma=args.forma)

@@ -20,6 +20,12 @@ Flickable {
         spacing: 16
     }
     onContentHeightChanged: returnToBounds()
+    function pageScroll(direction: int) {
+        // Snap to the edge when fractional scaling rounds one page by a subpixel.
+        const end = Math.max(0, contentHeight - height)
+        const next = contentY + direction * height * 0.8
+        contentY = next < 1 ? 0 : next > end - 1 ? end : next
+    }
     // Qt's focus chain can reach controls below a clipped viewport. Reveal the
     // newly focused target without disturbing scroll positions in other panes.
     function reveal(item: Item) {

@@ -12,6 +12,7 @@
 
 - [x] **Boot menu.** Wait for explicit input, explain the disk choices in English and Persian, keep the serial and text paths, and allow power off. [UEFI test results](testing.md#uefi-boot-menu)
 - [x] **Review the destination.** [Try the Forma window](../iso/README.md#review-the-disks-in-forma) with sample disks in [English](images/install-destination.webp) or [Persian](images/install-review-fa.webp). The optional host check compares the last choices in Anaconda with the expected lab disks. [Review tests](testing.md#offline-installation-review)
+- [x] **Follow the installation.** Show [package progress in English and Persian](../iso/README.md#follow-installation-progress) and distinguish it from inventory verification, poweroff and the host disk check. [Progress tests](testing.md#installation-progress) · [Full themed image](testing.md#full-image-with-the-themed-menu)
 - [ ] **Install offline.** Check the signed packages, select one blank virtual disk, create a local administrator and require zero writes or discards on both disks before confirmation. Compare the installed packages and the unselected disk with their originals.
 - [ ] **First boot.** Remove the ISO, log in without networking, verify the inventory, launch Niri and the Korsi tools, test recovery and measure the installed system.
 - [ ] **Try and install.** Prototype a live desktop and a boot splash. Extend the Forma review into an installer that runs inside the guest. Test cancellation, partition choices and recovery on disposable disks before considering dual boot or physical machines.
