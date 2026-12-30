@@ -39,6 +39,14 @@ Run these commands from the repository root. The checks use disposable configura
 
 For a scaling check, try `QT_SCALE_FACTOR=1.5 ./tools/check.sh qml`. To run Qt’s graphics path under X11, use `xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' qmltestrunner -input tests` with the Qt 6 tools on `PATH`. A virtual display may use software OpenGL. Use a physical workstation for hardware measurements.
 
+## Quick installer checks
+
+Use [the quick command](../iso/README.md#quick-installer-checks) while developing the installer. GNU `timeout` limits the whole run to 60 seconds, with three seconds for processes to exit. The optional GRUB syntax checks use `grub2-script-check` or `grub-script-check`. Qt runs offscreen with software rendering.
+
+On the two-CPU development host without KVM, `./tools/check.sh installer --replay` with the [saved package log](#installation-progress) and matching manifest took **3.8 seconds**. It checked both GRUB menus, ran 90 Python and 18 Qt tests, and replayed 494 consecutive records against the expected names and architectures. Changing the final package in a disposable copy failed at record 494. With `--windows`, the run took **14.5 seconds** and also exercised preview, cancellation, changed evidence, acceptance and progress updates in PySide6. These are individual elapsed times during an ongoing software-emulated installation.
+
+The quick tests use disposable fixtures for VM interactions. Both `install` and `reject` stopped before creating a work directory on this host. Tests covered KVM selection and QEMU arguments with simulated device access. Actual KVM acceleration, installation, poweroff and detached boot require [separate guest checks](../iso/README.md#test-installation-on-disposable-disks).
+
 ## Clipboard history
 
 The [Super+V guide](clipboard.md) describes what the picker stores. For a source checkout, use the [native build requirements](clipboard.md#building-from-source) and [nested session dependencies](#nested-niri-session). The separate clipboard flow needs PySide6 with Qt Widgets and Wayland. It uses `.venv/bin/python` when available; set `KORSI_TEST_PYSIDE` to choose another interpreter. Add `--services` for the private login fixture.

@@ -4,6 +4,18 @@ This experimental image targets a **disposable x86-64 UEFI VM**. It uses Fedora'
 
 **Keep the ISO and RPMs local.** They use a disposable Korsi signing key. Public binary distribution is pending the [license and source review](../THIRD_PARTY.md). For your everyday desktop, use the [source launcher](../README.md#start-here).
 
+## Quick installer checks
+
+Run `./tools/check.sh installer` after changing the boot menu, Forma screens or installation checks. It uses Python and [Qt Quick Test or PySide6](../docs/testing.md#routine-checks), runs offline and has a 60-second limit. It needs no ISO, disk images or VM. Add `--windows` for the PySide6 host window tests.
+
+To reproduce the package check from a previous VM run, keep its `before-install.json` and `install.serial.log` together in a private directory. Supply the matching build’s `packages.txt`:
+
+```sh
+./tools/check.sh installer --replay "$work" "$cache/installer-a/packages.txt"
+```
+
+Replay checks the reviewed disk and account choices, counters, confirmation and numbered package records. Anaconda shows names and architectures here. Verify installed versions separately. Replay never writes `install.passed`. Use [the menu preview](#preview-the-boot-menu) for firmware changes and a [full VM test](#test-installation-on-disposable-disks) for installation and first boot. [Measured times and scope](../docs/testing.md#quick-installer-checks)
+
 ## Preview the boot menu
 
 | Choose with ↑ / ↓ and Enter | Before you install · پیش از نصب |
@@ -132,7 +144,7 @@ Use `--previous-media /path/to/old.iso` for the pinned 0.4 image. The command ve
 
 **Experimental, for the two disposable VM disks only.** This path still needs a booted guest test. Add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
 
-Start with a short review. Set `media` to the new ISO path. The host needs a [QEMU display](#boot-with-the-iso-detached); use `--icount` before `install` on a slow emulator if necessary.
+Start with a review that stops before installation. Set `media` to the new ISO path. The host needs a [QEMU display](#boot-with-the-iso-detached) and [KVM or explicit software emulation](#test-installation-on-disposable-disks).
 
 ```sh
 python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
@@ -256,7 +268,9 @@ The JSON lists each selection's extra RPMs, compressed bytes (`rpm_bytes`) and l
 
 ## Test installation on disposable disks
 
-Install QEMU, `qemu-img`, x86-64 OVMF, `sfdisk` and `mke2fs`. Set `OVMF_CODE` and `OVMF_VARS` together if the firmware is installed outside the usual paths. The [VM harness](vm_test.py) uses software emulation and gives the guest two new disks and no network adapter. Use short, new work paths for the local sockets. The 20 GiB target is sparse; the second disk contains a filesystem and a preservation marker.
+Install QEMU, `qemu-img`, x86-64 OVMF, `sfdisk` and `mke2fs`. Set `OVMF_CODE` and `OVMF_VARS` together if the firmware is installed outside the usual paths. The [VM harness](vm_test.py) gives the guest two new disks and no network adapter. Use short, new work paths for the local sockets. The 20 GiB target is sparse; the second disk contains a filesystem and a preservation marker.
+
+**Use KVM for full trials.** On x86-64 hosts with read/write access to `/dev/kvm`, `install`, `reject` and `boot` select KVM and the host CPU. If that device is unavailable, `install` and `reject` stop before creating disks. `boot` can still start an existing installation under software emulation (TCG). The short `menu` and `preview` commands default to TCG. To require hardware acceleration for any guest, put `--accel kvm` before the command. QEMU errors if it cannot start KVM.
 
 For a short boot check, stop at GRUB without choosing an installer entry:
 
@@ -268,7 +282,7 @@ The `menu` command checks for the serial entry, pauses the guest, requires zero 
 
 **Install Korsi on Fedora 45** uses the display. For `install` and `reject`, the harness moves down one row, checks that **Install Korsi on Fedora 45 (serial console)** gained focus, then presses Enter. It verifies Anaconda's output on `ttyS0`.
 
-On a heavily contended software emulation host, run one guest at a time. If Anaconda times out starting its services, retry in a fresh work directory with `--icount` before `install` or `reject`. This switches to single-threaded TCG and an instruction-counted guest clock. `--timeout` sets the wait in host seconds; the default is 3,600. Use the default clock mode for installed guest measurements and record the emulator and host conditions.
+Software installation can take **hours**. To opt in, put `--accel tcg` before `install` or `reject`. On slow hosts where Anaconda times out starting services, `--icount` selects single-threaded TCG and an instruction-counted guest clock. It is incompatible with KVM. `--timeout` sets the wait in host seconds; the default is 3,600. Run one guest at a time on a busy host. Use the normal clock for installed guest measurements and record the accelerator and host conditions.
 
 If the host is short on RAM and swap, `--file-ram` lets QEMU back guest RAM with a temporary file in the private VM directory. Use a local disk with enough free space for guest RAM as well as the disk images. QEMU unlinks this file after opening it; memory contents can reach host storage during the test. Use only disposable accounts and data. This option can increase disk I/O and affect timings, so record it with the test conditions.
 

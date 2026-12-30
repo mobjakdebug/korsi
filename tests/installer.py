@@ -1447,6 +1447,43 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue()), expected)
         self.assertEqual({p.name: p.read_bytes() for p in self.work.iterdir()}, before)
 
+    def test_replay_matches_named_packages_once_without_a_vm_or_install_verdict(self):
+        inventory = self.work / 'packages.txt'
+        inventory.write_bytes(b'base.noarch 1-1\nlibstdc++.x86_64 1:2-3\n')
+        self.progress(b'Installing libstdc++.x86_64 (1/2)\x1b[K\r\nConfiguring filesystem.x86_64\r\n'
+                      b'Installing base.noarch (2/2)\n')
+        before = {p.name: p.read_bytes() for p in self.work.iterdir()}
+        with patch.object(installer, 'qmp', side_effect=AssertionError('Unexpected guest connection')):
+            self.assertEqual(installer.replay_packages(self.work, inventory), {
+                'package_records': 2, 'inventory_sha256': hashlib.sha256(inventory.read_bytes()).hexdigest()})
+        self.assertFalse((self.work / 'install.passed').exists())
+        self.assertEqual({p.name: p.read_bytes() for p in self.work.iterdir()}, before)
+
+    def test_replay_rejects_missing_duplicate_or_unexpected_records_and_stale_review(self):
+        inventory = self.work / 'packages.txt'
+        packages = b'base.noarch 1-1\napp.x86_64 2-1\n'
+        inventory.write_bytes(packages)
+        first = b'Installing base.noarch (1/2)\r\n'
+        last = b'Installing app.x86_64 (2/2)\r\n'
+        log = self.work / 'install.serial.log'
+        self.progress(first + last)
+        for tail in (first, first + last.rstrip(), last, first + first + last, first + last + b'Installation failed\n',
+                     first + last + b'Installing broken.rpm (3/2)\n',
+                     first + last.replace(b'app.x86_64', b'base.noarch'), first + last.replace(b'app', b'other'),
+                     first + last.replace(b'2/2', b'2/3')):
+            log.write_bytes(install_summary() + PROGRESS + tail)
+            with self.subTest(tail=tail), self.assertRaises(ValueError):
+                installer.replay_packages(self.work, inventory)
+        self.progress(first + last)
+        for invalid in (b'', packages + b'app.x86_64 3-2\n', packages.replace(b'.noarch', b'')):
+            inventory.write_bytes(invalid)
+            with self.assertRaises(ValueError):
+                installer.replay_packages(self.work, inventory)
+        inventory.write_bytes(packages)
+        log.write_bytes(log.read_bytes().replace(b'aurora', b'others'))
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            installer.replay_packages(self.work, inventory)
+
     def test_records_only_verified_zero_writes(self):
         log = self.work / 'install.serial.log'
         evidence = self.work / installer.PRECONFIRMATION
@@ -1701,6 +1738,53 @@ class InstallerTest(unittest.TestCase):
             sampler.symlink_to(__file__)
             with self.assertRaisesRegex(ValueError, 'regular file'):
                 installer.qemu_command(None, 2304, 'boot.log', 'none', with_sampler=True)
+
+    def test_install_and_reject_stop_before_creating_disks_without_kvm(self):
+        image = self.work / 'lab.iso'
+        image.touch()
+        with patch.object(installer.os, 'geteuid', return_value=1000), \
+                patch.object(installer.os, 'access', return_value=False), \
+                patch.object(installer, 'create_disk_files') as create, patch.object(installer, 'guest') as start:
+            for action in ('install', 'reject'):
+                argv = ['vm_test.py', action, str(image), str(self.work / 'new')]
+                with patch('sys.argv', argv), patch('sys.stderr', new=StringIO()) as err, self.assertRaises(SystemExit) as e:
+                    installer.main()
+                self.assertEqual(e.exception.code, 2)
+                self.assertIn('./tools/check.sh installer', err.getvalue())
+                self.assertEqual(installer.accelerator(action, 'tcg', False), 'tcg')
+                self.assertEqual(installer.accelerator(action, None, True), 'tcg')
+            for action in ('boot', 'menu', 'preview'):
+                self.assertEqual(installer.accelerator(action, None, False), 'tcg')
+                with self.assertRaisesRegex(ValueError, 'KVM is unavailable'):
+                    installer.accelerator(action, 'kvm', False)
+            create.assert_not_called()
+            start.assert_not_called()
+
+    def test_kvm_uses_host_cpu_and_never_silently_falls_back_to_emulation(self):
+        with patch.object(installer.os, 'uname', return_value=Mock(machine='x86_64')), \
+                patch.object(installer.os, 'access', return_value=True) as access:
+            for action in ('install', 'reject', 'boot'):
+                self.assertEqual(installer.accelerator(action, None, False), 'kvm')
+            access.assert_called_with('/dev/kvm', os.R_OK | os.W_OK)
+            for action in ('menu', 'preview'):
+                self.assertEqual(installer.accelerator(action, None, False), 'tcg')
+                self.assertEqual(installer.accelerator(action, 'kvm', False), 'kvm')
+            with self.assertRaisesRegex(ValueError, 'icount'):
+                installer.accelerator('install', 'kvm', True)
+        with patch.object(installer.os, 'uname', return_value=Mock(machine='aarch64')), \
+                patch.object(installer.os, 'access', return_value=True), self.assertRaises(ValueError):
+            installer.accelerator('install', None, False)
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        with patch.object(installer, 'locate_firmware', return_value=firmware):
+            for image in (None, self.work / 'install.iso'):
+                args = installer.qemu_command(image, 2304, 'serial.log', 'none', accel='kvm')
+                self.assertEqual(args[args.index('-accel') + 1], 'kvm')
+                self.assertEqual(args[args.index('-cpu') + 1], 'host')
+                self.assertEqual(args[args.index('-nic') + 1], 'none')
+                self.assertEqual('-S' in args, image is None)
+                self.assertNotIn('-icount', args)
+                with self.assertRaises(ValueError):
+                    installer.qemu_command(image, 2304, 'serial.log', 'none', accel='kvm', icount=True)
 
     def test_instruction_counted_clock_uses_single_threaded_tcg(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'

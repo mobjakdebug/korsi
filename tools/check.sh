@@ -4,8 +4,12 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 mode=${1:-all}
 case $mode in
+    installer)
+        shift
+        export PATH="$PATH:$PWD/build/qt/bin:/usr/lib64/qt6/bin:/usr/lib/qt6/bin"
+        exec timeout --kill-after=3s 60s python3 -IB tests/quick_install.py "$@" ;;
     all|qml|rust) ;;
-    *) echo 'Usage: ./tools/check.sh [all|qml|rust]' >&2; exit 2 ;;
+    *) echo 'Usage: ./tools/check.sh [all|qml|rust|installer]' >&2; exit 2 ;;
 esac
 
 ./tools/catalog.sh --check

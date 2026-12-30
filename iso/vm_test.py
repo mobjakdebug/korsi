@@ -40,6 +40,25 @@ INSTALLATION_VERIFIED = b'KORSI_INSTALLATION_VERIFIED'
 PRECONFIRMATION = 'before-install.json'
 DISK_DEVICES = ('target', 'other')
 WRITE_FIELDS = ('wr_operations', 'wr_bytes', 'unmap_operations', 'unmap_bytes', 'wr_highest_offset')
+RPM_NAME = rb'([A-Za-z0-9_+.-]{1,100}\.(?:x86_64|noarch))'
+PACKAGE_RECORD = re.compile(rb'^Installing ' + RPM_NAME + rb' \(([0-9]{1,5})/([0-9]{1,5})\)\r?\n', re.M)
+INSTALL_ERROR = re.compile(rb'KORSI_MEDIA_REJECTED|Installation failed|Installer encountered|Press ENTER to exit|'
+                           rb'Kernel panic|Traceback \(most recent call last\)', re.I)
+
+
+def accelerator(action, requested, icount):
+    """Keep a long installer run on software emulation an explicit choice."""
+    if icount:
+        require(requested != 'kvm', '--icount is only available with software emulation')
+        return 'tcg'
+    if requested == 'tcg' or (requested is None and action in ('menu', 'preview')):
+        return 'tcg'
+    if os.uname().machine == 'x86_64' and os.access('/dev/kvm', os.R_OK | os.W_OK):
+        return 'kvm'
+    require(requested is None and action == 'boot',
+            'KVM is unavailable. Use ./tools/check.sh installer for quick checks. '
+            'A software installation can take hours; explicitly use --accel tcg or --icount to proceed.')
+    return 'tcg'
 
 
 def create_disk_files(work):
@@ -66,14 +85,17 @@ def unchanged(work):
 
 
 def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with_sampler=False,
-                 file_ram=False):
+                 file_ram=False, accel='tcg'):
     code, _ = locate_firmware()
     args = ['qemu-system-x86_64']
     if directory := os.environ.get('QEMU_DATA_DIR'):
         args += ['-L', directory]
     graphics = 'virtio-vga-gl' if virgl else 'virtio-vga'
     display = display + ',gl=on' if virgl else display
-    accel = 'tcg,thread=single' if icount else 'tcg,thread=multi'
+    require(accel in ('tcg', 'kvm') and not (icount and accel == 'kvm'), 'Invalid accelerator or guest clock')
+    cpu = 'host' if accel == 'kvm' else 'max'
+    if accel == 'tcg':
+        accel = 'tcg,thread=single' if icount else 'tcg,thread=multi'
     machine = 'q35'
     if file_ram:
         # The VM's working directory is private. Passing a directory lets QEMU
@@ -82,7 +104,7 @@ def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with
         args += ['-object', f'memory-backend-file,id=ram,size={memory}M,mem-path=.,'
                  'share=on,discard-data=on,dump=off']
     args += ['-nodefaults', '-no-user-config', '-machine', machine, '-accel', accel,
-             '-cpu', 'max', '-smp', '2', '-m', str(memory), '-display', display, '-monitor', 'none',
+             '-cpu', cpu, '-smp', '2', '-m', str(memory), '-display', display, '-monitor', 'none',
              '-nic', 'none', '-no-reboot', '-device', f'{graphics},romfile=', '-device', 'virtio-rng-pci',
              '-chardev', f'socket,id=console,path={CONSOLE},server=on,wait=off,logfile={log}',
               '-serial', 'chardev:console', '-qmp', f'unix:{MONITOR},server=on,wait=off']
@@ -116,7 +138,7 @@ def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with
 
 @contextmanager
 def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_sampler=False,
-          file_ram=False):
+          file_ram=False, accel='tcg'):
     with (work / '.guest.lock').open('ab') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -127,7 +149,8 @@ def guest(work, image, memory, tag, display, *, virgl=False, icount=False, with_
         log = f'{tag}.serial.log'
         (work / log).unlink(missing_ok=True)
         command = qemu_command(image, memory, log, display, virgl=virgl, icount=icount,
-                               with_sampler=with_sampler, file_ram=file_ram)
+                               with_sampler=with_sampler, file_ram=file_ram, accel=accel)
+        print(f'QEMU accelerator: {accel}' + (' (instruction-counted clock)' if icount else ''), flush=True)
         try:
             with (work / f'{tag}.qemu.log').open('wb') as diagnostics:
                 proc = sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=diagnostics, stderr=sp.STDOUT)
@@ -350,15 +373,39 @@ def check_confirmation(evidence, raw, *, with_planner=False):
             'Expected b and installation progress immediately after the reviewed summary')
 
 
-def installation_progress(work):
-    """Summarize a reviewed lab install. Never forward a console line or login name."""
+def reviewed_tail(work):
     evidence = json.loads((work / PRECONFIRMATION).read_text(encoding='utf-8'))
     raw = (work / 'install.serial.log').read_bytes()
     check_confirmation(evidence, raw)
-    tail = raw[evidence['serial_bytes']:]
+    return raw[evidence['serial_bytes']:]
+
+
+def replay_packages(work, inventory):
+    """Replay the review and package sequence. Never infer the state of an installed disk."""
+    raw = inventory.read_bytes()
+    lines = raw.splitlines()
+    require(lines and all(re.fullmatch(RPM_NAME + rb' [^\s]+', line) for line in lines),
+            'Expected packages.txt from the installer build')
+    names = {line.split()[0] for line in lines}
+    require(len(names) == len(lines), 'Duplicate inventory package')
+    text = serial_text(reviewed_tail(work))
+    require(not INSTALL_ERROR.search(text), 'The saved installation log reports a failure')
+    # Anaconda also prints task headings such as "Installing the software".
+    entries = (line for line in text.splitlines(keepends=True) if line.startswith(b'Installing ') and b'(' in line)
+    for index, line in enumerate(entries, 1):
+        record = PACKAGE_RECORD.fullmatch(line)
+        require(record and int(record[2]) == index and int(record[3]) == len(lines) and record[1] in names,
+                f'Unexpected package or counter at record {index}')
+        names.remove(record[1])
+    require(not names, f'Incomplete replay: missing {len(names)} package records')
+    return {'package_records': len(lines), 'inventory_sha256': hashlib.sha256(raw).hexdigest()}
+
+
+def installation_progress(work):
+    """Summarize a reviewed lab install. Never forward a console line or login name."""
+    tail = reviewed_tail(work)
     text = serial_text(tail)
-    if re.search(rb'KORSI_MEDIA_REJECTED|Installation failed|Installer encountered|Press ENTER to exit|'
-                 rb'Kernel panic|Traceback \(most recent call last\)', text, re.I):
+    if INSTALL_ERROR.search(text):
         return {'phase': 'attention'}
     result = {'phase': 'preparing'}
     # The local file repository also prints "Downloading". This percentage
@@ -367,10 +414,8 @@ def installation_progress(work):
         result['phase'] = 'storage'
     if b'Downloading packages' in text or b'Preparing transaction from installation source' in text:
         result['phase'] = 'reading'
-    rpm = rb'([A-Za-z0-9_+.-]{1,100}\.(?:x86_64|noarch))'
-    records = re.finditer(rb'^Installing ' + rpm + rb' \(([0-9]{1,5})/([0-9]{1,5})\)\r?\n', text, re.M)
     last_package = None
-    for record in records:
+    for record in PACKAGE_RECORD.finditer(text):
         current, total = int(record[2]), int(record[3])
         package = record[1].decode('ascii')
         require(0 < current <= total and current >= result.get('current', 0) and total == result.get('total', total)
@@ -382,7 +427,7 @@ def installation_progress(work):
     # Scriptlets also run between packages. Only show the final configuration
     # phase after the last numbered record and a subsequent complete message.
     if last_package is not None:
-        for setup in re.finditer(rb'^Configuring ' + rpm + rb'\r?\n', text[last_package:], re.M):
+        for setup in re.finditer(rb'^Configuring ' + RPM_NAME + rb'\r?\n', text[last_package:], re.M):
             result = {'phase': 'configuring', 'package': setup[1].decode('ascii')}
     if re.search(rb'Running post-installation|Installing (?:the )?boot ?loader|Generating initramfs', text, re.I):
         result = {'phase': 'configuring'}
@@ -505,7 +550,7 @@ def preview(work, args):
         media = preview_media(args.cache.resolve(), args.previous_media, Path(scratch), with_planner=args.with_planner)
         print(f'EFI menu preview only: {media.stat().st_size} bytes, SHA-256: {digest(media)}', flush=True)
         with guest(work, media, args.memory, 'preview', args.display, icount=args.icount,
-                   file_ram=args.file_ram) as (proc, log):
+                   file_ram=args.file_ram, accel=args.accel) as (proc, log):
             exercise_guide(work, proc, log, args.timeout, with_planner=args.with_planner)
     unchanged(work)
     require(digest(work / TARGET) == before, 'The target disk changed during the menu preview')
@@ -623,6 +668,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--memory', type=int, default=2304, help='guest RAM in MiB')
     parser.add_argument('--timeout', type=int, default=3600, help='host seconds per guest')
+    parser.add_argument('--accel', choices=('kvm', 'tcg'),
+                        help='install and reject require KVM unless slow software emulation is explicitly selected')
     parser.add_argument('--display', choices=('none', 'gtk', 'sdl'), default='none',
                         help='QEMU display; use gtk or sdl for the VGA console')
     parser.add_argument('--virgl', action='store_true',
@@ -670,8 +717,6 @@ def main():
     if args.action == 'corrupt':
         return corrupt(args.original, args.copy)
     work = args.work.resolve()
-    if args.action == 'preview':
-        return preview(work, args)
     if args.action == 'attach':
         return attach(work)
     if args.action == 'screenshot':
@@ -690,6 +735,12 @@ def main():
             return check_before_confirmation(work, forma=args.forma)
         except (OSError, EOFError, ValueError, ImportError, RuntimeError) as error:
             parser.exit(1, f'Check failed: {error}\nDo not start installation.\n')
+    try:
+        args.accel = accelerator(args.action, args.accel, args.icount)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.action == 'preview':
+        return preview(work, args)
     image = args.image.resolve(strict=True) if args.action in {'install', 'reject', 'menu'} else None
     before = None
     if image:
@@ -704,7 +755,7 @@ def main():
     start = time.monotonic()
     with_sampler = args.action == 'boot' and args.with_sampler
     with guest(work, image, args.memory, args.action, args.display, virgl=args.virgl,
-               icount=args.icount, with_sampler=with_sampler, file_ram=args.file_ram) as (proc, log):
+               icount=args.icount, with_sampler=with_sampler, file_ram=args.file_ram, accel=args.accel) as (proc, log):
         print(f'Connect to the serial console: {sys.argv[0]} attach {work}\n'
               f'Log: {log}', flush=True)
         if with_sampler:
