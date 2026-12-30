@@ -21,20 +21,33 @@ InstallPlan {
         const disk = find(root, "review-target")
         const next = find(root, "plan-next")
         const heading = find(root, "plan-heading")
+        const exercise = find(root, "keyboard-exercise")
         switch (step++) {
         case 0:
             if (disk.checked || next.enabled || layout || fa) { Qt.exit(2); return }
-            disk.click()
+            find(root, "plan-keyboard").click()
             break
         case 1:
+            if (!exercise.visible || !testingKeys || disk.visible || next.visible) { Qt.exit(6); return }
+            for (const letter of "سلام") exercise.check(letter)
+            break
+        case 2:
+            if (!exercise.complete) { Qt.exit(7); return }
+            find(root, "plan-back").click()
+            break
+        case 3:
+            if (exercise.matched || !disk.visible || disk.checked || next.enabled) { Qt.exit(8); return }
+            disk.click()
+            break
+        case 4:
             if (!disk.checked || !next.enabled) { Qt.exit(3); return }
             next.click()
             break
-        case 2:
+        case 5:
             if (!layout || !heading.text.includes("Use free space on /dev/vda")) { Qt.exit(4); return }
             find(root, "review-language").click()
             break
-        case 3:
+        case 6:
             if (!fa || !heading.text.includes("فضای آزاد") || !heading.text.includes("/dev/vda")
                     || !find(root, "plan-safety").text.includes("/dev/vdb")
                     || next.x + next.width > find(root, "plan-back").x) { Qt.exit(5); return }

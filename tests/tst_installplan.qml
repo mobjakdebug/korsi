@@ -59,6 +59,61 @@ Item {
             openLayout(); part("plan-cancel").click()
             compare(closed.count, 1); compare(printed.count, 0)
         }
+        function test_keyboard_is_optional_and_separate_from_storage() {
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            verify(part("plan-keyboard").activeFocus)
+            keyClick(Qt.Key_Space)
+            const exercise = part("keyboard-exercise")
+            verify(exercise.activeFocus && part("plan-note").text.includes("serial console"))
+            verify(!part("review-target").visible && !part("plan-next").visible)
+            keyClick("A"); keyClick("a")
+            compare(exercise.matched, 2)
+            keyClick(Qt.Key_V, Qt.ControlModifier)
+            compare(exercise.matched, 2)
+            keyClick("2")
+            verify(exercise.mismatch && !exercise.matched)
+            verify(part("keyboard-status").text.includes("No match"))
+            keyClick(Qt.Key_Backspace)
+            verify(!exercise.mismatch)
+            for (const key of "Aa1!") keyClick(key)
+            verify(exercise.complete && part("keyboard-status").text.includes("Match in Forma"))
+            keyClick(Qt.Key_Return); keyClick(Qt.Key_Enter); view.next()
+            verify(view.testingKeys && !view.layout)
+            keyClick(Qt.Key_Escape)
+            verify(!exercise.visible && !exercise.matched && !exercise.complete)
+            verify(part("review-target").activeFocus && !part("review-target").checked)
+            compare(printed.count, 0); compare(closed.count, 0)
+            openLayout()
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            verify(view.layout && !view.testingKeys && !part("plan-keyboard").visible)
+        }
+        function test_keyboard_compact_rtl_selection_and_exit() {
+            host.width = 380; host.height = 370
+            view.sample = false; view.consoleSession = true
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            const exercise = part("keyboard-exercise")
+            verify(exercise.activeFocus && !part("plan-next").enabled)
+            exercise.check("س")
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            verify(view.fa && part("plan-note").text.includes("کنسول سریال"))
+            compare(exercise.matched, 1)
+            for (const letter of "لام") exercise.check(letter)
+            verify(exercise.complete && part("keyboard-status").text.includes("درست بود"))
+            const pane = part("plan-content")
+            tryVerify(() => exercise.mapToItem(pane, 0, 0).y >= 0 &&
+                             exercise.mapToItem(pane, 0, exercise.height).y <= pane.height + 1)
+            view.next(); verify(view.testingKeys && !view.layout)
+            keyClick(Qt.Key_Tab); verify(part("plan-cancel").activeFocus)
+            keyClick(Qt.Key_Tab); verify(part("plan-back").activeFocus)
+            verify(part("plan-back").x + part("plan-back").width < part("plan-cancel").x)
+            keyClick(Qt.Key_Space)
+            verify(part("review-target").activeFocus && part("review-target").checked)
+            part("plan-keyboard").click()
+            verify(exercise.activeFocus && !exercise.matched)
+            keyClick(Qt.Key_W, Qt.ControlModifier)
+            compare(closed.count, 1); compare(printed.count, 0)
+        }
         function test_console_session_explains_the_manual_handoff_in_both_languages() {
             host.width = 380; host.height = 370
             view.sample = false; view.consoleSession = true

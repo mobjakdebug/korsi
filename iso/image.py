@@ -196,7 +196,7 @@ def stage_planner(tree, packages):
     folder.mkdir()
     (folder / 'runtime.json').write_text(json.dumps(records, sort_keys=True, indent=2) + '\n')
     shutil.copyfile(HERE / 'guest.py', folder / 'guest.py')
-    sources = ['planner.qml', 'iso/InstallBanner.qml', 'iso/InstallDisks.qml', 'iso/InstallPlan.qml',
+    sources = ['planner.qml', 'iso/InstallBanner.qml', 'iso/InstallDisks.qml', 'iso/InstallKeyboard.qml', 'iso/InstallPlan.qml',
                'themes/Catalog.js', 'forma/qmldir', *(f'forma/{p.name}' for p in (HERE.parent / 'forma').glob('*.qml'))]
     for name in sorted(sources):
         source = HERE.parent / name

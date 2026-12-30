@@ -9,6 +9,7 @@ FocusScope {
     property bool consoleSession: false
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
     property bool layout: false
+    property bool testingKeys: false
     readonly property bool compact: width < 560 || height < 480
     readonly property int pad: compact ? 16 : 30
     signal printPlan()
@@ -17,14 +18,21 @@ FocusScope {
     LayoutMirroring.enabled: fa
     LayoutMirroring.childrenInherit: true
     function tr(en: string, persian: string): string { return fa ? persian : en }
+    function testKeys() {
+        if (layout) return
+        testingKeys = true
+        pane.contentY = 0
+        exercise.forceActiveFocus(Qt.TabFocusReason)
+    }
     function back() {
-        if (!layout) { dismiss(); return }
+        if (!layout && !testingKeys) { dismiss(); return }
+        testingKeys = false
         layout = false
         pane.contentY = 0
         disks.control.forceActiveFocus(Qt.TabFocusReason)
     }
     function next() {
-        if (!disks.chosen) return
+        if (testingKeys || !disks.chosen) return
         if (layout) { printPlan(); return }
         layout = true
         pane.contentY = 0
@@ -32,6 +40,7 @@ FocusScope {
     }
     Keys.onEscapePressed: event => { if (!event.isAutoRepeat) root.back() }
     Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
+    Shortcut { sequence: "Ctrl+K"; enabled: !root.layout; onActivated: root.testKeys() }
     Shortcut { sequence: "Ctrl+W"; onActivated: root.dismiss() }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
@@ -71,23 +80,43 @@ FocusScope {
         objectName: "plan-content"
         anchors { top: banner.bottom; left: parent.left; right: parent.right; bottom: footer.top }
         inset: root.pad; bottomInset: 12; spacing: root.compact ? 12 : 16
-        function revealTarget() { if (disks.control.activeFocus) reveal(disks.control) }
+        function revealTarget() {
+            if (disks.control.activeFocus) reveal(disks.control)
+            if (exercise.activeFocus) reveal(exercise)
+        }
         Connections {
             target: pane.body
             function onPositioningComplete() { Qt.callLater(pane.revealTarget) }
         }
         Column {
             width: parent.width; spacing: 8
-            Copy {
-                objectName: "plan-heading"
-                Accessible.role: Accessible.Heading
-                color: F.Style.text; size: root.compact ? 22 : 27; weight: Font.DemiBold
-                text: root.layout ? root.tr("Use free space on /dev/vda", "استفاده از فضای آزاد \u2066/dev/vda\u2069")
-                                  : root.tr("Plan the disk layout", "طرح پارتیشن‌بندی دیسک")
+            Item {
+                width: parent.width; height: Math.max(heading.height, keyboard.visible ? keyboard.height : 0)
+                Copy {
+                    id: heading
+                    objectName: "plan-heading"
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    width: parent.width - (keyboard.visible ? keyboard.width + 12 : 0)
+                    Accessible.role: Accessible.Heading
+                    color: F.Style.text; size: root.compact ? 22 : 27; weight: Font.DemiBold
+                    text: root.testingKeys ? root.tr("Test your keyboard", "آزمایش صفحه‌کلید")
+                        : root.layout ? root.tr("Use free space on /dev/vda", "استفاده از فضای آزاد \u2066/dev/vda\u2069")
+                                      : root.tr("Plan the disk layout", "طرح پارتیشن‌بندی دیسک")
+                }
+                F.Action {
+                    id: keyboard
+                    objectName: "plan-keyboard"
+                    visible: !root.layout && !root.testingKeys
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    text: root.tr("Test keyboard", "آزمایش صفحه‌کلید"); hint: "Ctrl+K"; hintBelow: true
+                    onClicked: root.testKeys()
+                }
             }
             Copy {
                 objectName: "plan-note"
-                text: root.layout ? root.tr("Proposed layout for the 20 GiB test disk. Anaconda determines the partition sizes.",
+                text: root.testingKeys ? root.tr("This checks typing only in this Forma window. The serial console receives input separately.",
+                                                  "این آزمایش فقط برای تایپ در همین پنجرهٔ فورماست. ورودی کنسول سریال جداست.")
+                    : root.layout ? root.tr("Proposed layout for the 20 GiB test disk. Anaconda determines the partition sizes.",
                                               "طرح پیشنهادی برای دیسک آزمایشی ۲۰ گیبی‌بایتی. آناکوندا اندازهٔ پارتیشن‌ها را تعیین می‌کند.")
                     : root.sample ? root.tr("Choose a sample disk to see where Korsi would go. This preview reads no disk information.",
                                              "یک دیسک نمونه را انتخاب کنید تا محل نصب کرسی را ببینید. این پیش‌نمایش اطلاعات دیسک‌ها را نمی‌خواند.")
@@ -97,8 +126,9 @@ FocusScope {
         }
         InstallDisks {
             id: disks
-            width: parent.width; visible: !root.layout; spacing: pane.spacing; fa: root.fa; planning: true
+            width: parent.width; visible: !root.layout && !root.testingKeys; spacing: pane.spacing; fa: root.fa; planning: true
         }
+        InstallKeyboard { id: exercise; width: parent.width; visible: root.testingKeys; fa: root.fa }
         Rectangle {
             objectName: "plan-layout"
             width: parent.width; height: rows.height + 32; visible: root.layout
@@ -125,7 +155,9 @@ FocusScope {
         }
         Copy {
             objectName: "plan-safety"
-            text: root.layout && root.consoleSession ? root.tr("Continue on the serial console. In Anaconda, select only /dev/vda, uncheck /dev/vdb and choose Use Free Space and Btrfs. This review changes no settings.",
+            text: root.testingKeys ? root.tr("Use your current layout. Ctrl+L changes the language of the instructions. Backspace resets the test. Nothing you type is saved.",
+                                             "با چیدمان فعلی تایپ کنید. با \u2066Ctrl+L\u2069 زبان راهنما را تغییر دهید و با \u2066Backspace\u2069 از نو شروع کنید. آنچه می‌نویسید ذخیره نمی‌شود.")
+                : root.layout && root.consoleSession ? root.tr("Continue on the serial console. In Anaconda, select only /dev/vda, uncheck /dev/vdb and choose Use Free Space and Btrfs. This review changes no settings.",
                                                                "در کنسول سریال ادامه دهید. در آناکوندا فقط \u2066/dev/vda\u2069 را انتخاب کنید. علامت \u2066/dev/vdb\u2069 را بردارید و \u2066Use Free Space\u2069 و \u2066Btrfs\u2069 را برگزینید. این بازبینی تنظیمات را تغییر نمی‌دهد.")
                 : root.consoleSession ? root.tr("Finish the review to open the text installer on the serial console. Cancel stops this test before installation.",
                                                 "با پایان بازبینی، نصب‌کنندهٔ متنی در کنسول سریال باز می‌شود. لغو، این آزمایش را پیش از نصب متوقف می‌کند.")
@@ -148,8 +180,9 @@ FocusScope {
         F.Action {
             id: backButton
             objectName: "plan-back"
-            visible: root.layout; text: root.tr("Back", "بازگشت")
-            anchors { right: proceed.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+            visible: root.layout || root.testingKeys
+            text: root.testingKeys ? root.tr("Back to disks", "بازگشت به دیسک‌ها") : root.tr("Back", "بازگشت")
+            anchors { right: root.testingKeys ? parent.right : proceed.left; rightMargin: root.testingKeys ? root.pad : 10; verticalCenter: parent.verticalCenter }
             onClicked: root.back()
         }
         F.Action {
@@ -159,7 +192,8 @@ FocusScope {
             text: !root.layout ? root.tr("View layout", "دیدن طرح")
                 : root.consoleSession ? root.tr("Finish review", "پایان بازبینی") : root.tr("Print plan", "نمایش در پایانه")
             symbol: root.layout ? "" : root.fa ? "arrow-left" : "arrow-right"
-            enabled: disks.chosen; primary: enabled; opacity: 1; height: 38
+            visible: !root.testingKeys
+            enabled: !root.testingKeys && disks.chosen; primary: enabled; opacity: 1; height: 38
             ink: enabled ? F.Style.accentInk : F.Style.muted
             onClicked: root.next()
         }

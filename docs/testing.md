@@ -686,11 +686,19 @@ We read back the 84,838-byte Kickstart, planner files, repository metadata, keys
 
 This first planner build established sample mode in the installer filesystem. The [subsequent image](#forma-to-anaconda) adds a separate boot choice. The text path keeps its manual storage and account steps.
 
+### Typing in Forma
+
+The [optional exercise](../iso/README.md#test-typing-in-forma) accepts direct character events in the focused box. Its [comparison code](../iso/InstallKeyboard.qml) retains the example index, match count and mismatch flag. The [Qt tests](../tests/tst_installplan.qml) covered partial matches, Ctrl+V, mismatches, reset, both example strings, language switching, focus, compact scrolling, disabled progression, cancellation and returning to the original disk selection. The Persian unit test called the comparison function directly.
+
+**Wayland input.** We ran the planner in the [isolated Fedora installer](#installer-runtime-planner) and sent `Aa1!` and `سلام` with `wtype` through Sway. Both produced the expected match. An incorrect key displayed a warning, Backspace restored the ready state and Ctrl+L translated the instructions. Esc returned to the chosen disk. Printing the plan produced the exact same bytes as the earlier sample. Ctrl+W during the exercise exited with empty output. Neither example appeared in the captured output or diagnostics. At 380 × 370 the Persian examples, warning against passwords, match result and both exit controls were visible together. The longer explanation scrolls. This checks character delivery through a virtual keyboard. Physical keys, input methods, screen readers and the serial console need separate checks.
+
+**Screenshots.** The first run exceeded the startup deadline on a busy host. One comparison found 35 banner pixels differing by one color level; another captured the disk selection before the English layout frame was ready. We waited for the requested view and repeated the test. The layout contents below the banner matched both earlier layouts exactly. The two 780 × 640 exercise captures repeated pixel for pixel. We verified the [English](images/install-keyboard-en.webp) and [Persian](images/install-keyboard-fa.webp) WebP files against those captures.
+
 ### Installer compositor
 
 We ran the [headless planner check](../iso/README.md#preview-the-storage-planner) with GNOME Kiosk and Mutter 51.0 from the same Fedora installer filesystem. A private Bubblewrap namespace supplied temporary filesystems, a random machine ID, two local D-Bus instances and the installer’s unprivileged `install-user` identity. No host display, home directory, system bus, disk devices, GPU or external network were available. Mutter used its software renderer and a 1024 × 768 virtual monitor. It warned about the missing Adwaita background and color service. The Forma window filled the monitor.
 
-The [test component](../tests/KioskPlan.qml) advances on rendered frames. It requires an initially unselected disk and disabled layout button, opens the English layout, switches language and checks the Persian text, excluded disk and right-to-left button order before requesting a draft. The host accepts only the expected unapplied sample JSON. The test component stays out of the installer image. This test uses the host kernel and exercises the compositor without testing a virtual console, a real login session or live storage.
+The [test component](../tests/KioskPlan.qml) advances on rendered frames. It requires an initially unselected disk and disabled layout button. It opens the keyboard exercise, checks the Persian example programmatically, returns to disk selection and verifies that the exercise cleared and the disk stayed unselected. It then opens the English layout, switches language and checks the Persian text, excluded disk and right-to-left button order before requesting a draft. The host accepts only the expected unapplied sample JSON. The test component stays out of the installer image. This test uses the host kernel and exercises the compositor without testing a virtual console, a real login session or live storage.
 
 ### Forma to Anaconda
 
@@ -705,6 +713,14 @@ Fedora’s F45 parser read both Kickstart files from the reconstructed stream. I
 We also ran the extra script in a disconnected simulation using the ISO’s planner, a temporary QML driver and the installer’s Python, `lsblk`, `findmnt`, session helper argument parser and headless GNOME Kiosk. We substituted a test mount table, simulated sysfs and device properties, private D-Bus instances and an unprivileged process in place of the PAM login and console switch. Only **Finish review** with four matching disk checks produced `KORSI_PLANNER_REVIEWED`. Cancelling, changing the preservation disk identity during the review or reporting a prior write all produced `KORSI_PLANNER_STOPPED`. A prior write blocked the window from opening. Every run removed its private runtime files.
 
 **Still unverified:** the booted VM’s PAM session, switching virtual consoles, actual disk properties and counters inside the guest, and continuing from the graphical review to a completed installation. The earlier text trial uses a separate image.
+
+### Updated planner image
+
+**30 December 2026.** The [five-row menu preview](images/boot-planner.webp) was 26,089,472 bytes, SHA-256 `737b2ed1d36138031d0111f997065ea620b9102484923e15283732f27c81fc29`. With 768 MiB and TCG, GRUB opened the guide and text fallback, returned to the original screen, highlighted the Forma entry and powered off. Both virtual disk hashes matched. We checked the screenshot against the original 1280 × 800 firmware pixels. This preview contains no installer.
+
+The complete builds with umasks `077` and `022` added [keyboard testing](#typing-in-forma), the [tty1 check](#local-console-login) and [manual DNF refresh](#offline-metadata-refresh). Both produced **1,769,789,440 bytes**, SHA-256 `98579888742abf9a49869d08e33e7fb786fc818d047d1ad524a2a72f7fd2c1a0`. The reports and 1,086,275-byte VCDIFF files matched. We reconstructed both streams against the same dev.3 ISO. An independent readback checked all 569 files by extent, 25 files in the EFI partition, GPT and UEFI boot locations, both GRUB configurations and all 531 checksums. The 27 planner files totaled 73,527 bytes. The 494-package inventory stayed identical, including the earlier Korsi desktop RPM.
+
+From that stream we recovered both Kickstarts, the planner, keys, repository metadata, package list and `rpmkeys`. The disconnected F45 parser found a locked root, US console, enabled tty1, disabled `dnf-makecache.timer` and no preset user or storage choices in either file. All scripts passed `bash -n`. As in the previous [runtime check](#installer-runtime-planner), we ran the verification section with the matching RPMs in a temporary read-only directory. All 494 RPMs passed. Adding a newline to `InstallKeyboard.qml` in a separate test caused exactly one checksum failure before any RPM checks. This test omits the initial ISO mount check, real login session and installation.
 
 ### First login guide
 

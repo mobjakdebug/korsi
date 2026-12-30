@@ -109,6 +109,7 @@ class InstallerTest(unittest.TestCase):
         staged = image.stage_planner(self.work, paths)
         self.assertIn('planner/planner.qml', staged)
         self.assertIn('planner/iso/InstallDisks.qml', staged)
+        self.assertIn('planner/iso/InstallKeyboard.qml', staged)
         self.assertFalse(any('KioskPlan' in name for name in staged))
         self.assertNotIn('KioskPlan', (self.work / 'planner/planner.qml').read_text())
         self.assertTrue(all(name.startswith('planner/') and not name.endswith(('.so', '.rpm')) for name in staged))

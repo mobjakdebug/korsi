@@ -48,6 +48,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در [پیش‌نمایش طرح دیسک](#preview-the-storage-planner)، دیسک نمونهٔ ۲۰ گیبی‌بایتی را برگزینید و **دیدن طرح** را بزنید. فایل‌های راه‌اندازی و فضای مشترک سیستم و پوشهٔ خانگی را بررسی کنید. **نمایش در پایانه** طرح را به صورت JSON نشان می‌دهد. هیچ تغییری روی دیسک انجام نمی‌شود و طرح به آناکوندا فرستاده نمی‌شود. با **Esc** به مرحلهٔ قبل بازگردید یا با **Ctrl+W** پنجره را ببندید.
 
+در صفحهٔ انتخاب دیسک، برای [آزمایش صفحه‌کلید](#test-typing-in-forma) کلیدهای **Ctrl+K** را بزنید. با چیدمان فعلی، `سلام` یا `Aa1!` را در کادر بنویسید. **هرگز گذرواژه وارد نکنید.** این آزمایش فقط ورودی همین پنجره را بررسی می‌کند. **Ctrl+L** زبان راهنما را عوض می‌کند و چیدمان صفحه‌کلید و ورودی کنسول سریال را تغییر نمی‌دهد. با **Backspace** از نو شروع کنید یا با **Esc** به دیسک‌ها برگردید.
+
 در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. با **Ctrl+L** زبان را تغییر دهید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. در آزمون کوتاه، ماشین مجازی در همین مرحله متوقف می‌شود. در آزمون کامل، انتخاب دیسک و ساخت حساب را در نصب‌کنندهٔ متنی آناکوندا در کنسول سریال انجام دهید. این مسیر هنوز به آزمایش در ماشین مجازی نیاز دارد.
 
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
@@ -140,19 +142,35 @@ python3 -B iso/preview_plan.py --cache "$cache" --signed "$cache/signed" \
 
 Use `--previous-media /path/to/old.iso` for the pinned 0.4 image. The command verifies the boot input and RPMs, mounts the installer runtime read-only and starts the planner with a private temporary home. It shares the Wayland socket. The preview has no host disks, host home directory or external network. Use a private compositor when testing changes to the code.
 
-1. Press **Space** to select the 20 GiB sample disk. The disk labeled `KORSI_KEEP` stays locked. **Ctrl+L** switches languages.
+1. Optionally [test typing](#test-typing-in-forma). Press **Space** on the 20 GiB sample disk to select it. The disk labeled `KORSI_KEEP` stays locked. **Ctrl+L** switches languages.
 2. Choose **View layout** to see the EFI and boot partitions and how Btrfs shares space between `/` and `/home`. Use **Page Up/Down** on a small display. **Esc** goes back.
 3. Choose **Print plan** to write a JSON draft to standard output (`sample: true`, `applied: false`). **Cancel**, **Ctrl+W** or closing the window exits without a draft. Neither action configures Anaconda or changes a disk.
 
-**Test without a display.** Add `--check-kiosk` to the same command. This runs the planner under the installer’s own GNOME Kiosk compositor on a private 1024 × 768 virtual monitor. It needs no host Wayland session. The [test driver](../tests/KioskPlan.qml) selects the sample disk, opens the English layout, switches to Persian and checks the mirrored controls. It only runs in the temporary preview. The command requires a single unapplied sample plan and exits after the check. [Results](../docs/testing.md#installer-compositor)
+**Test without a display.** Add `--check-kiosk` to the same command. This runs the planner under the installer’s own GNOME Kiosk compositor on a private 1024 × 768 virtual monitor. It needs no host Wayland session. The [test driver](../tests/KioskPlan.qml) checks the typing exercise programmatically, selects the sample disk, opens the English layout, switches to Persian and checks the mirrored controls. It only runs in the temporary preview. The command requires a single unapplied sample plan and exits after the check. [Results](../docs/testing.md#installer-compositor)
 
 **Development entry point.** In an existing unprivileged Wayland session on the Fedora installer, use `python3 -IB /run/install/repo/planner/guest.py --sample` with a [planner image](#review-disks-inside-the-guest).
 
 `--lab` in place of `--sample` requests read-only checks of the disposable VM before opening the window and again before printing. It requires the offline UEFI setup, read-only ISO, disk identities, unpartitioned target, preservation filesystem, no mounts on those disks and zero writes and discards. It cannot prove that an unpartitioned disk is empty. The printed draft cannot substitute for the [host check](#test-installation-on-disposable-disks) or final confirmation. [Test scope](../docs/testing.md#installer-runtime-planner)
 
+### Test typing in Forma
+
+| English example | نمونهٔ فارسی |
+| :---: | :---: |
+| [![English instructions and a complete match for Aa1!](../docs/images/install-keyboard-en.webp)](../docs/images/install-keyboard-en.webp) | [![تأیید تایپ نمونهٔ فارسی در فورما](../docs/images/install-keyboard-fa.webp)](../docs/images/install-keyboard-fa.webp) |
+
+On the [planner’s disk screen](#preview-the-storage-planner), choose **Test keyboard** or press **Ctrl+K**. Type `Aa1!` or `سلام` with your current keyboard layout. **Never enter a password here.** A line grows under the example as each character matches. On a mismatch, start again from the first character. **Backspace** clears the result. If focus moves, click the box or use **Tab** to return.
+
+**Esc** or **Back to disks** clears the exercise and restores the disk selection. **Ctrl+W** cancels the whole review. The exercise compares direct key events and keeps only progress and match status. It never reads the clipboard or adds text to the draft. [Test coverage](../docs/testing.md#typing-in-forma)
+
+This checks only what the Forma window receives. **Ctrl+L** switches the instructions. It leaves your layout alone. The serial installer receives input separately, and the installed VM console uses the US keymap. A match here cannot verify how a password will be typed there.
+
 ### Review disks inside the guest
 
 **Experimental, for the two disposable VM disks only.** This path still needs a booted guest test. Add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
+
+[![The optional Forma entry selected on the UEFI menu](../docs/images/boot-planner.webp)](../docs/images/boot-planner.webp)
+
+[Menu and full image checks](../docs/testing.md#updated-planner-image) · [Test typing in Forma](#test-typing-in-forma)
 
 Start with a review that stops before installation. Set `media` to the new ISO path. The host needs a [QEMU display](#boot-with-the-iso-detached) and [KVM or explicit software emulation](#test-installation-on-disposable-disks).
 

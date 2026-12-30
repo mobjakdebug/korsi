@@ -83,7 +83,7 @@ def check_kiosk(mount, repo):
     expected = {'sample': True, 'applied': False, 'destination': '/dev/vda', 'exclude': ['/dev/vdb'],
                 'space': 'free', 'scheme': 'btrfs'}
     require(result.stdout.strip() == json.dumps(expected, sort_keys=True), 'Missing or unexpected sample plan')
-    print('GNOME Kiosk: English and Persian sample layouts passed. No plan applied.')
+    print('GNOME Kiosk: keyboard exercise and bilingual sample layouts passed. No plan applied.')
 
 
 def main():
