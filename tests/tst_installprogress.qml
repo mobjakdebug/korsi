@@ -114,6 +114,8 @@ TestCase {
             verify(findChild(guide, "login-detail-3").text.includes("Ctrl+L"))
             verify(findChild(guide, "login-detail-4").text.includes("Alt+Shift+Space"))
             verify(quit.text.includes("Alt+Shift+E") && quit.text.includes("Super+Shift+E"))
+            verify(quit.text.includes("Foot") && quit.text.includes(fa ? "\u2066exit\u2069" : "Type exit"))
+            verify(!quit.truncated)
             const pages = Math.ceil(pane.contentHeight / (pane.height * 0.8))
             for (let i = 0; i < pages; ++i) pane.pageScroll(1)
             verify(quit.mapToItem(pane, 0, quit.height).y <= pane.height + 1)

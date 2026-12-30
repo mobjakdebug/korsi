@@ -60,7 +60,7 @@ Column {
     Rectangle { width: parent.width; height: 1; color: F.Style.divider }
     Copy {
         objectName: "login-quit"
-        text: root.tr("Save your work. Leave Korsi with Alt+Shift+E, then leave Niri with Super+Shift+E. Confirm each exit with Enter.",
-                      "کارتان را ذخیره کنید. با \u2066Alt+Shift+E\u2069 از کرسی و سپس با \u2066Super+Shift+E\u2069 از نیری خارج شوید. هر بار با کلید ورود خروج را تأیید کنید.")
+        text: root.tr("Save your work. Leave Korsi with Alt+Shift+E and Enter. Close Foot. Leave Niri with Super+Shift+E and Enter. The console stays signed in. Type exit there and press Enter to log out.",
+                      "کارتان را ذخیره کنید. با \u2066Alt+Shift+E\u2069 و کلید ورود از کرسی خارج شوید. \u2066Foot\u2069 را ببندید. با \u2066Super+Shift+E\u2069 و کلید ورود از نیری خارج شوید. حساب هنوز باز است. در کنسول \u2066exit\u2069 را بنویسید و کلید ورود را بزنید.")
     }
 }

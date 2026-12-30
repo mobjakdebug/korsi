@@ -745,6 +745,22 @@ The 38 installer tests passed on the development host and in an isolated Fedora 
 
 Two assumptions in the initial test were wrong. Enabling this instance created `autovt@tty1.service`, not the uninstantiated alias. Applying Fedora’s preset to the instance left the links enabled; applying it to the **template** `getty@.service` removed both. We repeated the test including the signed `getty.target` file. A complete new installation using the updated Kickstart is still pending.
 
+### Installed desktop
+
+We tested the [first-login instructions](../iso/README.md#first-login-guide) on the [recovered VM](#first-disk-boot), with the ISO detached, SELinux enforcing, a serial shell for measurements and the local login on tty1. These are captures of the installed **0.6.0-dev.3** desktop RPMs. Lahaf Studio shows a simulated desktop inside its window. The guest still had only loopback and no physical battery.
+
+| **Super+D** in Fedora Niri | **Lahaf Studio** after `korsi` in Foot |
+| :---: | :---: |
+| [![Fuzzel listing Foot and Korsi apps on the installed guest](images/guest-fuzzel.webp)](images/guest-fuzzel.webp) | [![Lahaf Studio appearance, wallpaper and layout controls inside Niri](images/guest-studio.webp)](images/guest-studio.webp) |
+| **Essentials** after `korsi setup` | **Ctrl+L** · خوش آمدید |
+| [![English Essentials setup on the installed guest](images/guest-essentials-en.webp)](images/guest-essentials-en.webp) | [![خوش‌آمدگویی فارسی و گزینه‌های مصرف داده در ماشین مجازی](images/guest-essentials-fa.webp)](images/guest-essentials-fa.webp) |
+
+**Compositor.** `niri-session` started Fedora’s Niri 26.04 on `/dev/dri/card1` and `/dev/dri/renderD128`. It advertised Wayland and X11 sockets. We changed `Virtual-1` from the preferred 640 × 480 to 1024 × 768 at 60.004 Hz, scale 1, for the running session. The display used VirGL and software OpenGL on the host. QEMU’s monitor reported `no surface` after the driver took over. We captured just the guest display from the private GTK window and compared the decoded lossless WebP pixels with the original PNGs.
+
+**Launch and language.** After dismissing Niri’s help, **Super+D** opened Fuzzel. We searched for `foot`, selected **Foot** with Enter and checked the focused app ID. Both `korsi` and `korsi setup` started from that terminal. We used **Super+F** to maximize each column and **Super+Q** to close it. Niri reported `org.korsi.Preview` and `org.korsi.Essentials`. **Ctrl+L** changed the same Essentials window to `ابزارهای کرسی · خوش آمدید` and the saved language to `fa`. The outer compositor still reported English (US), the console keymap stayed `us` and the system locale remained `en_US.UTF-8`. Both closes returned to the original Foot window. No mirror check or update was requested.
+
+**Warnings.** Niri reported a denied power-key inhibitor. Foot used proportional Noto Sans and warned about the spacing. `fc-list :spacing=100 family` returned no fonts; the bundled JetBrains Mono was private to Korsi. See the [isolated font comparison](#application-menus). Qt reported a portal connection already associated with an application ID when opening Studio. The windows rendered; power controls, file choosers and a system font change remain untested here.
+
 ### Payload source review
 
 For the 0.6.0-dev.3 trial ISO, the [source review](../iso/README.md#review-the-source-rpms) linked all **494 binary packages** to **366 distinct source RPM names**. We checked the 492 signed Fedora RPMs again and reconstructed their rows in `packages.tsv` from the cached packages and pinned binary lock. The Fedora rows alone, without a header, had SHA-256 `f19099311c00ff95cbe642f07fc77700b6e4c70562e80d6be0e8d2d16ed44537`.

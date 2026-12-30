@@ -56,6 +56,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
 
+پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
+
 </div>
 
 ## Review the disks in Forma
@@ -413,7 +415,9 @@ The host [progress window](#follow-installation-progress) shows the guide after 
 2. **Fedora Niri:** press **Super+D** to open Fuzzel. Search for **Foot**, choose **Foot** and press **Enter**. Fedora’s default **Super+T** shortcut targets Alacritty and its startup configuration calls Waybar. Both are absent from this image. Run `korsi` in Foot to try Lahaf Studio.
 3. **Essentials:** run `korsi setup` in Foot. Choose low-data mode if needed. **Ctrl+L** changes the language of Essentials and Software. The system locale and keyboard stay the same. Installed packages come from the ISO. Check for updates when you have a connection and choose to use it.
 4. **Korsi:** close setup, run `korsi session` in Foot and focus the new window. **Alt+Shift+Space** switches English and Persian input inside that desktop. Try typing `سلام` in a text field.
-5. Save your work. Leave Korsi with **Alt+Shift+E** and **Enter**. Exit Foot, quit Niri with **Super+Shift+E** and **Enter**, then run `systemctl poweroff` from the console. To capture the current display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`.
+5. Save your work. Leave Korsi with **Alt+Shift+E** and **Enter**. Exit Foot, then quit Niri with **Super+Shift+E** and **Enter**. **The console is still signed in**, including after a [Niri crash](https://niri-wm.github.io/niri/Getting-Started.html). At the console prompt, type `exit` and press **Enter**. Check that the login prompt returns. Log out of any separate serial session too, or shut down the VM with `systemctl poweroff` before leaving it.
+
+To capture the display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`. With GTK and VirGL, QEMU can report `no surface` after the GPU driver loads. Use a screenshot of the guest window in that case. Keep console and account details private.
 
 ### Measure the installed guest
 
