@@ -3,9 +3,14 @@
 set -euo pipefail
 [[ -S ${NIRI_SOCKET:-} && -n ${WAYLAND_DISPLAY:-} && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || exit 1
 export XDG_CURRENT_DESKTOP=Korsi:niri XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
-# This bus was created before Niri. Replace its inherited host display, even
-# when Xwayland is unavailable. Never import into the user's service manager.
-if ! dbus-update-activation-environment "DISPLAY=${DISPLAY:-}" WAYLAND_DISPLAY NIRI_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORM; then
+# Activated services use a private XDG_RUNTIME_DIR. Point them at the nested
+# compositor by absolute path and keep the existing audio socket locations.
+display=$WAYLAND_DISPLAY
+if [[ $display != /* ]]; then display=$XDG_RUNTIME_DIR/$display; fi
+if ! dbus-update-activation-environment "DISPLAY=${DISPLAY:-}" "WAYLAND_DISPLAY=$display" \
+        "PIPEWIRE_RUNTIME_DIR=${PIPEWIRE_RUNTIME_DIR:-$XDG_RUNTIME_DIR}" \
+        "PULSE_RUNTIME_PATH=${PULSE_RUNTIME_PATH:-$XDG_RUNTIME_DIR/pulse}" \
+        NIRI_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORM; then
     touch "$KORSI_SESSION_DIR/activation-failed"
     niri msg action quit
     exit 1

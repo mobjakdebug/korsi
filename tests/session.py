@@ -383,7 +383,12 @@ def check_lifecycle():
     activation = HOME / 'activated.json'
     wait(lambda: activation.exists() and activation.stat().st_size, 'private D-Bus activation')
     data = json.loads(activation.read_text())
-    assert data['WAYLAND_DISPLAY'] == os.environ['WAYLAND_DISPLAY'] and data['NIRI_SOCKET'] == os.environ['NIRI_SOCKET']
+    assert data['NIRI_SOCKET'] == os.environ['NIRI_SOCKET']
+    assert Path(data['WAYLAND_DISPLAY']) == HOME / os.environ['WAYLAND_DISPLAY']
+    assert Path(data['XDG_RUNTIME_DIR']) == next(HOME.glob('korsi.*'))
+    assert data['PIPEWIRE_RUNTIME_DIR'] == str(HOME)
+    assert data['PULSE_RUNTIME_PATH'] == os.environ.get('PULSE_RUNTIME_PATH', str(HOME / 'pulse'))
+    assert data['AT_SPI_BUS_ADDRESS'] is None
     assert data['DISPLAY'] != os.environ['DISPLAY'] and data['XDG_CURRENT_DESKTOP'] == 'Korsi:niri'
     assert data['XDG_SESSION_TYPE'] == data['QT_QPA_PLATFORM'] == 'wayland'
     mode('inactive')
@@ -1600,8 +1605,8 @@ def test_accessibility(env, services=False, ime=False):
         with nested(env, '--accessibility'):
             data = expect(connected=True, apps=1, persistent=True)
             assert (HOME / 'accessibility-requested').exists()
-            # Foot plus the 16 built-in launcher actions and optional tray.
-            count = 18 if data['tray'] >= 0 else 17
+            # Foot plus 17 built-in actions (including Clipboard) and the optional tray.
+            count = 1 + 17 + int(data['tray'] >= 0)
             panel('alt+space', 'launcher')
             field = a.expect(name, role.TEXT, f'Foot, 1 of {count}')
             assert field.get_state_set().contains(a.Atspi.StateType.EDITABLE)
@@ -1613,6 +1618,9 @@ def test_accessibility(env, services=False, ime=False):
             xdo('type', 'not')
             a.expect(name, role.TEXT, 'Notifications, 1 of 2')
             announced('Notifications, 1 of 2')
+            key('ctrl+a')
+            xdo('type', 'clipboard')
+            a.expect(name, role.TEXT, 'Clipboard and emoji, 1 of 1')
             key('Tab')
             a.expect('Clear search', role.PUSH_BUTTON)
             close_panel()
@@ -1743,6 +1751,76 @@ def test_accessibility(env, services=False, ime=False):
         if services:
             test_accessible_devices(env, a, announced)
     print('Wayland AT-SPI launcher, Quick settings, notifications, restart warning, scale rollback and Studio focus passed.', flush=True)
+
+
+def test_document_portals(env):
+    # Mount only in the wrapper's empty, disposable runtime. Keep the outer
+    # process and mount alive while starting a real portal on the inner bus.
+    assert HOME == Path.home() == Path(env['XDG_RUNTIME_DIR']) and not os.path.lexists(HOME / 'doc')
+    assert env['DBUS_SESSION_BUS_ADDRESS'] == env['DBUS_SYSTEM_BUS_ADDRESS']
+    prefix = Path(os.getenv('KORSI_TEST_PORTAL_DIR', '/usr/libexec'))
+    store = 'org.freedesktop.impl.portal.PermissionStore'
+    documents = 'org.freedesktop.portal.Documents'
+    request = ['gdbus', 'call', '--session', '--dest', documents, '--object-path',
+               '/org/freedesktop/portal/documents', '--method', documents + '.GetMountPoint']
+    services = Path(env['XDG_DATA_HOME']) / 'dbus-1/services'
+    assert services.parent.parent == HOME / 'data'
+    services.mkdir(parents=True)
+    for name, binary in [(store, 'xdg-permission-store'), (documents, 'xdg-document-portal')]:
+        command = shlex.quote(str(prefix / binary))
+        (services / (name + '.service')).write_text(f'[D-BUS Service]\nName={name}\nExec={command}\n')
+
+    def mount(path):
+        # Read the ID and device; a mount can be replaced at the same path.
+        for line in Path('/proc/self/mountinfo').read_text().splitlines():
+            fields = line.split()
+            if fields[4].replace('\\040', ' ') == str(path) and ' - fuse.portal ' in line:
+                return fields[0], fields[2]
+        return None
+
+    with ExitStack() as stack:
+        stack.enter_context(process([prefix / 'xdg-permission-store'], 'permission-store', env))
+        run('gdbus', 'wait', '--session', '--timeout', '5', store)
+        parent = stack.enter_context(process([prefix / 'xdg-document-portal'], 'document-portal', env))
+        run('gdbus', 'wait', '--session', '--timeout', '5', documents)
+        response = run(*request)
+        original = wait(lambda: mount(HOME / 'doc'), 'outer document mount')
+        # Exercise an existing, non-persistent export. A replacement portal
+        # could reuse a mount ID but would lose this temporary document.
+        source = HOME / 'outer.txt'
+        content = b'Korsi document portal check\n'
+        source.write_bytes(content)
+        fd = os.open(source, os.O_PATH)
+        try:
+            result = sp.check_output([*request[:-1], documents + '.Add', str(fd), 'false', 'false'],
+                                     pass_fds=(fd,), text=True, timeout=8)
+        finally:
+            os.close(fd)
+        # The document ID is opaque. Accept one path component, including
+        # the longer IDs from newer portal versions.
+        match = re.fullmatch(r"\('([^/'\n]+)',\)", result.strip())
+        assert match and match[1] not in ('.', '..'), result
+        exported = HOME / 'doc' / match[1] / source.name
+
+        def preserved():
+            assert parent.poll() is None and mount(HOME / 'doc') == original
+            assert run(*request) == response
+            assert exported.read_bytes() == content == source.read_bytes()
+
+        preserved()
+        with nested(env):
+            expect(connected=True)
+            inner = next(HOME.glob('korsi.*')) / 'doc'
+            action('spawn', '--', *request)
+            other = wait(lambda: mount(inner), 'nested document mount')
+            assert other != original
+            assert not (inner / match[1] / source.name).exists()
+            preserved()
+        assert not mount(inner)
+        preserved()
+    wait(lambda: not mount(HOME / 'doc'), 'outer document portal shutdown')
+    assert source.read_bytes() == content
+    print('Private FUSE mounts, original portal, temporary export and cleanup passed.', flush=True)
 
 
 def test_gtk_portal(env):
@@ -2012,6 +2090,10 @@ def main(args):
             WINDOW = wayland_host(stack)
             env.pop('DISPLAY')
             env['WAYLAND_DISPLAY'] = 'test-host'
+        if args.documents:
+            test_document_portals(env)
+            assert (manual.stat().st_mtime_ns, manual.read_bytes()) == unchanged
+            return
         if args.clipboard:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             import clipboard_session
@@ -2046,6 +2128,7 @@ if __name__ == '__main__':
     parser.add_argument('--audio', action='store_true')
     parser.add_argument('--atspi', action='store_true', help='Check the live shell on a private accessibility bus (Quickshell 0.3.2+)')
     parser.add_argument('--gtk', action='store_true', help='Exercise a real GTK file portal on nested Wayland')
+    parser.add_argument('--documents', action='store_true', help='Only check two real document portals (needs FUSE)')
     parser.add_argument('--ime', action='store_true', help='Exercise Wayland input methods using Fcitx 5 and m17n')
     parser.add_argument('--services', action='store_true', help='Also test audio, Wi-Fi, Bluetooth and battery using private services')
     parser.add_argument('--xwayland', action='store_true', help='Verify X11 client integration via Xwayland Satellite')
@@ -2053,6 +2136,9 @@ if __name__ == '__main__':
     parser.add_argument('--clipboard', action='store_true', help='Only check Super+V with a private PySide6 Wayland client')
     parser.add_argument('--capture', type=Path, help='Save PNGs of the disposable Niri output here')
     options = parser.parse_args()
+    if options.documents and any((options.services, options.atspi, options.gtk, options.clipboard,
+                                  options.ime, options.xwayland, options.audio)):
+        parser.error('Run --documents separately, optionally with --wayland')
     HOME = Path(os.environ['XDG_RUNTIME_DIR'])
     CAPTURE = options.capture
     if CAPTURE:

@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Only this private, short-lived copy is watched for appearance changes.
-dir=$(mktemp -d "$XDG_RUNTIME_DIR/korsi.XXXXXXXX")
-trap 'rm -rf -- "$dir"' EXIT
+runtime=$XDG_RUNTIME_DIR
+dir=$(mktemp -d "$runtime/korsi.XXXXXXXX")
+# A document portal can still be unmounting when dbus-run-session exits.
+# Never descend into its FUSE filesystem when cleaning up the session.
+# shellcheck disable=SC2317
+cleanup() {
+    local attempt
+    for ((attempt=0; attempt<20; ++attempt)); do
+        rm -rf --one-file-system -- "$dir" 2>/dev/null && return
+        sleep 0.05
+    done
+    rm -rf --one-file-system -- "$dir"
+}
+trap cleanup EXIT
 group=''
 # Signal handlers are invoked indirectly by Bash's traps below.
 # shellcheck disable=SC2317
@@ -27,7 +39,11 @@ if [[ $KORSI_SAFE == 1 ]] || ! profile=$("$KORSI_BACKEND" profile export); then
 fi
 "$KORSI_BACKEND" niri style "$profile"
 niri validate -c "$dir/config.kdl"
-setsid dbus-run-session -- niri -c "$dir/config.kdl" -- bash "$KORSI_ROOT/session/start.sh" &
+# Each D-Bus daemon needs a distinct runtime from its first activation. A
+# second xdg-document-portal would otherwise unmount the parent's doc/.
+# Keep the inherited runtime for Niri, its parent display and its clients.
+XDG_RUNTIME_DIR="$dir" setsid dbus-run-session -- env XDG_RUNTIME_DIR="$runtime" \
+    niri -c "$dir/config.kdl" -- bash "$KORSI_ROOT/session/start.sh" &
 group=$!
 status=0
 wait "$group" || status=$?

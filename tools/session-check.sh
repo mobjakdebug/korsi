@@ -10,6 +10,7 @@ for arg in "$@"; do
         --ime) tools+=(fcitx5 fcitx5-remote) ;;
         --xwayland) tools+=(xwayland-satellite Xwayland xmessage) ;;
         --wayland) tools+=(weston) ;;
+        --documents) tools+=(fusermount3) ;;
         --clipboard) bash tools/clipboard.sh ;;
     esac
 done
@@ -18,9 +19,10 @@ for tool in "${tools[@]}"; do
 done
 cargo build --locked
 temp=$(mktemp -d "${TMPDIR:-/tmp}/ks.XXXXXXXX")
-trap 'rm -rf -- "$temp"' EXIT
+trap 'rm -rf --one-file-system -- "$temp"' EXIT
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS AT_SPI_BUS_ADDRESS
 unset QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS QT_DEVICE_PIXEL_RATIO PIPEWIRE_REMOTE PIPEWIRE_CORE
+unset PIPEWIRE_RUNTIME_DIR PULSE_RUNTIME_PATH PULSE_SERVER
 unset QT_IM_MODULE QT_IM_MODULES GTK_IM_MODULE XMODIFIERS IBUS_ADDRESS FCITX_ADDRESS FCITX_CONFIG_HOME FCITX_DATA_HOME
 export XDG_RUNTIME_DIR="$temp" XDG_CONFIG_HOME="$temp/config" XDG_DATA_HOME="$temp/data" HOME="$temp"
 export XDG_CACHE_HOME="$temp/cache" XDG_STATE_HOME="$temp/state" XDG_DATA_DIRS="$temp/share"

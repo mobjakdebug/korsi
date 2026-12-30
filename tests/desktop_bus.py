@@ -136,8 +136,12 @@ class Chooser(dbus.service.Object):
 
 
 if __name__ == '__main__':
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR', ''))
+    activated = (sys.argv[1:] == ['activation'] and os.environ.get('KORSI_TEST_XVFB') == '1'
+                 and runtime.parent == HOME and runtime.name.startswith('korsi.')
+                 and str(runtime) == os.environ.get('KORSI_SESSION_DIR'))
     if (os.environ.get('KORSI_TEST_BUS') != '1' and os.environ.get('KORSI_TEST_XVFB') != '1'
-            or str(HOME) != os.environ.get('XDG_RUNTIME_DIR') or not os.environ.get('DBUS_SESSION_BUS_ADDRESS')):
+            or (runtime != HOME and not activated) or not os.environ.get('DBUS_SESSION_BUS_ADDRESS')):
         sys.exit('Use tools/services-check.sh or tools/session-check.sh --services')
     DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
@@ -158,7 +162,8 @@ if __name__ == '__main__':
         (HOME / 'portal-ready').touch()
     elif sys.argv[1:] == ['activation']:
         keys = ('DISPLAY', 'WAYLAND_DISPLAY', 'NIRI_SOCKET', 'XDG_CURRENT_DESKTOP',
-                'XDG_SESSION_TYPE', 'QT_QPA_PLATFORM')
+                'XDG_SESSION_TYPE', 'QT_QPA_PLATFORM', 'XDG_RUNTIME_DIR', 'PIPEWIRE_RUNTIME_DIR',
+                'PULSE_RUNTIME_PATH', 'AT_SPI_BUS_ADDRESS')
         (HOME / 'activated.json').write_text(json.dumps({k: os.environ.get(k) for k in keys}))
         owner = dbus.service.BusName('org.korsi.Test.Activation', bus, do_not_queue=True)
         GLib.timeout_add_seconds(2, loop.quit)

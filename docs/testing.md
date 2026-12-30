@@ -527,6 +527,7 @@ The test also saves a named copy, exports to a new file and imports the file as 
 ./tools/session-check.sh --wayland
 ./tools/session-check.sh --audio
 ./tools/session-check.sh --ime
+./tools/session-check.sh --documents --wayland
 ./tools/session-check.sh --gtk --atspi --wayland
 ./tools/session-check.sh --services --xwayland --wayland --ime --gtk --atspi --capture build/session
 KORSI_TEST_RENDERER=opengl ./tools/session-check.sh --services --xwayland --wayland
@@ -543,6 +544,7 @@ Development machines can supply local tools under `build/qt/bin/` and `build/way
 | `--wayland` | Weston 13 with its X11 backend, kiosk shell and Pixman. Niri runs as a Wayland client inside Weston. The default direct X11 host also tests resizing. |
 | `--ime` | Fcitx 5 with its Wayland, D-Bus, keyboard, m17n and Unicode modules, `fcitx5-remote` and the m17n database with `fa-isiri`. The test creates a separate input method profile, types `کرسی۱`, verifies the saved name with the CLI, then cancels and commits preedit in the launcher. With `--atspi` it also types `فایل` into Apps. The disposable engine’s Wayland trace synchronizes synthetic input and is deleted on exit. Tested with Fcitx 5.1.7. |
 | `--gtk` | PyGObject and the GTK portal tools [above](#input-accessibility-and-desktop-services), with GTK Wayland. Checks activation on the inner bus, transfer of keyboard focus, Escape with a typed path, explicit export, import preview, Undo and preservation of the source file. |
+| `--documents` | Run the [document mount test](#nested-document-portals) separately, optionally with `--wayland`. Requires user access to `/dev/fuse`, `fusermount3`, `xdg-document-portal` and `xdg-permission-store`. Set `KORSI_TEST_PORTAL_DIR` if the last two live outside `/usr/libexec`. |
 | `--atspi` | Quickshell 0.3.2+, PyGObject, dbus-python and the AT-SPI tools above. Starts `./korsi session --accessibility` against a private host fixture and a separate registry. Tests launcher announcements, notification focus, tray controls where available, restart warnings, monitor selection, scale rollback, Studio actions and saved-design controls. |
 | `--audio` | PipeWire, `pw-metadata`, `wpctl` and the Quickshell PipeWire module. A private server provides two null sinks for speakers and headphones. Temporary stand-ins record brightness and power requests, deny changes, return malformed data and simulate a stalled utility. |
 | `--services` | Includes `--audio`. Add the Networking, Bluetooth, UPower and SystemTray modules, Python D-Bus, PyGObject and python-dbusmock. `KORSI_DBUS_PYTHON` selects the fixture interpreter. Tests private activation, login and portal integration, radio changes, battery state and service loss. When `/usr/bin/nmcli` is installed, it also checks Connection against the private bus. A [StatusNotifier client](../tests/tray.py) exercises the tray and its nested menu. |
@@ -555,6 +557,14 @@ The default Qt Quick renderer for this test is software. `KORSI_TEST_RENDERER=op
 Use `--services --atspi` together to verify the tray and device controls by keyboard and AT-SPI. The test moves through submenus, skips disabled items and separators, checks a selected option and returns to the previous row. It switches a simulated radio, removes a capability while its switch has focus, then checks a denied and a successful backlight write. It verifies that a lock timeout warning is announced after closing the Session menu. App banners announce the app and title, except during Do not disturb, sleep or review in Notifications. Waking up leaves those messages in history without replaying them.
 
 In **Sound** the test selects the virtual headphones while the speakers remain active. It waits for the preference warning, changes the default through the private policy fixture and verifies that the slider follows each output’s volume. It clears the preference, withdraws a second request before a switch and tries an accessible action during simulated sleep. It also checks the live Bluetooth and English/Persian controls through AT-SPI. These checks inspect PipeWire state; physical playback still needs workstation testing.
+
+### Nested document portals
+
+After the [installed guest lost its document mount](#nested-korsi-in-the-installed-vm), we reproduced the failure in a disposable home. Two private session buses started Fedora’s `xdg-document-portal` 1.22.1 with the same `XDG_RUNTIME_DIR`. The second portal replaced the first mount. When the second bus closed, the first mount was gone. The kernel even reused the mount ID during this experiment.
+
+The [launcher](../session/run.sh) now gives bus-activated services their own runtime from startup. Cleanup uses `rm --one-file-system` and allows time for the inner mount to disappear. It never walks an active document filesystem. The [regression test](../tests/session.py) uses two actual FUSE mounts and the same temporary home and data directory. It exports a test file through the outer portal with `persistent=false`, starts Korsi, activates Documents on the inner bus and closes Korsi. Before, during and after the session it checks the original process, mount ID, device, `GetMountPoint` reply and contents of the exported file. The inner portal cannot see that temporary export in its own mount. Both mounts disappear on their respective shutdowns.
+
+This passed on a Wayland host with the development portal (1.18.4) and on X11 and Wayland with Fedora’s portal (1.22.1). We compared the two Fedora executables and both D-Bus service files with the signed `xdg-desktop-portal-1.22.1-2.fc45` RPM. The tests used temporary service entries for activation. Running two graphics tests concurrently on the busy emulator host exceeded the eight-second startup limit. Both passed separately with the same limit. The test covers temporary exports. Concurrent changes to persistent permissions, Flatpak sandboxes and the installed desktop after a package rebuild still need testing.
 
 ### What the session test verifies
 
