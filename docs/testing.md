@@ -738,6 +738,14 @@ The 38 installer tests passed on the development host and in an isolated Fedora 
 
 **Settings recovery in isolation.** We overlaid the trial’s signed dev.3 application and runtime files read-only in that disconnected Fedora root. We called the [optional recovery check](../iso/README.md#measure-the-installed-guest) directly, separately from the UEFI test. Both runs restored Canvas, the named copy `کرسی۱` and the Lahaf Studio dock pin after truncating only the temporary test files. Each restored file and its recovery point matched the original backup byte for byte. We checked the three results through Korsi’s command line as well. The separate home’s original settings, Niri configuration, personal file and the RPM database were unchanged. Both temporary test homes were removed.
 
+### Verifying the home mount
+
+When `/home` is missing, [`findmnt --target /home`](https://github.com/util-linux/util-linux/blob/v2.42.4/misc-utils/findmnt.8.adoc#L176-L177) can return the parent `/`. Both subvolumes in this installation use `/dev/vda3`. The previous first-boot check allowed either mountpoint for `/home`, so the device and type could match even after a mount failure. All four recovered or unattended boots had separate evidence of a mounted `/home`.
+
+The [first-boot check](../iso/measure.py) now requires the precise mountpoint and `FSROOT` for each path. It still uses `--nofsroot` to keep subvolume suffixes out of the device name for size accounting. On the installed guest the filesystem roots were `/root` at `/` and `/home` at `/home`. The ext4 and FAT mounts must each expose the whole filesystem.
+
+We matched Fedora’s `findmnt` and `libmount` against the verified `util-linux-core` and `libmount` 2.42.4 RPMs. In the disconnected Fedora root we supplied seven synthetic kernel mount tables to `findmnt --kernel --tab-file`. The original check accepted all seven. The revised check accepted the measured layout and rejected a missing home mount, the root subvolume mounted twice, swapped subvolumes and a subtree at each of `/boot`, `/home` and `/boot/efi`. Standalone `--storage` still permitted all seven. These tests check parsing. Separately, replaying the captured mount identities with the first reading’s byte counts reproduced **1,019,899,904 bytes**. A live rerun of the new sampler is pending.
+
 ### First disk boot
 
 **30 December 2026 · recovered after emergency mode.** QEMU 8.2.2 started the installed disk with its saved UEFI variables, two virtual CPUs, 2,048 MiB, multi-threaded TCG, a normal clock and GTK with VirGL on private Xvfb. The two-CPU host had no KVM and limited the guest scope to 128% of one CPU. Before firmware execution we checked both disk attachments, the absence of the ISO and all ten zero write and discard counters. Linux `7.2.11-300.fc45.x86_64` booted from the target, mounted its Btrfs root and loaded SELinux policy.

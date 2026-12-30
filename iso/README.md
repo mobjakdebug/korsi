@@ -473,7 +473,7 @@ read -r -p 'Host inventory SHA-256: ' inventory
 python3 -IB "$lab/measure.py" --first-boot "$inventory"
 ```
 
-The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows, and checks that `/` and `/home` use the target’s Btrfs filesystem, `/boot` uses ext4 and `/boot/efi` uses FAT. The JSON includes the kernel, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
+The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows. It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/home`, the ext4 filesystem at `/boot` and FAT at `/boot/efi`. A missing [home mount](../docs/testing.md#verifying-the-home-mount) fails even when `/home` is accessible on the parent filesystem. The JSON includes the kernel, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
 
 **New installation policy.** For a trial with the revised Kickstarts, check both services before making any manual changes:
 

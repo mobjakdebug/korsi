@@ -2229,6 +2229,7 @@ systemctl() {
             target = command[command.index('--target') + 1]
             source, fstype, used = data[target]
             return json.dumps({'filesystems': [{'source': source, 'target': target, 'fstype': fstype,
+                                                'fsroot': {'/': '/root', '/home': '/home'}.get(target, '/'),
                                                 'size': 2048, 'used': used, 'avail': 100}]})
 
         with patch.object(measure.sp, 'check_output', findmnt):
@@ -2246,6 +2247,29 @@ systemctl() {
             data['/home'] = ('/dev/vda4', 'ext4', None)
             with self.assertRaisesRegex(ValueError, 'Missing filesystem statistics'):
                 measure.storage()
+
+    def test_first_boot_requires_the_mounted_subvolumes_and_whole_boot_filesystems(self):
+        # findmnt --target /home also succeeds when only / is mounted.
+        layout = {'/': ('/dev/vda3', 'btrfs', '/root'), '/home': ('/dev/vda3', 'btrfs', '/home'),
+                  '/boot': ('/dev/vda2', 'ext4', '/'), '/boot/efi': ('/dev/vda1', 'vfat', '/')}
+        rows = {path: dict(source=source, target=path, fstype=fs, fsroot=root, size=2048, used=40, avail=500)
+                for path, (source, fs, root) in layout.items()}
+
+        def findmnt(command, timeout):
+            path = command[command.index('--target') + 1]
+            return json.dumps({'filesystems': [rows[path]]})
+
+        with patch.object(measure.sp, 'check_output', side_effect=findmnt) as query:
+            for path, change in [('/home', rows['/']), ('/home', {'fsroot': '/root'}),
+                                 ('/home', {'fsroot': None}), ('/', {'fsroot': '/home'}),
+                                 ('/boot', {'fsroot': '/subdir'}), ('/boot/efi', {'fsroot': '/EFI'})]:
+                with self.subTest(path=path, change=change), patch.dict(rows[path], change):
+                    self.assertEqual(measure.storage()['used_bytes'], 120)
+                    with self.assertRaisesRegex(ValueError, 'Unexpected installation filesystem at ' + path):
+                        measure.storage(check_layout=True)
+            self.assertEqual(measure.storage(check_layout=True)['used_bytes'], 120)
+            command = query.call_args.args[0]
+            self.assertIn('FSROOT', command[command.index('--output') + 1].split(','))
 
     def test_storage_fails_on_unmounted_efi_or_non_device_root(self):
         row = {'target': '/', 'source': '/dev/vda2', 'fstype': 'ext4', 'size': 99, 'used': 66, 'avail': 32}

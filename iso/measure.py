@@ -17,8 +17,9 @@ import time
 
 CPU_FIELDS = ('user', 'nice', 'system', 'idle', 'iowait', 'irq', 'softirq', 'steal')
 MEMORY_FIELDS = ('MemTotal', 'MemAvailable', 'SwapTotal', 'SwapFree')
-LAB_LAYOUT = {'/': ('/dev/vda3', 'btrfs'), '/home': ('/dev/vda3', 'btrfs'),
-              '/boot': ('/dev/vda2', 'ext4'), '/boot/efi': ('/dev/vda1', 'vfat')}
+# Device, filesystem type and filesystem root recorded on the installed Fedora VM.
+LAB_LAYOUT = {'/': ('/dev/vda3', 'btrfs', '/root'), '/home': ('/dev/vda3', 'btrfs', '/home'),
+              '/boot': ('/dev/vda2', 'ext4', '/'), '/boot/efi': ('/dev/vda1', 'vfat', '/')}
 
 
 def inventory(expected):
@@ -38,19 +39,18 @@ def storage(*, check_layout=False):
     """Count each mounted device once for the lab's single-disk UEFI layout."""
     devices = {}
     for path, layout in LAB_LAYOUT.items():
-        # --nofsroot omits the Btrfs subvolume suffix (e.g. [/root] or [/home]).
+        # Keep SOURCE shared for accounting; FSROOT distinguishes the subvolumes.
         raw = sp.check_output(['findmnt', '--json', '--bytes', '--nofsroot', '--target', path,
-                               '--output', 'SOURCE,TARGET,FSTYPE,SIZE,USED,AVAIL'], timeout=15)
+                               '--output', 'SOURCE,TARGET,FSTYPE,FSROOT,SIZE,USED,AVAIL'], timeout=15)
         row, = json.loads(raw)['filesystems']
         device = row['source']
         if not device or not device.startswith('/dev/') or not row['fstype']:
             raise ValueError(f'Expected an installed filesystem at {path}')
         if path == '/boot/efi' and row['target'] != path:
             raise ValueError('Mount the EFI system partition at /boot/efi before measuring')
-        if check_layout:
-            targets = ('/home', '/') if path == '/home' else (path,)
-            if (device, row['fstype']) != layout or row['target'] not in targets:
-                raise ValueError(f'Unexpected installation filesystem at {path}')
+        # --target can report a parent mount. That is useful for --storage only.
+        if check_layout and (row['target'] != path or (device, row['fstype'], row.get('fsroot')) != layout):
+            raise ValueError(f'Unexpected installation filesystem at {path}')
         if not all(type(row[k]) is int and row[k] >= 0 for k in ('size', 'used', 'avail')):
             raise ValueError(f'Missing filesystem statistics at {path}')
         if device not in devices:
