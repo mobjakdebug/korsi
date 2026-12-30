@@ -18,7 +18,7 @@ import time
 import tty
 
 from image_inputs import require
-from image import ARCH, DEFAULT_CACHE, RELEASE, VERSION, preview_media
+from image import ARCH, DEFAULT_CACHE, PLANNER_TITLE, RELEASE, SERIAL_TITLE, VERSION, preview_media
 from inputs import digest
 from vm import locate_firmware
 
@@ -29,7 +29,11 @@ MONITOR = 'qmp.sock'
 VARS = 'uefi-vars.fd'
 SAMPLER = Path(__file__).resolve().with_name('measure.py')
 SAMPLER_ITEM = 'opt/org.korsi/measure.py'
-SERIAL_ENTRY = b'Install Korsi on Fedora 45 (serial console)'
+SERIAL_ENTRY = SERIAL_TITLE.encode()
+PLANNER_ENTRY = PLANNER_TITLE.encode()
+PLANNER_STARTED = b'KORSI_PLANNER_STARTED'
+PLANNER_REVIEWED = b'KORSI_PLANNER_REVIEWED'
+PLANNER_STOPPED = b'KORSI_PLANNER_STOPPED'
 MEDIA_VERIFIED = b'KORSI_MEDIA_VERIFIED'
 MEDIA_REJECTED = b'KORSI_MEDIA_REJECTED (see /tmp/pre-anaconda-logs/korsi-verify.log)'
 INSTALLATION_VERIFIED = b'KORSI_INSTALLATION_VERIFIED'
@@ -234,7 +238,14 @@ def serial_text(raw):
     return re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][ -~]', b'', raw)
 
 
-def review_installation(raw):
+def check_planner_records(raw, outcome=PLANNER_REVIEWED):
+    markers = [line.strip() for line in raw.splitlines()
+               if line.strip() == MEDIA_VERIFIED or b'KORSI_PLANNER_' in line]
+    require(MEDIA_REJECTED not in raw and markers == [MEDIA_VERIFIED, PLANNER_STARTED, outcome],
+            'Expected one Forma disk review after media verification')
+
+
+def review_installation(raw, *, with_planner=False):
     """Check the last choices in the pinned English Anaconda serial transcript.
 
     This is a lab assertion, not an input driver. A partial redraw or different
@@ -243,6 +254,8 @@ def review_installation(raw):
     require(MEDIA_VERIFIED in (line.strip() for line in raw.splitlines()) and MEDIA_REJECTED not in raw
             and INSTALLATION_VERIFIED not in raw,
             'Wait for Anaconda to verify the media')
+    if with_planner or b'KORSI_PLANNER_' in raw or b':/forma.ks' in raw:
+        check_planner_records(raw)
     # Anaconda prints a row of '=' characters between pages. Strip terminal
     # controls before joining wrapped lines, including the two-column summary.
     output = serial_text(raw.rsplit(MEDIA_VERIFIED, 1)[1])
@@ -323,7 +336,7 @@ def check_before_confirmation(work, *, forma=False):
         record()
 
 
-def check_confirmation(evidence, raw):
+def check_confirmation(evidence, raw, *, with_planner=False):
     require(isinstance(evidence, dict) and evidence.keys() == {'disks', 'serial_bytes', 'serial_sha256'},
             'Missing the disk counters or serial review')
     require_zero_writes(evidence['disks'])
@@ -331,7 +344,7 @@ def check_confirmation(evidence, raw):
     require(type(size) is int and 0 < size < len(raw) and
             hashlib.sha256(raw[:size]).hexdigest() == evidence['serial_sha256'],
             'The serial log does not match the pre-installation review')
-    review_installation(raw[:size])
+    review_installation(raw[:size], with_planner=with_planner)
     # Reopening even one page invalidates the review. Never send the key here.
     require(re.match(rb'\s*[bB]\s*={40,}\s*Progress\b', serial_text(raw[size:size + 4096])),
             'Expected b and installation progress immediately after the reviewed summary')
@@ -421,13 +434,19 @@ def grub_key(command, proc, log, key, deadline, expect=None):
     time.sleep(0.2)
 
 
-def select_serial(work, proc, log):
+def select_serial(work, proc, log, *, with_planner=False):
     deadline = time.monotonic() + 180
-    wait_for_grub(proc, log, SERIAL_ENTRY, deadline)
+    wait_for_grub(proc, log, b'Power off' if with_planner else SERIAL_ENTRY, deadline)
     with qmp(work) as command:
-        grub_key(command, proc, log, 'down', deadline, b'*' + SERIAL_ENTRY)
+        if with_planner:
+            require(PLANNER_ENTRY in log.read_bytes(), 'Build the ISO with --with-planner first')
+            grub_key(command, proc, log, 'end', deadline, b'*Power off')
+            grub_key(command, proc, log, 'up', deadline, b'*' + PLANNER_ENTRY)
+        else:
+            grub_key(command, proc, log, 'down', deadline, b'*' + SERIAL_ENTRY)
         grub_key(command, proc, log, 'ret', deadline)
-    print('Selected the serial GRUB entry.', flush=True)
+    print('Selected Forma review. Use the VM display, then the serial console.' if with_planner else
+          'Selected the serial GRUB entry.', flush=True)
 
 
 def menu_only(work, proc, log, timeout):
@@ -440,7 +459,7 @@ def menu_only(work, proc, log, timeout):
     require(proc.wait(timeout=10) == 0, 'QEMU failed to stop at GRUB')
 
 
-def exercise_guide(work, proc, log, timeout):
+def exercise_guide(work, proc, log, timeout, *, with_planner=False):
     deadline = time.monotonic() + timeout
     wait_for_grub(proc, log, b'Power off', deadline)
     with qmp(work) as command:
@@ -468,6 +487,12 @@ def exercise_guide(work, proc, log, timeout):
         require(len({digest(work / name) for name in ('menu.ppm', 'guide.ppm', 'text.ppm')}) == 3,
                 'Expected three different screens for the menu and guides')
         press('end', b'*Power off')
+        if with_planner:
+            press('up', b'*' + PLANNER_ENTRY)
+            capture('planner.ppm')
+            require(digest(work / 'planner.ppm') not in {digest(work / n) for n in ('menu.ppm', 'selected.ppm')},
+                    'The display did not show the planner selection')
+            press('down', b'*Power off')
         zero_writes(command)
         press('ret')
     require(proc.wait(timeout=max(1, deadline - time.monotonic())) == 0, 'GRUB power off failed')
@@ -477,11 +502,11 @@ def preview(work, args):
     create_disk_files(work)
     before = digest(work / TARGET)
     with tempfile.TemporaryDirectory(dir=work) as scratch:
-        media = preview_media(args.cache.resolve(), args.previous_media, Path(scratch))
+        media = preview_media(args.cache.resolve(), args.previous_media, Path(scratch), with_planner=args.with_planner)
         print(f'EFI menu preview only: {media.stat().st_size} bytes, SHA-256: {digest(media)}', flush=True)
         with guest(work, media, args.memory, 'preview', args.display, icount=args.icount,
                    file_ram=args.file_ram) as (proc, log):
-            exercise_guide(work, proc, log, args.timeout)
+            exercise_guide(work, proc, log, args.timeout, with_planner=args.with_planner)
     unchanged(work)
     require(digest(work / TARGET) == before, 'The target disk changed during the menu preview')
     print('Guide, text, return and power off passed; both disks unchanged. No installer was present.')
@@ -544,7 +569,7 @@ def verified(log, marker):
     return log.is_file() and marker in (line.strip() for line in log.read_bytes().splitlines())
 
 
-def reject(work, proc, log, timeout):
+def wait_for_record(proc, log, timeout, markers):
     start = time.monotonic()
     position = 0
     pending = b''
@@ -556,16 +581,42 @@ def reject(work, proc, log, timeout):
                 position = data.tell()
             lines = pending.split(b'\n')
             pending = lines.pop()
-            if any(MEDIA_REJECTED == line.strip() for line in lines):
-                require(not verified(log, MEDIA_VERIFIED), 'Altered media passed verification')
-                with qmp(work) as command:
-                    command('stop')
-                    zero_writes(command)
-                    command('quit')
-                require(proc.wait(timeout=10) == 0, 'QEMU failed to stop the rejection guest')
-                return
+            for line in lines:
+                if line.strip() in markers:
+                    return line.strip()
         time.sleep(0.5)
-    raise RuntimeError(f'Did not observe an early rejection; see {log}')
+    raise RuntimeError(f'Did not observe the expected installer message; see {log}')
+
+
+def stop_before_install(work, proc):
+    with qmp(work) as command:
+        command('stop')
+        zero_writes(command)
+        command('quit')
+    require(proc.wait(timeout=10) == 0, 'QEMU failed to stop before installation')
+
+
+def reject(work, proc, log, timeout):
+    wait_for_record(proc, log, timeout, {MEDIA_REJECTED})
+    require(not verified(log, MEDIA_VERIFIED), 'Altered media passed verification')
+    stop_before_install(work, proc)
+
+
+def planner_review(work, proc, log, timeout, before, *, stop):
+    outcome = wait_for_record(proc, log, timeout, {PLANNER_REVIEWED, PLANNER_STOPPED, MEDIA_REJECTED})
+    require(outcome != MEDIA_REJECTED, 'Media rejected before Forma review')
+    check_planner_records(log.read_bytes(), outcome)
+    if stop or outcome == PLANNER_STOPPED:
+        stop_before_install(work, proc)
+        unchanged(work)
+        require(digest(work / TARGET) == before, 'The target disk changed during the Forma review')
+        require(outcome == PLANNER_REVIEWED, 'Forma review cancelled or failed. Both disks unchanged.')
+        print('Forma review passed; stopped before installation. Both disks unchanged.', flush=True)
+    else:
+        with qmp(work) as command:
+            check_install_drives(command('query-block'))
+            zero_writes(command)
+        print('Forma review passed. Select storage and create a local administrator in Anaconda.', flush=True)
 
 
 def main():
@@ -575,15 +626,18 @@ def main():
     parser.add_argument('--display', choices=('none', 'gtk', 'sdl'), default='none',
                         help='QEMU display; use gtk or sdl for the VGA console')
     parser.add_argument('--virgl', action='store_true',
-                        help='enable OpenGL for the installed Niri guest (requires gtk or sdl)')
+                        help='enable OpenGL for the installed guest or Forma review (requires gtk or sdl)')
     parser.add_argument('--icount', action='store_true',
                         help='use an instruction-counted guest clock on slow emulation hosts')
     parser.add_argument('--file-ram', action='store_true',
                         help='back guest RAM with a temporary file in the VM work directory')
     actions = parser.add_subparsers(dest='action', required=True)
     install = actions.add_parser('install', help='boot the serial installer with two new disposable disks')
+    install.add_argument('--with-planner', action='store_true', help='first review the lab disks on the VM display')
+    install.add_argument('--stop-after-review', action='store_true', help='end the Forma test before disk selection in Anaconda')
     menu = actions.add_parser('menu', help='stop at the UEFI GRUB menu, check both disks and save a screenshot')
     demo = actions.add_parser('preview', help='build and exercise only the UEFI menu without an installer')
+    demo.add_argument('--with-planner', action='store_true', help='check the extra Forma menu row without starting it')
     demo.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
     demo.add_argument('--previous-media', type=Path, help='use EFI files from the pinned 0.4 lab ISO')
     altered = actions.add_parser('reject', help='require the serial installer to reject altered media')
@@ -606,8 +660,13 @@ def main():
         action.add_argument('work', type=Path)
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Run the VM as a regular user')
-    if args.virgl and (args.action != 'boot' or args.display == 'none'):
-        parser.error('--virgl requires boot with --display gtk or --display sdl')
+    planner = args.action == 'install' and args.with_planner
+    if args.action == 'install' and args.stop_after_review and not planner:
+        parser.error('--stop-after-review requires install --with-planner')
+    if planner and args.display == 'none':
+        parser.error('install --with-planner requires --display gtk or --display sdl')
+    if args.virgl and ((args.action != 'boot' and not planner) or args.display == 'none'):
+        parser.error('--virgl requires boot or install --with-planner and --display gtk or --display sdl')
     if args.action == 'corrupt':
         return corrupt(args.original, args.copy)
     work = args.work.resolve()
@@ -658,8 +717,17 @@ def main():
             print('UEFI GRUB menu reached; both disks unchanged. Installation was not started.')
             return
         if image:
-            select_serial(work, proc, log)
-        if args.action == 'reject':
+            select_serial(work, proc, log, with_planner=planner)
+        if planner:
+            deadline = time.monotonic() + args.timeout
+            try:
+                planner_review(work, proc, log, args.timeout, before, stop=args.stop_after_review)
+            except (ValueError, RuntimeError) as error:
+                parser.exit(1, f'Cannot continue: {error}\n')
+            if args.stop_after_review:
+                return
+            poweroff(proc, log, max(1, deadline - time.monotonic()))
+        elif args.action == 'reject':
             reject(work, proc, log, args.timeout)
         else:
             poweroff(proc, log, args.timeout)
@@ -673,7 +741,7 @@ def main():
             require(verified(log, marker), f'Missing {marker.decode()}; see {log}')
         evidence = work / PRECONFIRMATION
         require(evidence.is_file(), 'Missing the pre-installation disk write check')
-        check_confirmation(json.loads(evidence.read_text(encoding='utf-8')), log.read_bytes())
+        check_confirmation(json.loads(evidence.read_text(encoding='utf-8')), log.read_bytes(), with_planner=planner)
         require(digest(work / TARGET) != before, 'The target disk is still empty')
         (work / 'install.passed').touch(exist_ok=False)
     print(f'Clean poweroff after {time.monotonic() - start:.0f}s; unselected disk unchanged', flush=True)

@@ -6,6 +6,7 @@ import "../forma" as F
 FocusScope {
     id: root
     required property bool sample
+    property bool consoleSession: false
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
     property bool layout: false
     readonly property bool compact: width < 560 || height < 480
@@ -124,7 +125,11 @@ FocusScope {
         }
         Copy {
             objectName: "plan-safety"
-            text: root.layout ? root.tr("The plan excludes /dev/vdb. Print it to the terminal for review. Nothing is sent to Anaconda.",
+            text: root.layout && root.consoleSession ? root.tr("Continue on the serial console. In Anaconda, select only /dev/vda, uncheck /dev/vdb and choose Use Free Space and Btrfs. This review changes no settings.",
+                                                               "در کنسول سریال ادامه دهید. در آناکوندا فقط \u2066/dev/vda\u2069 را انتخاب کنید. علامت \u2066/dev/vdb\u2069 را بردارید و \u2066Use Free Space\u2069 و \u2066Btrfs\u2069 را برگزینید. این بازبینی تنظیمات را تغییر نمی‌دهد.")
+                : root.consoleSession ? root.tr("Finish the review to open the text installer on the serial console. Cancel stops this test before installation.",
+                                                "با پایان بازبینی، نصب‌کنندهٔ متنی در کنسول سریال باز می‌شود. لغو، این آزمایش را پیش از نصب متوقف می‌کند.")
+                : root.layout ? root.tr("The plan excludes /dev/vdb. Print it to the terminal for review. Nothing is sent to Anaconda.",
                                         "دیسک \u2066/dev/vdb\u2069 در طرح نیست. برای بازبینی، طرح را در پایانه نمایش دهید. چیزی به آناکوندا فرستاده نمی‌شود.")
                               : root.tr("This planner cannot change a disk or start installation.", "این ابزار نمی‌تواند دیسک را تغییر دهد یا نصب را آغاز کند.")
         }
@@ -151,7 +156,8 @@ FocusScope {
             id: proceed
             objectName: "plan-next"
             anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
-            text: root.layout ? root.tr("Print plan", "نمایش در پایانه") : root.tr("View layout", "دیدن طرح")
+            text: !root.layout ? root.tr("View layout", "دیدن طرح")
+                : root.consoleSession ? root.tr("Finish review", "پایان بازبینی") : root.tr("Print plan", "نمایش در پایانه")
             symbol: root.layout ? "" : root.fa ? "arrow-left" : "arrow-right"
             enabled: disks.chosen; primary: enabled; opacity: 1; height: 38
             ink: enabled ? F.Style.accentInk : F.Style.muted

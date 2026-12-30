@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import shutil
 import stat
@@ -30,6 +31,7 @@ ASSETS = {'brand/korsi.svg', 'wallpapers/fold-dark.webp', 'fonts/Inter.ttf', 'fo
           'fonts/Vazirmatn.ttf', *(f'icons/lucide/{name}.svg' for name in (
               'check', 'lock-keyhole', 'square', 'arrow-left', 'arrow-right'))}
 REVIEWED = 42
+PLANNER = '/run/install/repo/planner/guest.py'
 
 
 def require(condition, message):
@@ -157,6 +159,59 @@ def inspect(sysfs=Path('/sys')):
     return disks
 
 
+def draft(sample):
+    return {'sample': sample, 'destination': '/dev/vda', 'exclude': ['/dev/vdb'],
+            'space': 'free', 'scheme': 'btrfs', 'applied': False}
+
+
+def kiosk(sample):
+    """Run the planner as install-user. Fedora's session helper owns the VT and PAM session."""
+    user = pwd.getpwnam('install-user')
+    require(user.pw_uid == user.pw_gid == 1001 and os.getresuid() == (1001,) * 3 and os.getresgid() == (1001,) * 3
+            and 0 not in os.getgroups(), 'Expected the unprivileged installer user')
+    require(not any(os.environ.get(name) for name in ('WAYLAND_DISPLAY', 'DISPLAY', 'WAYLAND_SOCKET')),
+            'Start the planner from a separate installer session')
+    # Use the same compositor and entry point for the isolated sample test.
+    # Only the test namespace has no sysfs and a private substitute for the system bus.
+    if sample:
+        require(not Path('/sys/block').exists() and os.environ.get('DBUS_SYSTEM_BUS_ADDRESS'),
+                'Use --check-kiosk for a headless sample')
+        flags = ['--headless', '--virtual-monitor=1024x768']
+        runtime_dir = '/tmp/runtime'
+    else:
+        require(os.ttyname(0) == '/dev/tty6' and Path(__file__).resolve() == Path(PLANNER),
+                'Expected the installer ISO and virtual console 6')
+        before = inspect()
+        flags = ['--enable-vt-switch']
+        runtime_dir = '/run/user/1001'
+    directory = Path(runtime_dir).lstat()
+    require(stat.S_ISDIR(directory.st_mode) and directory.st_uid == user.pw_uid and not directory.st_mode & 0o077,
+            'Expected a private runtime directory for install-user')
+    with tempfile.TemporaryDirectory(prefix='kiosk-', dir=runtime_dir) as tmp:
+        env = {'HOME': tmp, 'PATH': '/usr/bin:/usr/sbin', 'LC_ALL': 'C.UTF-8', 'XDG_RUNTIME_DIR': tmp,
+               'XDG_CONFIG_DIRS': '/usr/share/anaconda', 'XDG_DATA_DIRS': '/usr/share/anaconda/window-manager:/usr/share',
+               'XDG_SESSION_TYPE': 'wayland', 'GSETTINGS_BACKEND': 'memory', 'MESA_SHADER_CACHE_DISABLE': 'true'}
+        if sample:
+            env.update(DBUS_SYSTEM_BUS_ADDRESS=os.environ['DBUS_SYSTEM_BUS_ADDRESS'],
+                       LIBGL_ALWAYS_SOFTWARE='1', LP_NUM_THREADS='1')
+        else:
+            env.update(XDG_SEAT='seat0', XDG_VTNR='6', KORSI_CONSOLE='1')
+        command = ['/usr/bin/dbus-run-session', '--', '/usr/bin/gnome-kiosk', '--wayland', '--no-x11',
+                   '--wayland-display=wayland-0', *flags, '--', '/usr/bin/python3', '-IB', PLANNER,
+                   '--sample' if sample else '--lab']
+        result = sp.run(command, env=env, cwd=tmp, check=True, stdout=sp.PIPE, text=True)
+    # The compositor can exit normally on cancellation. Only an explicit
+    # review returns a draft. Do not send the draft to the installer journal.
+    if not result.stdout:
+        return None
+    require(result.stdout == json.dumps(draft(sample), sort_keys=True) + '\n', 'Unexpected planner output')
+    if sample:
+        print(result.stdout, end='')
+        return None
+    require(inspect() == before, 'The VM disks changed during the session')
+    return REVIEWED
+
+
 def review(work, sample):
     before = None if sample else inspect()
     # No inherited desktop configuration, host bus, Qt plugins or search paths.
@@ -166,15 +221,15 @@ def review(work, sample):
            'LD_LIBRARY_PATH': str(work / 'lib'), 'QT_PLUGIN_PATH': str(work / 'plugins'),
            'QML_IMPORT_PATH': str(work / 'qml'), 'QT_QPA_PLATFORM': 'wayland',
            'QT_QUICK_CONTROLS_STYLE': 'Basic', 'QT_QUICK_BACKEND': 'software',
-           'QT_WAYLAND_DISABLE_WINDOWDECORATION': '1', 'KORSI_PLAN': 'sample' if sample else 'lab'}
+           'QT_WAYLAND_DISABLE_WINDOWDECORATION': '1', 'KORSI_PLAN': 'sample' if sample else 'lab',
+           'KORSI_CONSOLE': '1' if not sample and os.environ.get('KORSI_CONSOLE') == '1' else '0'}
     code = sp.run([work / 'bin/quickshell', '--no-color', '-p', work / 'planner.qml'], env=env, cwd=work,
                   stdin=sp.DEVNULL, stdout=sys.stderr).returncode
     if code == 0:
         return None
     require(code == REVIEWED, 'The planner closed unexpectedly')
     require(sample or inspect() == before, 'The VM disks changed during review')
-    return {'sample': sample, 'destination': '/dev/vda', 'exclude': ['/dev/vdb'],
-            'space': 'free', 'scheme': 'btrfs', 'applied': False}
+    return draft(sample)
 
 
 def main():
@@ -182,8 +237,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--sample', action='store_true', help='use example data without inspecting any disks')
     mode.add_argument('--lab', action='store_true', help='inspect only the disposable offline VM layout')
+    parser.add_argument('--kiosk', action='store_true', help='start GNOME Kiosk in the dedicated installer session')
     args = parser.parse_args()
-    if os.geteuid() == 0 or not os.environ.get('WAYLAND_DISPLAY') or not os.environ.get('XDG_RUNTIME_DIR'):
+    if os.geteuid() == 0:
+        parser.exit(1, 'Run the planner as an unprivileged user.\n')
+    if args.kiosk:
+        try:
+            return kiosk(args.sample)
+        except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError) as error:
+            parser.exit(1, f'Cannot start the planner session: {error}\n')
+    if not os.environ.get('WAYLAND_DISPLAY') or not os.environ.get('XDG_RUNTIME_DIR'):
         parser.exit(1, 'Use an unprivileged Wayland session inside the Fedora 45 installer runtime.\n')
     try:
         import rpm
@@ -206,4 +269,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

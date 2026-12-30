@@ -18,6 +18,8 @@ from inputs import FINGERPRINT, RELEASE, check, digest, key, require
 VERSION = '0.6.0-dev.3'
 EPOCH = 1798329600
 LABEL = 'KORSI-45-X86_64'
+SERIAL_TITLE = 'Install Korsi on Fedora 45 (serial console)'
+PLANNER_TITLE = 'Review disks in Forma (serial install)'
 DISK_GUID = '1d6b670b-3eaa-4a6a-a42d-6c6bf1278368'
 EFI_GUID = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
 NAME = f'korsi-{VERSION}-fedora{RELEASE}-{ARCH}-uefi-lab.iso'
@@ -204,12 +206,33 @@ def kickstart(tree, fedora, private, *, planner=frozenset()):
         require(template.count(f'@{tag}@') == 1, f'Expected one {tag} marker in Kickstart')
         template = template.replace(f'@{tag}@', value)
     (tree / 'korsi.ks').write_text(template)
+    if planner:
+        # Both choices verify the exact same media first. Only the separate
+        # Forma entry opens the planner before the manual Anaconda summary.
+        require('planner/guest.py' in planner and template.count('\n%post ') == 1, 'Missing planner or post script')
+        session = (HERE / 'planner.ks').read_text().rstrip()
+        (tree / 'forma.ks').write_text(template.replace('\n%post ', f'\n{session}\n\n%post '))
 
 
-def stage_menu(tree):
+def menu_config(with_planner):
+    config = (HERE / 'grub.cfg').read_text()
+    require(config.count(LABEL) == 5, 'GRUB config does not match the image volume label')
+    if with_planner:
+        # Keep both original choices. The extra row uses the same kernel,
+        # serial console, interactive summary and privacy options.
+        serial = [block for block in config.split('\n\n') if block.startswith(f"menuentry '{SERIAL_TITLE}' ")]
+        anchor = "menuentry 'Power off'"
+        require(len(serial) == 1 and serial[0].endswith('\n}') and serial[0].count(':/korsi.ks ') == 1
+                and config.count(anchor) == 1,
+                'Expected the serial installer and power off entries')
+        entry = serial[0].replace(SERIAL_TITLE, PLANNER_TITLE).replace(':/korsi.ks ', ':/forma.ks ')
+        config = config.replace(anchor, f'{entry}\n\n{anchor}')
+    return config.encode()
+
+
+def stage_menu(tree, *, with_planner=False):
     efi = tree / 'EFI/BOOT'
-    config = (HERE / 'grub.cfg').read_bytes()
-    require(config.count(LABEL.encode()) == 5, 'GRUB config does not match the image volume label')
+    config = menu_config(with_planner)
     for name in ('grub.cfg', 'BOOT.conf'):
         (efi / name).write_bytes(config)
     (efi / 'theme/icons').mkdir(parents=True)
@@ -217,6 +240,11 @@ def stage_menu(tree):
         source = HERE / 'theme' / name
         require(source.is_file() and not source.is_symlink(), f'Missing boot menu asset: {name}')
         shutil.copyfile(source, efi / 'theme' / name)
+    if with_planner:
+        menu = efi / 'theme/menu.txt'
+        rows = menu.read_text()
+        require(rows.count('item_height = 42') == 1, 'Expected the four-row menu theme')
+        menu.write_text(rows.replace('item_height = 42', 'item_height = 34'))
     notices = tree / 'licenses'
     notices.mkdir()
     assets = HERE.parent / 'assets'
@@ -226,8 +254,8 @@ def stage_menu(tree):
         shutil.copyfile(assets / 'icons/lucide' / name, notices / f'Lucide-{name}')
 
 
-def build_efi(tree, scratch):
-    stage_menu(tree)
+def build_efi(tree, scratch, *, with_planner=False):
+    stage_menu(tree, with_planner=with_planner)
     efi = tree / 'EFI/BOOT'
     fat = scratch / 'efiboot.img'
     with fat.open('wb') as file:
@@ -241,8 +269,8 @@ def build_efi(tree, scratch):
     return fat
 
 
-def write_iso(tree, scratch, destination):
-    fat = build_efi(tree, scratch)
+def write_iso(tree, scratch, destination, *, with_planner=False):
+    fat = build_efi(tree, scratch, with_planner=with_planner)
     shutil.copyfile(HERE / 'media.txt', tree / 'KORSI-README.txt')
     date = datetime.fromtimestamp(EPOCH, timezone.utc).strftime('%Y%m%d%H%M%S00')
     run('xorriso', '-as', 'mkisofs', '-quiet', '-V', LABEL, '-r', '-J',
@@ -265,13 +293,13 @@ def installer_media(cache, previous):
     return previous
 
 
-def preview_media(cache, previous, scratch):
+def preview_media(cache, previous, scratch, *, with_planner=False):
     """Use the full image's EFI builder, without any kernel, installer or packages."""
     media = installer_media(cache, previous)
     tree = scratch / 'iso'
     extract_media(media, tree, efi_only=True)
     preview = scratch / 'menu-only.iso'
-    write_iso(tree, scratch, preview)
+    write_iso(tree, scratch, preview, with_planner=with_planner)
     preview.chmod(0o444)
     return preview
 
@@ -295,7 +323,7 @@ def assemble(cache, args):
         planner = stage_planner(tree, packages) if args.with_planner else set()
         kickstart(tree, fedora, set(private), planner=planner)
         pending = scratch / NAME
-        write_iso(tree, scratch, pending)
+        write_iso(tree, scratch, pending, with_planner=args.with_planner)
         info = {'fedora': RELEASE, 'architecture': ARCH, 'source_date_epoch': EPOCH,
                 'fedora_iso': SETTINGS['netinst']['sha256'], 'fedora_packages': SETTINGS['lock'],
                 'korsi_key': fingerprint, 'korsi_packages': private,
@@ -323,7 +351,7 @@ def main():
     parser.add_argument('--signed', type=Path, required=True, help='output of build.py sign-test')
     parser.add_argument('--app', type=Path, required=True, help='reproduced unsigned app RPM, release 1')
     parser.add_argument('--runtime', type=Path, required=True, help='reproduced unsigned runtime RPM')
-    parser.add_argument('--with-planner', action='store_true', help='include the optional read-only Forma storage planner')
+    parser.add_argument('--with-planner', action='store_true', help='add the Forma review and serial install boot choice')
     parser.add_argument('out', type=Path, help='new local output directory')
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Build the ISO as a regular user')

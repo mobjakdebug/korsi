@@ -16,6 +16,7 @@ ShellRoot {
             id: plan
             anchors.fill: parent
             sample: Quickshell.env("KORSI_PLAN") !== "lab"
+            consoleSession: Quickshell.env("KORSI_CONSOLE") === "1"
             onDismiss: Qt.quit()
             onPrintPlan: Qt.exit(42)
         }

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import stat
 import subprocess as sp
 import sys
 import tempfile
@@ -119,6 +120,35 @@ class InstallerTest(unittest.TestCase):
         for name in staged:
             self.assertEqual(script.count(name), 1)
             self.assertIn(f'{guest.digest(self.work / name)}  {name}\n', script)
+        self.assertNotIn('KORSI_PLANNER_', script)
+        extra = (image.HERE / 'planner.ks').read_text().rstrip()
+        forma = (self.work / 'forma.ks').read_text()
+        self.assertEqual(forma.replace(extra + '\n\n', ''), script)
+        self.assertLess(forma.index('KORSI_MEDIA_VERIFIED'), forma.index('KORSI_PLANNER_STARTED'))
+        self.assertLess(forma.index('KORSI_PLANNER_REVIEWED'), forma.index('%post '))
+        self.assertIn('--erroronfail', extra.splitlines()[0])
+        self.assertIn('--user install-user --service anaconda --session-type wayland', extra)
+        self.assertIn('--vt 6', extra)
+        self.assertIn(f'/usr/bin/python3 -IB {guest.PLANNER} --lab --kiosk', extra)
+
+    def test_planner_kickstart_stops_on_cancel_failure_or_missing_review_status(self):
+        # Substitute the guest-only helper, console and login state before running Bash.
+        body = (image.HERE / 'planner.ks').read_text().split('\n', 1)[1].split('%end')[0]
+        body = body.replace('/dev/console', '/dev/null').replace('/proc/self/loginuid', 'loginuid')
+        body = body.replace('/usr/bin/systemd-run', 'unit').replace('/usr/libexec/anaconda/run-in-new-session', 'session')
+        functions = ('unit() { echo unit; shift 4; "$@"; }\n'
+                     'session() { echo session; return "$result"; }\n')
+        for uid in (4294967295, 1000):
+            (self.work / 'loginuid').write_text(str(uid))
+            for status in (0, 1, 41, guest.REVIEWED, 127):
+                run = sp.run(['bash', '-c', f'result={status}\n' + functions + body], cwd=self.work,
+                             text=True, capture_output=True, timeout=5)
+                lines = run.stdout.splitlines()
+                self.assertEqual('unit' in lines, uid == 1000)
+                self.assertEqual(lines.count('session'), 1)
+                self.assertEqual(run.returncode == 0, status == guest.REVIEWED)
+                self.assertEqual('KORSI_PLANNER_STOPPED' in lines, status != guest.REVIEWED)
+                self.assertEqual(installer.PLANNER_REVIEWED.decode() in lines, status == guest.REVIEWED)
 
     def test_planner_extracts_only_known_regular_members_to_private_relative_paths(self):
         self.assertEqual(guest.destination('/usr/lib64/libQt6Core.so.6.11.2'), 'lib/libQt6Core.so.6')
@@ -150,14 +180,103 @@ class InstallerTest(unittest.TestCase):
         cmd = preview_plan.command('/stage2', '/repo', machine_id='/id')
         self.assertEqual([cmd[i + 1] for i, arg in enumerate(cmd) if arg == '--ro-bind'],
                          ['/stage2', '/repo', '/id'])
-        for arg in ('--unshare-all', '--clearenv', '--new-session', 'dbus-run-session', 'gnome-kiosk',
-                    '--headless', '--no-x11', '--virtual-monitor=1024x768'):
+        for arg in ('--unshare-all', '--clearenv', '--new-session', 'dbus-run-session'):
             self.assertIn(arg, cmd)
         self.assertEqual(cmd[cmd.index('--uid') + 1], '1001')
         self.assertEqual(cmd[cmd.index('--cap-drop') + 1], 'ALL')
         self.assertNotIn('--bind', cmd)
         self.assertNotIn('--lab', cmd)
-        self.assertEqual(cmd[-2:], ['/run/install/repo/planner/guest.py', '--sample'])
+        self.assertEqual(cmd[-3:], [guest.PLANNER, '--sample', '--kiosk'])
+
+    @contextmanager
+    def kiosk_user(self):
+        user = Mock(pw_uid=1001, pw_gid=1001)
+        private = Mock(st_uid=1001, st_mode=stat.S_IFDIR | 0o700)
+        temporary = tempfile.TemporaryDirectory
+        with (patch.dict(os.environ, {'DBUS_SYSTEM_BUS_ADDRESS': 'private', 'QT_PLUGIN_PATH': 'outside'}, clear=True),
+              patch.object(guest.pwd, 'getpwnam', return_value=user), patch.object(guest, '__file__', guest.PLANNER),
+              patch.object(os, 'getresuid', return_value=(1001,) * 3), patch.object(os, 'getresgid', return_value=(1001,) * 3),
+              patch.object(os, 'getgroups', return_value=[1001]), patch.object(os, 'ttyname', return_value='/dev/tty6'),
+              patch.object(Path, 'lstat', return_value=private), patch.object(guest, 'inspect') as inspect,
+              patch.object(tempfile, 'TemporaryDirectory', side_effect=lambda **kw: temporary(dir=self.work)) as tmp,
+              patch.object(guest.sp, 'run') as run):
+            yield run, inspect, tmp, private
+
+    def test_kiosk_rejects_privilege_display_wrong_console_and_unsafe_runtime(self):
+        with self.kiosk_user() as (run, inspect, tmp, private):
+            for invalid in (patch.object(os, 'getresuid', return_value=(1001, 1001, 0)),
+                            patch.object(os, 'getresgid', return_value=(1001, 0, 1001)),
+                            patch.object(os, 'getgroups', return_value=[0, 1001]),
+                            patch.dict(os.environ, WAYLAND_DISPLAY='host'), patch.dict(os.environ, DISPLAY=':1'),
+                            patch.dict(os.environ, WAYLAND_SOCKET='3'), patch.object(os, 'ttyname', return_value='/dev/tty2'),
+                            patch.object(guest, '__file__', str(self.work / 'guest.py'))):
+                with invalid, self.assertRaises(ValueError):
+                    guest.kiosk(False)
+            inspect.assert_not_called()
+            for uid, mode in [(0, stat.S_IFDIR | 0o700), (1001, stat.S_IFDIR | 0o755), (1001, stat.S_IFLNK | 0o700)]:
+                private.st_uid, private.st_mode = uid, mode
+                with self.assertRaisesRegex(ValueError, 'private runtime'):
+                    guest.kiosk(False)
+            tmp.assert_not_called()
+            run.assert_not_called()
+
+    def test_sample_kiosk_uses_only_the_virtual_monitor_and_private_bus(self):
+        with self.kiosk_user() as (run, inspect, tmp, _), patch.object(Path, 'exists') as exists:
+            exists.return_value = True
+            with self.assertRaisesRegex(ValueError, 'headless'):
+                guest.kiosk(True)
+            exists.return_value = False
+            with patch.dict(os.environ, clear=True), self.assertRaisesRegex(ValueError, 'headless'):
+                guest.kiosk(True)
+            run.assert_not_called()
+            run.return_value.stdout = json.dumps(guest.draft(True), sort_keys=True) + '\n'
+            with patch('sys.stdout', new=StringIO()) as out:
+                self.assertIsNone(guest.kiosk(True))
+            self.assertEqual(out.getvalue(), run.return_value.stdout)
+            tmp.assert_called_once_with(prefix='kiosk-', dir='/tmp/runtime')
+            inspect.assert_not_called()
+            cmd = run.call_args.args[0]
+            for arg in ('/usr/bin/dbus-run-session', '/usr/bin/gnome-kiosk', '--headless', '--no-x11',
+                        '--virtual-monitor=1024x768', '--sample'):
+                self.assertIn(arg, cmd)
+            self.assertNotIn('--lab', cmd)
+            env = run.call_args.kwargs['env']
+            self.assertEqual(env['DBUS_SYSTEM_BUS_ADDRESS'], 'private')
+            self.assertNotIn('KORSI_CONSOLE', env)
+
+    def test_console_kiosk_only_returns_reviewed_for_an_exact_unapplied_lab_plan(self):
+        plan = json.dumps(guest.draft(False), sort_keys=True) + '\n'
+        with self.kiosk_user() as (run, inspect, tmp, _), patch('sys.stdout', new=StringIO()) as out:
+            run.return_value.stdout = ''
+            self.assertIsNone(guest.kiosk(False))
+            tmp.assert_called_once_with(prefix='kiosk-', dir='/run/user/1001')
+            cmd = run.call_args.args[0]
+            self.assertEqual(cmd[-2:], [guest.PLANNER, '--lab'])
+            self.assertIn('--enable-vt-switch', cmd)
+            self.assertNotIn('--headless', cmd)
+            env = run.call_args.kwargs['env']
+            self.assertEqual(env['XDG_VTNR'], '6')
+            self.assertEqual(env['KORSI_CONSOLE'], '1')
+            self.assertNotIn('DBUS_SYSTEM_BUS_ADDRESS', env)
+            self.assertNotIn('QT_PLUGIN_PATH', env)
+            self.assertEqual(env['XDG_RUNTIME_DIR'], env['HOME'])
+            self.assertTrue(run.call_args.kwargs['check'])
+            for wrong in (plan * 2, plan.rstrip(), plan.replace('false', 'true'), plan.replace('vda', 'vdb'),
+                          json.dumps(guest.draft(True), sort_keys=True) + '\n'):
+                run.return_value.stdout = wrong
+                with self.assertRaisesRegex(ValueError, 'planner output'):
+                    guest.kiosk(False)
+            run.return_value.stdout = plan
+            inspect.side_effect = ['old', 'new', 'same', 'same']
+            with self.assertRaisesRegex(ValueError, 'disks changed'):
+                guest.kiosk(False)
+            self.assertEqual(guest.kiosk(False), guest.REVIEWED)
+            run.side_effect = sp.CalledProcessError(42, 'gnome-kiosk')
+            inspect.side_effect = ['same']
+            with self.assertRaises(sp.CalledProcessError):
+                guest.kiosk(False)
+            self.assertEqual(out.getvalue(), '')
+            self.assertFalse(list(self.work.iterdir()))
 
     def test_kiosk_requires_one_unapplied_sample_and_uses_only_a_private_copy(self):
         original = Path(__file__).resolve().parents[1] / 'planner.qml'
@@ -537,7 +656,8 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid input'):
             image.preview_media(cache, old, self.work)
 
-        def write(tree, scratch, dest):
+        def write(tree, scratch, dest, *, with_planner):
+            self.assertFalse(with_planner)
             self.assertEqual(tree, self.work / 'iso')
             self.assertEqual(scratch, self.work)
             dest.write_bytes(b'preview')
@@ -588,6 +708,29 @@ class InstallerTest(unittest.TestCase):
         self.assertLessEqual(max(map(len, guide)), 76)
         if checker := shutil.which('grub-script-check'):
             sp.run([checker, image.HERE / 'grub.cfg'], check=True)
+
+    def test_optional_menu_adds_one_serial_choice_and_fits_the_same_panel(self):
+        boot = self.work / 'EFI/BOOT'
+        boot.mkdir(parents=True)
+        image.stage_menu(self.work, with_planner=True)
+        grub = (boot / 'grub.cfg').read_text()
+        self.assertEqual(grub, (boot / 'BOOT.conf').read_text())
+        entries = re.findall(r"^(?:menuentry|submenu) '([^']+)'", grub, re.M)
+        self.assertEqual(entries, ['Install Korsi on Fedora 45', image.SERIAL_TITLE, 'Before you install',
+                                   image.PLANNER_TITLE, 'Power off'])
+        kernels = [line.split() for line in grub.splitlines() if line.lstrip().startswith('linux ')]
+        self.assertEqual(len(kernels), 3)
+        self.assertIn(f'inst.ks=hd:LABEL={image.LABEL}:/forma.ks', kernels[-1])
+        self.assertEqual([word.replace('/forma.ks', '/korsi.ks') for word in kernels[-1]], kernels[1])
+        self.assertIn('inst.pauseatsummary', kernels[-1])
+        self.assertIn('console=ttyS0,115200n8', kernels[-1])
+        self.assertEqual(grub.count(':/forma.ks'), 1)
+        theme = (boot / 'theme/menu.txt').read_text()
+        height, row, gap = [int(re.search(rf'^    {k} = (\d+)$', theme, re.M)[1])
+                            for k in ('height', 'item_height', 'item_spacing')]
+        self.assertLessEqual(5 * row + 4 * gap + 2, height)
+        if checker := shutil.which('grub-script-check'):
+            sp.run([checker, boot / 'grub.cfg'], check=True)
 
     def test_grub_layers_and_menu_rows_fit_the_panel(self):
         theme = image.HERE / 'theme'
@@ -655,6 +798,39 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(order, ['stop', 'query-blockstats', 'screendump', 'quit'])
         self.assertFalse((self.work / 'install.passed').exists())
 
+    def test_planner_request_does_not_fall_back_to_a_different_boot_entry(self):
+        log = self.work / 'install.serial.log'
+        log.write_bytes(installer.SERIAL_ENTRY + b'\nPower off')
+        proc = Mock(**{'poll.return_value': None})
+        keys = []
+
+        @contextmanager
+        def qmp(work):
+            def send(name, **args):
+                key = args['keys'][0]['data']
+                keys.append(key)
+                with log.open('ab') as output:
+                    output.write({'end': b'*Power off', 'up': b'*' + selected, 'ret': b''}[key])
+            yield send
+
+        with patch.object(installer, 'qmp', qmp), patch('time.sleep'), patch('sys.stdout', new=StringIO()):
+            with self.assertRaisesRegex(ValueError, 'Build the ISO'):
+                installer.select_serial(self.work, proc, log, with_planner=True)
+            self.assertEqual(keys, [])
+            log.write_bytes(installer.PLANNER_ENTRY + b'\nPower off')
+            selected = installer.SERIAL_ENTRY
+            with patch('time.monotonic', side_effect=[0, 0, 0, 0, 181]), self.assertRaises(RuntimeError):
+                installer.select_serial(self.work, proc, log, with_planner=True)
+            self.assertEqual(keys, ['end', 'up'])
+            selected = installer.PLANNER_ENTRY
+            installer.select_serial(self.work, proc, log, with_planner=True)
+            self.assertEqual(keys[-3:], ['end', 'up', 'ret'])
+        with (patch('sys.argv', ['vm_test.py', 'install', '--with-planner', 'test.iso', str(self.work / 'vm')]),
+              patch('sys.stderr', new=StringIO()) as err, self.assertRaises(SystemExit)):
+            installer.main()
+        self.assertIn('requires --display', err.getvalue())
+        self.assertFalse((self.work / 'vm').exists())
+
     def test_preview_requires_visible_selection_return_and_untouched_disks(self):
         log = self.work / 'preview.serial.log'
         proc = Mock(**{'poll.return_value': None, 'wait.return_value': 0})
@@ -700,6 +876,10 @@ class InstallerTest(unittest.TestCase):
             installer.exercise_guide(self.work, proc, log, 1)
             self.assertEqual(keys, ['down', 'down', 'ret', 'ret', 'esc', 'esc', 'end', 'ret'])
             proc.wait.assert_called_once()
+            replies[-1:] = [b'*' + installer.PLANNER_ENTRY, b'*Power off', b'']
+            frames['planner.ppm'] = b'planner'
+            installer.exercise_guide(self.work, proc, log, 1, with_planner=True)
+            self.assertEqual(keys[-4:], ['end', 'up', 'down', 'ret'])
             self.assertFalse((self.work / 'install.passed').exists())
 
     def test_packages_only_fetch_key_and_verify_retained_lock_offline(self):
@@ -952,6 +1132,7 @@ class InstallerTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(name.encode())
         image.kickstart(self.work, fedora, private)
+        self.assertFalse((self.work / 'forma.ks').exists())
         config = (self.work / 'korsi.ks').read_text()
         for name in needed | fedora | private:
             self.assertIn(f'{hashlib.sha256(name.encode()).hexdigest()}  {name}\n', config)
@@ -1022,6 +1203,28 @@ class InstallerTest(unittest.TestCase):
                         PAGE.join(pages[:-1] + [b'User creation', pages[-1]])]:
             with self.assertRaises(ValueError):
                 installer.review_installation(invalid)
+
+    def test_forma_guest_review_requires_ordered_markers_and_manual_anaconda_choices(self):
+        raw = install_summary()
+        verified = installer.MEDIA_VERIFIED
+        start, done = installer.PLANNER_STARTED, installer.PLANNER_REVIEWED
+        with self.assertRaisesRegex(ValueError, 'Forma'):
+            installer.review_installation(raw, with_planner=True)
+        for markers in [(verified,), (start, verified, done), (verified, done), (verified, start),
+                        (verified, start, done, done), (verified, start, done + b'_extra'),
+                        (verified, start, b'KORSI_PLANNER_STOPPED', done)]:
+            trial = b'inst.ks=hd:LABEL=KORSI-45-X86_64:/forma.ks\r\n' + raw.replace(verified, b'\r\n'.join(markers))
+            with self.assertRaisesRegex(ValueError, 'Forma'):
+                installer.review_installation(trial)
+        trial = raw.replace(verified, b'\r\n'.join([verified, start, done]))
+        self.assertEqual(installer.review_installation(trial, with_planner=True), 'aurora')
+        for invalid in (trial.replace(b'[ ] DISK:', b'[x] DISK:'), trial.replace(b'[x] Administrator', b'')):
+            with self.assertRaises(ValueError):
+                installer.review_installation(invalid, with_planner=True)
+        proof = {'disks': counters(), 'serial_bytes': len(trial), 'serial_sha256': hashlib.sha256(trial).hexdigest()}
+        installer.check_confirmation(proof, trial + PROGRESS, with_planner=True)
+        with self.assertRaisesRegex(ValueError, 'Expected b'):
+            installer.check_confirmation(proof, trial + b'r' + PROGRESS, with_planner=True)
 
     def test_confirmation_must_immediately_follow_the_reviewed_summary(self):
         raw = install_summary()
@@ -1236,6 +1439,63 @@ class InstallerTest(unittest.TestCase):
             installer.reject(self.work, proc, log, timeout=1)
         self.assertEqual(order, ['stop', 'query-blockstats', 'quit'])
         proc.wait.assert_called_once_with(timeout=10)
+
+    def test_planner_short_run_and_cancellation_stop_before_checking_both_disks(self):
+        log = self.work / 'install.serial.log'
+        prefix = installer.MEDIA_VERIFIED + b'\r\n' + installer.PLANNER_STARTED + b'\r\n'
+        target, other = self.work / installer.TARGET, self.work / installer.OTHER
+        target.write_bytes(b'blank')
+        other.write_bytes(b'preserve')
+        (self.work / 'keep.sha256').write_text(installer.digest(other) + '\n')
+        before = installer.digest(target)
+        proc = Mock(**{'poll.return_value': None, 'wait.return_value': 0})
+        actions = []
+        values = counters()
+
+        @contextmanager
+        def qmp(work):
+            def query(name):
+                actions.append(name)
+                if name == 'query-block':
+                    return install_drives()
+                if name == 'query-blockstats':
+                    return qemu_stats(values)
+            yield query
+
+        def run(outcome, *, stop=True):
+            actions.clear()
+            log.write_bytes(prefix + outcome + b'\r\n')
+            installer.planner_review(self.work, proc, log, 1, before, stop=stop)
+
+        with patch.object(installer, 'qmp', qmp), patch('sys.stdout', new=StringIO()):
+            run(installer.PLANNER_REVIEWED, stop=False)
+            self.assertEqual(actions, ['query-block', 'query-blockstats'])
+            run(installer.PLANNER_REVIEWED)
+            self.assertEqual(actions, ['stop', 'query-blockstats', 'quit'])
+            with self.assertRaisesRegex(ValueError, 'cancelled or failed'):
+                run(installer.PLANNER_STOPPED, stop=False)
+            self.assertEqual(actions, ['stop', 'query-blockstats', 'quit'])
+            values['other']['unmap_bytes'] = 1
+            with self.assertRaisesRegex(ValueError, 'writes or discards'):
+                run(installer.PLANNER_REVIEWED)
+            values['other']['unmap_bytes'] = 0
+            target.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'target disk changed'):
+                run(installer.PLANNER_REVIEWED)
+            other.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'unselected disk changed'):
+                run(installer.PLANNER_STOPPED)
+        self.assertFalse((self.work / 'install.passed').exists())
+        self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
+
+    def test_planner_wait_requires_complete_lines_across_serial_writes(self):
+        log = self.work / 'install.serial.log'
+        log.write_bytes(b'echo ' + installer.PLANNER_REVIEWED + b'\r\n' + installer.PLANNER_STOPPED)
+        proc = Mock(**{'poll.return_value': None})
+        with patch('time.sleep', side_effect=lambda _: log.write_bytes(log.read_bytes() + b'\r\n')) as pause:
+            result = installer.wait_for_record(proc, log, 1, {installer.PLANNER_REVIEWED, installer.PLANNER_STOPPED})
+        self.assertEqual(result, installer.PLANNER_STOPPED)
+        pause.assert_called_once()
 
     def test_qemu_is_offline_and_boot_has_no_iso(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'

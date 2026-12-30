@@ -644,13 +644,27 @@ The optional planner added **26 files** (61,353 bytes) to the [themed image](#fu
 
 We read back the 84,838-byte Kickstart, planner files, repository metadata, keys and `rpmkeys` from that image and supplied the matching 494 RPMs in a read-only directory. Inside the disconnected installer filesystem, Fedora’s F45 Kickstart parser recognized the Korsi environment, two scripts and no automatic partition or user directives. We ran only the checksum and signature section of `%pre` after the mount test. All 494 RPMs passed. Appending one newline to a private copy of `InstallPlan.qml` made the checksum step fail before RPM verification. This isolated test omitted the ISO mount check and never ran `%post`.
 
-This establishes sample mode in the installer filesystem. The booted guest still needs a graphical session, live disk checks, a guarded handoff to Anaconda and a complete installation test. The current text path keeps its manual storage and account steps.
+This first planner build established sample mode in the installer filesystem. The [subsequent image](#forma-to-anaconda) adds a separate boot choice. The text path keeps its manual storage and account steps.
 
 ### Installer compositor
 
 We ran the [headless planner check](../iso/README.md#preview-the-storage-planner) with GNOME Kiosk and Mutter 51.0 from the same Fedora installer filesystem. A private Bubblewrap namespace supplied temporary filesystems, a random machine ID, two local D-Bus instances and the installer’s unprivileged `install-user` identity. No host display, home directory, system bus, disk devices, GPU or external network were available. Mutter used its software renderer and a 1024 × 768 virtual monitor. It warned about the missing Adwaita background and color service. The Forma window filled the monitor.
 
 The [test component](../tests/KioskPlan.qml) advances on rendered frames. It requires an initially unselected disk and disabled layout button, opens the English layout, switches language and checks the Persian text, excluded disk and right-to-left button order before requesting a draft. The host accepts only the expected unapplied sample JSON. The test component stays out of the installer image. This test uses the host kernel and exercises the compositor without testing a virtual console, a real login session or live storage.
+
+### Forma to Anaconda
+
+The [optional boot entry](../iso/README.md#review-disks-inside-the-guest) uses a separate `forma.ks`. It retains the verification script, package selection and installed inventory check from `korsi.ks`. A [second pre-installation script](../iso/planner.ks) asks Fedora to start an unprivileged session on virtual console 6. The planner checks the lab disks before starting GNOME Kiosk, around the review window and after the compositor exits. Only an exact, unapplied lab draft and unchanged disks return the review status. Anaconda receives no draft and still requires manual storage and account choices and an explicit **b**.
+
+The 80 [installer tests](../tests/installer.py) passed on the host and in the disconnected Fedora 45 root. We checked activation of the extra GRUB row, the separate Kickstart, cancellation, an unexpected session identity or console, changed devices, empty or duplicate output and out-of-order serial messages. Simulated QEMU replies covered the short review, cancellation, a discard and changes to either disk. All 18 installer window checks passed at 100%, 125%, 150% and 200% scale on Fedora, including the instructions for continuing on the serial console in both languages.
+
+Two builds with umasks `077` and `022` produced identical reports and **1,769,781,248-byte** ISO streams (SHA-256 `a73e5a9ae17ab5cd32664dbc2d7fa94b07d6fa763f28dc1aa2f69d70307ff6e7`). To conserve space, the lab linked the 492 read-only Fedora RPMs with matching timestamps into temporary staging and copied the two local RPMs. The two 1,082,860-byte deltas also matched. A separate readback checked all 568 files, both GRUB configurations, all 530 Kickstart checksums and the EFI partition’s 25 files. The 494-package inventory matched the text installer. The 26 planner files totaled 66,169 bytes. `grub-script-check` accepted the extra boot choice.
+
+Fedora’s F45 parser read both Kickstart files from the reconstructed stream. It found the same media and inventory checks, one extra `%pre` script in `forma.ks` and no automatic storage or user configuration. All scripts required success. In the isolated installer filesystem the verification section accepted all 494 RPMs and rejected a one-newline change to `InstallPlan.qml` before checking a signature.
+
+We also ran the extra script in a disconnected simulation using the ISO’s planner, a temporary QML driver and the installer’s Python, `lsblk`, `findmnt`, session helper argument parser and headless GNOME Kiosk. We substituted a test mount table, simulated sysfs and device properties, private D-Bus instances and an unprivileged process in place of the PAM login and console switch. Only **Finish review** with four matching disk checks produced `KORSI_PLANNER_REVIEWED`. Cancelling, changing the preservation disk identity during the review or reporting a prior write all produced `KORSI_PLANNER_STOPPED`. A prior write blocked the window from opening. Every run removed its private runtime files.
+
+**Still unverified:** the booted VM’s PAM session, switching virtual consoles, actual disk properties and counters inside the guest, and continuing from the graphical review to a completed installation. The earlier text trial uses a separate image.
 
 ### Installed guest checks
 

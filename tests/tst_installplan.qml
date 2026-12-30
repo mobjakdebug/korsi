@@ -59,6 +59,24 @@ Item {
             openLayout(); part("plan-cancel").click()
             compare(closed.count, 1); compare(printed.count, 0)
         }
+        function test_console_session_explains_the_manual_handoff_in_both_languages() {
+            host.width = 380; host.height = 370
+            view.sample = false; view.consoleSession = true
+            const note = part("plan-safety")
+            verify(note.text.includes("Cancel stops"))
+            openLayout()
+            const next = part("plan-next")
+            compare(next.text, "Finish review")
+            for (const word of ["serial console", "Anaconda", "Use Free Space", "Btrfs", "no settings"])
+                verify(note.text.includes(word))
+            verify(part("plan-back").x + part("plan-back").width <= next.x)
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            compare(next.text, "پایان بازبینی")
+            verify(note.text.includes("کنسول سریال") && note.text.includes("\u2066/dev/vdb\u2069"))
+            verify(next.x + next.width <= part("plan-back").x)
+            keyClick(Qt.Key_Tab); verify(next.activeFocus)
+            keyClick(Qt.Key_Space); compare(printed.count, 1); compare(closed.count, 0)
+        }
         function test_persian_compact_plan_needs_a_second_action() {
             host.width = 380; host.height = 370
             keyClick(Qt.Key_L, Qt.ControlModifier)

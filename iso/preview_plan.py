@@ -10,7 +10,7 @@ import tempfile
 import uuid
 
 from boot_inventory import STAGE, boot_files
-from guest import PACKAGES
+from guest import PACKAGES, PLANNER
 from image import DEFAULT_CACHE, REPO_LOCK, installer_media, parse_lock, stage_korsi, stage_planner
 from inputs import check, key, require, verify_signatures
 
@@ -61,17 +61,10 @@ def command(mount, repo, display=None, *, machine_id=None):
     if display is not None:
         cmd += ['--ro-bind', display, '/tmp/runtime/wayland-0', '--setenv', 'WAYLAND_DISPLAY', 'wayland-0', '--']
     else:
-        cmd += ['--ro-bind', machine_id, '/etc/machine-id', '--setenv', 'GSETTINGS_BACKEND', 'memory',
-                '--setenv', 'XDG_DATA_DIRS', '/usr/share/anaconda/window-manager:/usr/share',
-                '--setenv', 'XDG_CONFIG_DIRS', '/usr/share/anaconda',
-                '--setenv', 'XDG_SESSION_TYPE', 'wayland', '--setenv', 'LIBGL_ALWAYS_SOFTWARE', '1',
-                '--setenv', 'LP_NUM_THREADS', '1', '--setenv', 'MESA_SHADER_CACHE_DISABLE', 'true',
-                '--', 'dbus-run-session', '--', '/usr/bin/bash', '-eu', '-c',
-                'DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address=1)\n'
-                'export DBUS_SYSTEM_BUS_ADDRESS\nexec "$@"', 'kiosk',
-                'gnome-kiosk', '--wayland', '--headless', '--no-x11', '--virtual-monitor=1024x768',
-                '--wayland-display=wayland-0', '--']
-    return [*cmd, '/usr/bin/python3', '-IB', '/run/install/repo/planner/guest.py', '--sample']
+        cmd += ['--ro-bind', machine_id, '/etc/machine-id', '--', 'dbus-run-session', '--',
+                '/usr/bin/bash', '-eu', '-c', 'export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS\nexec "$@"',
+                'kiosk']
+    return [*cmd, '/usr/bin/python3', '-IB', PLANNER, '--sample', *(['--kiosk'] if display is None else [])]
 
 
 def check_kiosk(mount, repo):
