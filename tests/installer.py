@@ -176,6 +176,12 @@ class InstallerTest(unittest.TestCase):
         forma = (self.work / 'forma.ks').read_text()
         self.assertEqual(forma.replace(extra + '\n\n', ''), script)
         for variant in (script, forma):
+            directory = self.work / 'etc/issue.d'
+            directory.mkdir(parents=True, exist_ok=True)
+            self.run_service_check(kickstart=variant)
+            hint = directory / '60-korsi.issue'
+            self.assertIn('niri-session', hint.read_text())
+            hint.unlink()
             config = variant.split('%packages')[0].splitlines()
             self.assertEqual([line for line in config if line.startswith('services ')],
                              ['services --enabled=getty@tty1.service --disabled=dnf-makecache.timer'])
@@ -1707,11 +1713,14 @@ class InstallerTest(unittest.TestCase):
             sp.run(['bash', '-n'], input=body.split('%end', 1)[0], text=True, check=True)
 
     def run_service_check(self, login=('enabled', 0), timer=('disabled', 1), firewall=('enabled', 0),
-                          config_rc=0, ssh=('no', 1)):
-        post = (image.HERE / 'kickstart.ks').read_text().split('%post ', 1)[1].split('%end')[0]
+                          config_rc=0, ssh=('no', 1), kickstart=None):
+        if kickstart is None:
+            kickstart = (image.HERE / 'kickstart.ks').read_text()
+        post = kickstart.split('%post ', 1)[1].split('%end')[0]
         # Run the actual post script with a matching inventory and simulated target tools.
         script = post.split('\n', 1)[1].replace('/run/korsi-inventory.', './korsi-inventory.')
         script = script.replace('/run/install/repo/packages.txt', 'packages.txt').replace('/dev/console', 'console')
+        script = script.replace('/mnt/sysroot/etc', './etc')
         (self.work / 'packages.txt').write_text('example.x86_64 1-1\n')
         functions = '''
 chroot() {
@@ -1762,6 +1771,53 @@ systemctl() {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(console.read_bytes(), installer.INSTALLATION_VERIFIED + b'\n')
         self.assertEqual(args.read_text().splitlines(), expected)
+
+    def test_lab_console_explains_the_desktop_without_a_host_guide(self):
+        directory = self.work / 'etc/issue.d'
+        directory.mkdir(parents=True)
+        hint = directory / '60-korsi.issue'
+        self.run_service_check(ssh=('yes', 0))
+        self.assertFalse(hint.exists())
+        self.run_service_check()
+        self.assertEqual(stat.S_IMODE(hint.stat().st_mode), 0o644)
+        text = hint.read_text(encoding='ascii')
+        self.assertRegex(text, r'\A[ -~\n]+\Z')
+        self.assertNotIn('\\', text)  # agetty expands backslash escapes
+        self.assertLessEqual(len(text.splitlines()), 8)
+        self.assertLessEqual(max(map(len, text.splitlines())), 76)
+        commands = ['tty1', 'niri-session', 'Super+D', 'Foot', 'korsi setup', 'Ctrl+L', 'korsi session',
+                    'Alt+Shift+Space', 'Persian', 'Alt+Shift+E', 'Super+Shift+E', 'exit']
+        positions = [text.index(command) for command in commands]
+        self.assertEqual(positions, sorted(positions))
+        self.assertFalse(installer.boot_report(BytesIO(text.encode()))['login_prompt'])
+        self.assertTrue(installer.boot_report(BytesIO(text.encode() + b'fedora login: '))['login_prompt'])
+
+    def test_lab_console_keeps_other_messages_and_manual_overrides(self):
+        etc = self.work / 'etc'
+        directory = etc / 'issue.d'
+        directory.mkdir(parents=True)
+        original = etc / 'issue'
+        original.write_text('Fedora\n')
+        neighbor = directory / '10-local.issue'
+        neighbor.write_text('Local policy\n')
+        hint = directory / '60-korsi.issue'
+        hint.write_text('My message\n')
+        self.run_service_check()
+        self.assertEqual(hint.read_text(), 'My message\n')
+        hint.unlink()
+        for target in (original, self.work / 'absent'):
+            hint.symlink_to(target)
+            self.run_service_check()
+            self.assertEqual(hint.readlink(), target)
+            hint.unlink()
+        self.assertFalse((self.work / 'absent').exists())
+        self.assertEqual(neighbor.read_text(), 'Local policy\n')
+        self.assertEqual(original.read_text(), 'Fedora\n')
+        relocated = self.work / 'elsewhere'
+        directory.rename(relocated)
+        directory.symlink_to(relocated)
+        self.run_service_check()
+        self.assertEqual(list(relocated.iterdir()), [relocated / neighbor.name])
 
     def test_installation_marker_requires_a_persistent_login_in_the_target(self):
         for login in [('disabled', 1), ('not-found', 4), ('enabled-runtime', 0), ('static', 0), ('enabled', 1)]:
@@ -2164,6 +2220,15 @@ systemctl() {
                 self.assertEqual(install_replay.replay_complete(self.work, inventory), {
                     'package_records': 2, 'inventory_sha256': hashlib.sha256(inventory.read_bytes()).hexdigest()})
             self.assertEqual({p.name: p.read_bytes() for p in self.work.iterdir()}, before)
+
+    def test_complete_replay_explains_interruption_after_last_package(self):
+        for planner in (False, True):
+            inventory = self.complete_recording(planner)
+            log = self.work / 'install.serial.log'
+            log.write_bytes(log.read_bytes().split(b'Installing boot loader')[0])
+            with self.assertRaisesRegex(ValueError, '2 package records matched.*inventory.*Do not boot'):
+                install_replay.replay_complete(self.work, inventory)
+            self.assertFalse((self.work / 'install.passed').exists())
 
     def test_complete_replay_requires_every_stage_once_in_order(self):
         tail = completed_install()

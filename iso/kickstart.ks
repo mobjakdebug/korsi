@@ -97,5 +97,23 @@ if [[ $status != 1 || $state != no ]]; then
     echo 'Could not confirm the default zone excludes the SSH service.' >&2
     exit 1
 fi
+# The installed VM starts at a text login. Leave Fedora's /etc/issue and
+# any local messages intact. Both gettys read this file before sign-in.
+messages=/mnt/sysroot/etc/issue.d
+hint=$messages/60-korsi.issue
+if [[ -d $messages && ! -L /mnt/sysroot/etc && ! -L $messages && ! -e $hint && ! -L $hint ]]; then
+    umask 022
+    set -C
+    cat > "$hint" <<'KORSI_CONSOLE'
+Korsi VM | US keyboard
+Sign in on the VM display (tty1), then run: niri-session
+In Niri, press Super+D and choose Foot. Run: korsi setup
+Ctrl+L changes the app language. Close setup, then run: korsi session
+In Korsi, Alt+Shift+Space switches English and Persian typing.
+Leave Korsi with Alt+Shift+E and Enter. Close Foot.
+Quit Niri with Super+Shift+E and Enter. Type exit at the console to log out.
+
+KORSI_CONSOLE
+fi
 echo KORSI_INSTALLATION_VERIFIED | tee /dev/console
 %end

@@ -22,7 +22,7 @@ Replay checks the reviewed disk and account choices, counters, confirmation and 
 ./tools/check.sh installer --replay-complete "$work" "$cache/installer-a/packages.txt"
 ```
 
-This also checks the disk creation messages for the two-disk trial, the order of Fedora 45’s preparation and setup tasks, one inventory message, the Enter prompt and the final shutdown lines. The prompt alone is insufficient. [Replay results](../docs/testing.md#complete-installation-replay)
+This also checks the disk creation messages for the two-disk trial, the order of Fedora 45’s preparation and setup tasks, one inventory message, the Enter prompt and the final shutdown lines. If all package records match but the inventory message is missing, keep the recording and check the VM status. For an interrupted run, preserve the disks and repeat in a fresh work directory. [Interrupted trial](../docs/installation-plan.md#5g37-replay-the-interrupted-installation) [Replay results](../docs/testing.md#complete-installation-replay)
 
 Anaconda’s package records show names and architectures. Verify installed versions separately. Neither replay opens the guest disks or writes `install.passed`. Use [the menu preview](#preview-the-boot-menu) for firmware changes and a [full VM test](#test-installation-on-disposable-disks) for installation and first boot. [Measured times and scope](../docs/testing.md#quick-installer-checks)
 
@@ -88,7 +88,7 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در نصب آزمایشی تازه، پیش از تغییر سرویس‌ها، [آزمون پس از ورود](#measure-the-installed-guest) را با گزینهٔ `--check-services` و بدون `sudo` اجرا کنید. این آزمون فعال بودن سرویس ورود محلی روی `tty1`، غیرفعال بودن زمان‌سنج دریافت اطلاعات مخازن و ثبت سرویس `firewalld` در گذرگاه سیستم را بررسی می‌کند. اگر سرویس هنوز ثبت نشده است، پس از پایان راه‌اندازی آزمون را تکرار کنید. این بررسی به شبکه وصل نمی‌شود و درستی قوانین دیوارهٔ آتش را تأیید نمی‌کند.
 
-برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
+برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در نسخه‌های آزمایشی جدید، پیش از ورود راهنمای کوتاهی به انگلیسی می‌بینید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه `korsi setup` را اجرا کنید. با **Ctrl+L** زبان برنامه را تغییر دهید. در صورت نیاز حالت کم‌مصرف را فعال کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
 
 پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
 
@@ -601,6 +601,8 @@ The [TCG check](../docs/testing.md#checking-tcg-threads) verifies CPU assignment
 | From the console to Korsi | نخستین ورود و تایپ فارسی |
 | :---: | :---: |
 | [![First login guide with Niri, Foot and Korsi commands](../docs/images/install-login-en.webp)](../docs/images/install-login-en.webp) | [![راهنمای نخستین ورود از کنسول و تغییر چیدمان صفحه‌کلید](../docs/images/install-login-fa.webp)](../docs/images/install-login-fa.webp) |
+
+Fresh lab installs from either menu path show a short English guide above the login prompt. Follow it on the VM display (tty1), even if you first see it on serial. The installer preserves Fedora’s banner and any existing `/etc/issue.d/60-korsi.issue`. To hide just the Korsi hint, rename that file to `60-korsi.issue.disabled` in the same directory. [Console checks](../docs/installation-plan.md#5g36-find-the-desktop-from-the-console)
 
 The host [progress window](#follow-installation-progress) shows the guide after the checks pass. To read it separately, even without a VM or logs, run `.venv/bin/python -IB iso/review.py --first-login` on the host. **Ctrl+L** switches the guide’s language. **Page Up/Down** scroll. The standalone guide shows instructions only. [Test coverage](../docs/testing.md#first-login-guide)
 

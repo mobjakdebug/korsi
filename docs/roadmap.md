@@ -37,7 +37,7 @@
 - [x] **Rebuild the compact planner.** Verify [two identical images](testing.md#compact-planner-image), both Kickstarts and rejection of a changed disk selector.
 - [x] **Confirm after Forma.** [Check the booted compact layout and manual choices](testing.md#confirming-the-compact-planner-installation). Verify both disks’ hashes and zero writes and discards before pressing **b**.
 - [x] **Explain the offline wait.** Show what Anaconda means by [“Downloading” on a disconnected VM](testing.md#preparing-packages-offline). Test both languages and both installation paths before the first package.
-- [ ] **Install after Forma.** Verify all 494 packages, the final inventory, shutdown and preservation of the second disk in this separate full trial.
+- [ ] **Install after Forma.** The [interrupted trial](installation-plan.md#5g37-replay-the-interrupted-installation) matched all 494 package records and preserved the second disk’s contents. Repeat on fresh disks to verify the final inventory, shutdown and disk counters.
 - [x] **Install offline.** The [text installer completed the disconnected trial](testing.md#offline-installation-result). All 494 packages matched and the second disk stayed byte-identical. The host check passed on replay after a serial parser fix.
 - [x] **Check the installed system.** After [recovering from device timeouts](testing.md#first-disk-boot), the VM passed offline serial login, inventory, filesystem and settings recovery checks with the ISO removed.
 - [x] **Launch applications from the installed desktop.** On the recovered guest, start Niri, open Foot and Lahaf Studio and switch Essentials to Persian. [Guest screenshots and warnings](testing.md#installed-desktop)

@@ -69,7 +69,10 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.34a. Compare Anaconda’s default SSH exception with a fresh installation that omits it. Check the actual default zone and offline command on disposable Fedora roots before changing any template. Preserve existing systems and the running trial.
 - [x] 5g.34b. Remove the incoming SSH service exception from the default zone on fresh lab images. Require a persistently enabled service, valid offline configuration and explicit negative query result before reporting installation success. Test both generated Kickstarts and failures.
 - [x] 5g.35. Check space for the next disk boot. Find disposable duplicates or generated caches that can be recovered exactly. Protect both installed disks, source and media inputs and all trial evidence.
-- [ ] 5g.36. Check how a tester on the installed VM can find the first desktop command without the host guide. Compare live and installed login guidance. Test what Fedora actually displays and whether the console stays signed in on exit. Preserve login settings and both guests.
+- [x] 5g.36a. Check how a tester on the installed VM can find the first desktop command without the host guide. Compare live and installed login guidance. Test what Fedora displays and whether the console stays signed in on exit. Preserve login settings and both guests.
+- [x] 5g.36b. Test a short console hint from both new Kickstarts with Fedora’s actual `agetty`. Keep Fedora’s own text, the account prompt, existing files and quiet user preferences intact. Check the instructions against the signed desktop and the bilingual guide.
+- [x] 5g.37. Reconcile the interrupted Forma recording with the disk hashes. Test strict replay against both interrupted and complete recordings.
+- [ ] 5g.38. Build fresh media with the current Kickstarts. Use new disposable disks and a separate work directory for the next Forma trial. Recheck the console hint on tty1 and serial only after 5g.18 passes.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -449,7 +452,7 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 
 ## 5g.18. Verify installation after Forma
 
-**In progress.** The guest reported the disk label on `/dev/vda`, ext4 on `/dev/vda2`, four Btrfs lines on `/dev/vda3` and EFI on `/dev/vda1`. At 03:58 UTC the target had received 162 writes totaling 112,349,696 bytes. At 04:05 UTC the installer was reading the local RPMs. The target had received 3,975 writes totaling 488,825,856 bytes. All five counters on the unselected disk remained zero. At 04:10 UTC the guest had reached transaction preparation. The last local copy message said 93%. That figure covers just the RPM copy.
+**Interrupted on 31 December 2026.** The guest reported the disk label on `/dev/vda`, ext4 on `/dev/vda2`, four Btrfs lines on `/dev/vda3` and EFI on `/dev/vda1`. At 03:58 UTC the target had received 162 writes totaling 112,349,696 bytes. At 04:05 UTC the installer was reading the local RPMs. The target had received 3,975 writes totaling 488,825,856 bytes. All five counters on the unselected disk remained zero. At 04:10 UTC the guest had reached transaction preparation. The last local copy message said 93%. That figure covers just the RPM copy.
 
 At 04:23 UTC, before the first numbered installation record, the target had received 6,059 writes totaling 685,589,504 bytes. The other disk’s five counters were still zero. The progress window still described this preparation stage as reading from the ISO.
 
@@ -467,7 +470,11 @@ At 05:33 UTC we checked 355 records, at 05:42 UTC 356 and at 05:47 UTC 391. At 0
 
 **Package replay passed.** At 05:59 UTC the sequence reached 476 records and at 06:01 UTC 492. By 06:02 UTC all 494 matched, in the same order as the original text trial. The target had received 50,808 writes totaling 1,886,870,528 bytes. All five counters on the second disk were zero. The guest had started `Configuring filesystem.x86_64`. The installed inventory, prompt, shutdown and host verdict were still pending.
 
-**Plan review.** Before acknowledging the completion prompt, check the ordered tasks, all 494 package records, the inventory result and both disks’ counters. After the VM exits, check the host verdict, hash both disks and check the target image. Only then boot without the ISO.
+At 06:14 UTC the guest reported `Configuring grub2-common.noarch`. That is the second of 36 package configuration messages on the earlier text path. The target had received 51,134 writes totaling 1,892,592,640 bytes. All five counters on the second disk were zero.
+
+**Interrupted.** The last complete configuration message named `systemd-udev.x86_64`. QEMU logged signal 15 from host systemd. The guest never reported the final inventory or clean poweroff. [Recovery checks](#5g37-replay-the-interrupted-installation) leave this trial incomplete. Preserve its disks and start the next trial separately.
+
+**Plan review.** On the next run, before acknowledging the completion prompt, check the ordered tasks, all 494 package records, the inventory result and both disks’ counters. After the VM exits, check the host verdict, hash both disks and check the target image. Only then boot without the ISO.
 
 ## 5g.19. Check the running system after login
 
@@ -666,3 +673,27 @@ At 05:33 UTC we checked 355 records, at 05:42 UTC 356 and at 05:47 UTC 391. At 0
 **Recovery test.** Six unsigned second-build RPMs matched their first copies byte for byte. We kept both source-check archives as deltas from a retained reference. Verified all eight outputs in memory and reconstructed all 78,327,068 bytes in a temporary directory. Compared file contents, SHA-256, permissions and modification times with the originals before removing the redundant copies. Repeated the reconstruction check afterwards. The archive, manifest, tool and verification record occupy 3,026,944 bytes, saving **75,317,248 allocated bytes**. The manifest SHA-256 is `5ed24157447627d56f2f8291c98a307136ae80072b20e0b1e3add94981169793`.
 
 **Plan review.** At 06:10 UTC, 992,780,288 bytes were free. The [prior allocation](testing.md#vm-host-space) would leave about 618 MB if repeated. Check again after clean shutdown and before launching the installed guest. Keep file-backed RAM off. No VM file, release archive, signed package or media input was removed. While 5g.18 continues, investigate what appears after login on the VM itself.
+
+## 5g.36. Find the desktop from the console
+
+**Starting check.** Verified the published `d6979015f881` on GitHub, the clean checkout and 1,503 local links. Three 639-file source builds matched at 16,449,690 bytes (SHA-256 `a1b576fac98594bcae126c1a439b5dd2570df5e36915ffb20d56bb5051bbfb68`). The extracted installer and window tests passed.
+
+**Research.** We compared `/etc/motd` in the [seven pinned Parch profiles](#5g30-rebuild-openfwwf-from-source). [Mini](https://github.com/parchlinux/parch-iso-mini/blob/5a7c292016a51417401fb0319a933af48201a3bb/iso/airootfs/etc/motd) names `archinstall-rs` and gives connection instructions. [Sway](https://github.com/parchlinux/parch-iso-sway/blob/b7cc0406c99fb278a9b5f0ec973e71c9376b6e70/iso/airootfs/etc/motd) and [COSMIC](https://github.com/parchlinux/parch-iso-cosmic/blob/ee76e4eb1f0a0e410019c44245c4d36bfa1498fc/iso/airootfs/etc/motd) have identical text pointing to the Arch installation guide. Plasma, GNOME, Xfce and Hyprland have an empty file or a newline. These are live profile files. Installed machines have a different job: [Parch’s installer removes live settings](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/shellprocess-remove-livecd.conf). [Alpine](https://wiki.alpinelinux.org/wiki/Installation) also names a first command at the live shell and separates post-install work.
+
+**Checked.** All five original boot logs contained the Fedora kernel and `ttyS0` line. None gave `niri-session` or `korsi setup` before the first login. The [local login](testing.md#local-console-login) reached a shell. Leaving [Niri](https://niri-wm.github.io/niri/Getting-Started.html#slower-and-more-considered-start) returned to that shell and required an [explicit logout](testing.md#nested-korsi-in-the-installed-vm). The host guide and the ISO’s [text help](../iso/media.txt) already describe the first command. Neither is on the guest display after media removal.
+
+**Plan review.** We verified 24 paths from 14 signed Fedora RPMs, including both gettys, the distribution banner, login files, `niri-session` and the Foot launcher. The target already has `/etc/issue.d`. In a disposable root, Fedora’s `agetty --show-issue` displayed the original banner and an extra `.issue` file in order. The command needs a terminal. Use the [agetty drop-in](https://github.com/util-linux/util-linux/blob/v2.42.4/term-utils/agetty.8.adoc#L232-L238) for a short static hint before login. Leave PAM, login shells and `/etc/motd` alone. The [getty unit](https://github.com/systemd/systemd/blob/v262/units/getty%40.service.in) clears locale variables on the virtual console. Use plain ASCII there and point to the Persian interface after Niri starts.
+
+**Console check.** We rechecked Parch Mini, Sway and the Calamares cleanup script above. [Arch’s live message](https://github.com/archlinux/archiso/blob/master/configs/releng/airootfs/etc/motd) also directs users to an online guide. The installed Korsi VM needs an offline route to the desktop. Both generated post scripts wrote the same instructions in a temporary target with simulated service and inventory checks. We compared them with Fedora’s Niri configuration, Foot launcher, Korsi bindings and [both languages of the guide](../iso/README.md#first-login-guide). Ctrl+L changes the app language. Alt+Shift+Space changes typing in the nested desktop.
+
+**Result.** The first draft exceeded the 76-column limit by one. The revised hint passed eight Fedora `agetty --show-issue` runs across both Kickstarts using 80 × 24 pseudoterminals, including serial and virtual console options. With Fedora’s banner and two local notices the output occupied 13 lines, at most 76 columns. Both notices stayed in order and a backup file was ignored. Tests preserved existing files and symlinks, kept the hint out of failed installations and distinguished the hint from the login prompt.
+
+**Plan review.** Keep the login units, PAM and user profiles unchanged. Check the actual prompt on the next successful install. The interrupted image predates this hint.
+
+## 5g.37. Replay the interrupted installation
+
+**Checked on 31 December 2026.** The saved Forma review and all 494 package records matched the compact image’s list. The [strict replay](../iso/README.md#quick-installer-checks) rejected the missing inventory and now explains why the disk must stay unbooted. The earlier complete text recording passed through poweroff. Tests truncate both menu paths after the last package and check that no success file appears. The installer suite passed 157 Python tests, 34 QML checks and 10 window scenarios.
+
+**Disk check.** The 512 MiB second disk matched its preconfirmation SHA-256 `ab9cb1e044f78fa2bcdb7e43948c37605d5ffba85c5dd198195a55c80888cab8`. Final write and discard counters were unavailable. The target SHA-256 was `c65f5ce01e724fc838943c4f6e059cbf37c72b99949f70c2f13080471d2faca5`. A read-only `qemu-img check` found no qcow2 errors. That check cannot establish whether Fedora finished configuring the filesystem or packages.
+
+**Plan review.** Keep 5g.18 open. Preserve the recording and both disks. Use fresh media and a new work directory for 5g.38.

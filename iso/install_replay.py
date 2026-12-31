@@ -29,6 +29,9 @@ def check_stages(tail, count):
     require(re.match(rb'\s*[bB]\s*={40,}\s*Progress\r?\n', text) and text.count(b'Progress') == 1,
             'Expected one complete installation progress page')
     require(not re.search(rb'\[ *(?:FAILED|DEPEND) *\]', text), 'The console reports a failed unit or dependency')
+    require(b'KORSI_' in text,
+            f'Incomplete replay: {count} package records matched, but the installed inventory '
+            'was never confirmed. Do not boot this disk.')
     require(len(vm.INVENTORY_LINE.findall(tail)) == 1 and text.count(b'KORSI_') == 1,
             'Expected one complete inventory result and no other installer markers after confirmation')
 
