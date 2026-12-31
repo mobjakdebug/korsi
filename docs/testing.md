@@ -954,6 +954,56 @@ All four English configurations copied the isolated word on line 1 correctly. Xf
 
 **Rendering controls.** We toggled bidirectional rendering and Arabic shaping independently in VTE 0.76.0 on the host under Xvfb and 0.84.1 on Fedora under Wayland. Each of the four combinations produced a distinct display on each system. The default rendering repeated exactly. The selection and clipboard matched the same 124 UTF-8 bytes including the final newline in all ten trials. VTE [maps visual columns to logical cells](https://github.com/GNOME/vte/blob/0.84.1/src/vte.cc#L6055-L6070) and [deliberately skips Arabic ligatures](https://github.com/GNOME/vte/blob/0.84.1/src/bidi.cc#L19-L56). QTermWidget 2.4.0 uses Qt to [draw bidirectional text](https://github.com/lxqt/qtermwidget/blob/2.4.0/lib/TerminalDisplay.cpp#L861-L882) and [derives a selection column from horizontal position](https://github.com/lxqt/qtermwidget/blob/2.4.0/lib/TerminalDisplay.cpp#L2588-L2673). These observations cover this line, font set and versions. Cursor motion, editing, wrapped lines and other scripts need separate checks.
 
+### Editing Persian in Bash
+
+**31 December 2026 · private Fedora 45 Wayland session.** Xfce Terminal 1.2.0 with VTE 0.84.1 and DejaVu Sans Mono passed the following test under both `en_US.UTF-8` and `fa_IR.UTF-8`. These are crops from the terminal, enlarged 3×. Read the steps in order. On the second **Left**, the block moved one cell to the **right** on screen, to the previous character in the text.
+
+| Step | Visible cursor in Xfce Terminal | Result in logical order |
+| --- | --- | --- |
+| Type the word | ![Cursor after four letters](images/terminal-edit-typed.webp) | `سلام` |
+| Left | ![Block over the last letter, mim](images/terminal-edit-left-1.webp) | Before `م` |
+| Left again | ![Block over alef](images/terminal-edit-left-2.webp) | Before `ا` |
+| Backspace | ![Lam is gone, the cursor remains on alef](images/terminal-edit-backspace.webp) | `سام` |
+
+**Repeat with a disposable terminal.** Start Bash with its default Emacs editing keys. Use a fresh terminal for each case. The example below reads a string as data. Change `wrapped=no` to `wrapped=yes` to put the first two Persian letters at the right edge. Wait until the window has its final size before starting.
+
+```bash
+(
+    wrapped=no
+    IFS=' ' read -r rows cols < <(stty size)
+    (( cols >= 36 )) || exit 1
+    prefix='Korsi | '
+    if [[ $wrapped == yes ]]; then
+        printf -v filler '%*s' "$((cols - 10))" ''
+        prefix="Korsi${filler// /.} | "
+    fi
+    printf '%s\n' "${prefix}سلام 45"
+    IFS= read -e -r -i "$prefix" line || exit 1
+    [[ $(stty size) == "$rows $cols" && $line == "${prefix}سلام 45" ]] || exit 1
+    printf 'Input matched.\n'
+)
+```
+
+1. In the waiting `read` prompt, type `سلام` using physical US keys `sghl` on the Persian layout. Press **Left**, **Left**, **Backspace**. Verify `سام` by copying to a separate blank document.
+2. Insert `ل` (physical `g`), press **Right** and **Delete**. Copy again and check for `سلا`.
+3. Insert `م` (physical `l`), switch to US input, then type a space and `45`. Press **Ctrl+A**, **Ctrl+E**. Compare both lines in a separate document before pressing **Enter** in the terminal.
+
+We used Fedora Bash 5.3.15, Readline 8.3 and the signed packages in the [selection test](#persian-terminal-selection). An early run read 80 columns before the compositor tiled the window. The longer line fit, so we excluded that run. Both repeats checked **107 columns × 36 rows** before and after the edit. The two rows of wrapped input copied as a single line. The separate Qt recipient matched all 24 selections after removing surrounding blank lines. Bash received the expected 19 or 116 UTF-8 bytes in all eight cases. We checked 12 cursor positions per case and compared the edited line with the printed reference. Only the cursor differed. Six private buses logged an `xfconfd` warning at shutdown. We did not test resizing during editing, other line editors or the installed VM here.
+
+### Terminal font fallback
+
+Adding Fedora’s Xfce Terminal also adds `dejavu-sans-mono-fonts` 2.37-30.fc45. We verified the dependency in the 1.2.0-2.fc45 RPM. The four installed typefaces are sufficient to change generic `serif` requests. An application can be affected even if it never opens a terminal.
+
+We started fresh processes with the unchanged Fedora root, only the package’s Fontconfig rules, only its font files, both together and the original root again. All changes were temporary read-only mounts in an isolated environment. Each of two runs used separate caches and 19 `fc-match` queries per case in each locale. Rules alone changed none. The fonts alone and the full overlay produced the same changes to 12 queries per locale, covering `serif` and `monospace`, language variants and Persian character coverage. All 38 original matches returned after removing the overlay.
+
+| Pango 1.58.2 request at 18 pt | Original match | With the font RPM |
+| --- | --- | --- |
+| `Serif` or `Monospace`, `Korsi Linux 45` | Noto Sans, 179 × 54 px | DejaVu Sans Mono, 216 × 49 px |
+| `Serif` or `Monospace`, `سلام کرسی ۱۲۳` | Noto Sans Arabic, 175 × 71 px | DejaVu Sans Mono, 188 × 49 px |
+| `Sans` or `Open Sans` | Latin and Persian samples | Same fonts and pixels as before |
+
+The dimensions include the margins of `pango-view`. We compared serialized font runs and all 160 images. The small Fedora root has no dedicated serif family. These results do not predict the fallback on a full workstation. In a separate Qt 6.11.2 test, [Forma’s font loaders](../forma/Style.qml) resolved Inter, Vazirmatn and JetBrains Mono. The 580 × 138 image of a Latin label, a Persian label and a command matched across all 20 renders. This check covers those labels only.
+
 ### Terminal package estimates
 
 The [offline command](../iso/README.md#estimate-terminal-package-sizes) uses the same 492 Fedora packages for each comparison. The two local Korsi RPMs stay fixed. The counts below include required dependencies. Logical sizes come from metadata; they exclude filesystem and repository overhead.

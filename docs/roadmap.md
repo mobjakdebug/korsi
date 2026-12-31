@@ -38,6 +38,7 @@
 - [x] **Launch applications from the installed desktop.** On the recovered guest, start Niri, open Foot and Lahaf Studio and switch Essentials to Persian. [Guest screenshots and warnings](testing.md#installed-desktop)
 - [x] **Use a fixed-width terminal offline.** Check the [one-window Foot command](../iso/README.md#a-fixed-width-font-for-foot) with the packaged fonts in [isolated Fedora](testing.md#terminal-fonts). Keep manual font settings intact.
 - [x] **Compare Persian terminals.** [Check rendering, selection and copying](testing.md#persian-terminal-selection) in Foot, Xfce Terminal and QTerminal. [Estimate the additional RPMs offline](../iso/README.md#estimate-terminal-package-sizes).
+- [x] **Edit Persian in Bash.** In isolated Fedora, [check the cursor, copy and final line](testing.md#editing-persian-in-bash) in Xfce Terminal, including a word split over two rows.
 - [ ] **Choose a terminal.** Check editing, wrapped lines and font fallback in the installed desktop. Keep the current terminal and users’ settings until a replacement passes.
 - [x] **Test the nested desktop on disk.** [Check Persian input, exit both sessions, log out and power off](testing.md#nested-korsi-in-the-installed-vm). Measure the [whole guest at idle](testing.md#installed-idle-measurements) and recheck the second disk.
 - [x] **Check a different guest clock.** The [third boot](testing.md#instruction-counted-disk-boot) reached [tty1](images/guest-tty1.webp) and serial login without input under instruction-counted emulation. Both earlier normal-clock starts needed recovery.

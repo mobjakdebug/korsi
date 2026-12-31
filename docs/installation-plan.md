@@ -53,6 +53,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [ ] 5g.18. Check all package records, the final inventory, clean poweroff and both disks independently. Boot without the ISO only after the checks pass.
 - [x] 5g.19. Check Fedora’s running SELinux mode at first login. Test the signed tool in isolation and replay the results from the previous five boots. Keep the manual login test separate from service state.
 - [x] 5g.20. Add an offline English and Persian guide to Anaconda’s manual choices. Show how to recognize an extra selected disk, the default space policy and the point to stop for the host check. Leave the serial console and the guest disks under the tester’s control.
+- [x] 5g.21. In the disconnected Fedora desktop, edit a Persian word in Bash, first on one line and then across a wrap. Check cursor position, copied text and the bytes accepted by Bash separately. Compare English and Persian locales with the same RPMs.
+- [x] 5g.22. Trace the font change to the relevant Fedora package and check which applications it affects before choosing a terminal. Keep the full trial on the original 494 packages.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -420,7 +422,11 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 
 **Checked so far.** After publishing `aa6dae46d328` we verified the previous installation, five boot logs, three reviews, the trial signing key and the [compact image](testing.md#compact-planner-image). There were 2,778,165,248 bytes free before launch. We started one `--icount install --with-planner` trial with 2,304 MiB and no network adapter. No short stop or file-backed memory was requested. At 02:21 UTC on 31 December the kernel command line selected `/forma.ks` with strict text mode and a manual pause. We inspected both virtual disks, the read-only ISO and zero write and discard counters before and after recording the initial disk hashes.
 
-**Plan review.** Keep this step open until the graphical review and manual choices are complete. Work on the host guide and the separate first-boot sampler can proceed without changing the guest or its ISO.
+**Display check.** Media verification completed at 02:46:10 UTC. The planner started four seconds later and first painted at 02:48:57. Both disk rows and the instructions fit in English and Persian without scrolling. The two disk pages and Persian layout matched the published [640 × 480 examples](testing.md#compact-disk-review) pixel for pixel. Only the keyboard focus ring on Back differed on the English layout. Eight keys were checked against matching screenshots. All eight shared the same serial prefix through the instruction to review disks. We selected the 20 GiB disk and activated **Finish review** at 03:31:28. The ten counters were still zero.
+
+**Handoff check.** The first prompt ended at byte 114,950. At 03:35:35 UTC we preserved all 114,980 bytes including the display controls. The disk and user fields were unanswered, the local source was selected, no network devices were available and the before-and-after disk hashes and all ten counters matched. The time between the first paint and finishing includes manual inspection and pauses. It cannot measure installer speed.
+
+**Plan review.** Check the settings in the text installer separately. The read-only Forma choice does not set Anaconda’s destination.
 
 ## 5g.19. Check the running system after login
 
@@ -437,3 +443,19 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** The [new guide](testing.md#manual-installation-guide) matches 13 items from the original text trial. We corrected a clipped Persian warning and a missing announcement. Two transcripts gave identical summary and guide captures, and two standalone runs reproduced the full and narrow views. The host passed 133 Python tests, 30 Qt checks, nine window cases, both GRUB menus and a 494-package replay in 27.2 seconds. We repeated the Python tests and all Qt cases on disconnected Fedora, including four Qt scales. `qmllint` and the [22 host accessibility announcements](testing.md#installer-accessibility) passed.
 
 **Plan review.** The guide is available after the startup observer stops or separately without a log. Keep credentials and confirmation in Anaconda. The guide is static; compare it with the real console during 5g.17. No installation claim follows from its examples.
+
+## 5g.21. Edit Persian text in a terminal
+
+**Research.** Parch’s [Xfce package list](https://github.com/parchlinux/parch-iso-xfce/blob/986288347c4806ba66dc56020d057e2a22443d19/iso/packages.x86_64#L157-L164) includes Xfce Terminal. Its [desktop settings](https://github.com/parchlinux/parch-iso-xfce/blob/986288347c4806ba66dc56020d057e2a22443d19/iso/airootfs/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml#L30-L31) name Vazirmatn and Vazir Code. The [live locale](https://github.com/parchlinux/parch-iso-xfce/blob/986288347c4806ba66dc56020d057e2a22443d19/iso/airootfs/etc/locale.conf) is English. Follow Parch’s [mixed text checks](https://developer.parchlinux.com/localization/testing-l10n-a11y/#runtime-translation-testing) in both locales. The terminal working group’s draft distinguishes [logical movement](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/arrow-key-swapping.html), [the visible cursor](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/cursor.html) and [wrapping](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/paragraphs.html). Test these against [Readline’s character movement](https://www.gnu.org/software/bash/manual/html_node/Commands-For-Moving.html) in the actual Fedora build.
+
+**Checked.** GitHub `main` matched `a5e9dd7b9882`. We reproduced its 615-file source archive three times and checked 1,354 local links. The first terminal experiment read the size before Niri tiled the window. The supposed wrapped example fit on one row. We discarded that result, checked the size after tiling and repeated both [editing tests](testing.md#editing-persian-in-bash) in each locale twice. All eight final inputs, 24 copies and 96 cursor positions matched. Six sessions logged an Xfconf warning on exit.
+
+**Plan review.** Separate the word’s position on screen from the order in which Bash edits it. Check the effect of the font package on other programs in 5g.22. Keep tests on an installed guest and a non-default Readline configuration open.
+
+## 5g.22. Check how the terminal changes fonts in other applications
+
+**Research.** Fedora’s [fallback proposal](https://fedoraproject.org/wiki/Changes/SetDefaultMonospaceFallbackFont#Detailed_Description) describes how additional fonts can change the match for Persian. Xfce Terminal has a [font preference](https://docs.xfce.org/apps/xfce4-terminal/preferences#font), but the Fedora 45 RPM also requires `dejavu-sans-mono-fonts` by name. That dependency applies even when a user has chosen a different terminal font.
+
+**Checked.** Two runs of [the font comparison](testing.md#terminal-font-fallback) identified the installed font files as sufficient to change the generic `serif` choice in **both** languages. The package’s Fontconfig rules alone preserved all matches. We verified all 380 font queries, 160 Pango images and 20 Forma images. The explicit Latin, Persian and code fonts used by Forma stayed the same. The separate Bash instructions passed 16 host pseudo-terminal checks, including rejected inputs and undersized windows.
+
+**Plan review.** Leave the 494-package image and account settings alone. Evaluate a VTE application whose Fedora package can use a private font directory without requiring a new system font. Compare how well it launches in Niri, its background processes and the cost of its dependencies before considering a default.

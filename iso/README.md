@@ -566,7 +566,7 @@ env XDG_DATA_HOME=/usr/libexec/korsi/assets \
 
 Only that Foot process looks in Korsi’s private font directory. Its shell gets your usual data directory back. Try `printf 'iiii\nWWWW\n'` to compare the widths. Use `exit` in the new window to return. This works offline and leaves your font settings alone. **Persian display remains limited:** in our [terminal tests](../docs/testing.md#terminal-fonts) the shell received the correct word, but the letters appeared in the wrong order and did not join correctly.
 
-Check text copied from mixed-direction lines in an editor before executing commands. In [a separate selection test](../docs/testing.md#persian-terminal-selection), double-clicking `45` copied `سلام` in QTerminal. Xfce Terminal copied `45` correctly. Neither application has been added to the ISO.
+Check text copied from mixed-direction lines in an editor before executing commands. In [a separate selection test](../docs/testing.md#persian-terminal-selection), double-clicking `45` copied `سلام` in QTerminal. Xfce Terminal copied `45` correctly. In Bash, the previous character in a Persian word can appear to the right of the cursor. [Try the editing exercise](../docs/testing.md#editing-persian-in-bash) with sample text. Neither terminal has been added to the ISO.
 
 ### Choose when to refresh metadata
 
