@@ -75,6 +75,55 @@ def storage(*, check_layout=False):
             'used_bytes': sum(device['used_bytes'] for device in devices.values())}
 
 
+def preservation(disk):
+    """Check the unselected VM disk using cached properties, mount information and sysfs."""
+    sequence = (disk / 'diskseq').read_bytes().strip()
+    # Restrict property lookup to udev. Never mount the filesystem or probe its contents.
+    columns = 'NAME,TYPE,SERIAL,SIZE,RO,PTTYPE,FSTYPE,LABEL,MOUNTPOINTS,DISK-SEQ'
+    raw = sp.check_output(['/usr/bin/lsblk', '--json', '--bytes', '--tree', '--properties-by', 'udev',
+                           '--output', columns], env={'LC_ALL': 'C'}, timeout=15)
+    data = json.loads(raw)
+    rows = data.get('blockdevices') if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError('Invalid lab disk list')
+    matches = [row for row in rows if row.get('name') in ('vdb', 'vdb1') or row.get('serial') == 'KORSI-KEEP']
+    if len(matches) != 1:
+        raise ValueError('Expected one preservation disk')
+    keep = matches[0]
+    children = keep.get('children')
+    expected = dict(name='vdb', type='disk', serial='KORSI-KEEP', size=512 * 1024**2,
+                    pttype='gpt', fstype=None, label=None)
+    if (not all(key in keep and keep[key] == value for key, value in expected.items())
+            or not isinstance(children, list) or len(children) != 1):
+        raise ValueError('Unexpected preservation disk layout')
+    part = children[0]
+    if (not isinstance(part, dict) or part.get('name') != 'vdb1' or part.get('type') != 'part'
+            or part.get('size') != 256 * 1024**2 or part.get('children', []) != []
+            or part.get('pttype') != 'gpt' or part.get('fstype') != 'ext4' or part.get('label') != 'KORSI_KEEP'
+            or (disk / 'vdb1/start').read_bytes().strip() != b'2048'):
+        raise ValueError('Unexpected preservation partition')
+    for row in (keep, part):
+        if type(row['size']) is not int or row.get('ro') is not False:
+            raise ValueError('Unexpected preservation disk size or access mode')
+        if row.get('mountpoints') not in ([], [None]):
+            raise ValueError('Expected an unmounted preservation disk and partition')
+        if (type(row.get('disk-seq')) is not int or row['disk-seq'] <= 0
+                or str(row['disk-seq']).encode() != sequence):
+            raise ValueError('Preservation disk identity changed')
+
+    # Linux exposes a single snapshot. Writes and discards each have four
+    # counters (requests, merges, sectors, milliseconds). Reads are expected.
+    raw = (disk / 'stat').read_bytes()
+    fields = raw.split()
+    if len(raw.splitlines()) != 1 or len(fields) != 17 or not all(field.isdigit() for field in fields):
+        raise ValueError('Invalid preservation disk statistics')
+    if any(map(int, fields[4:8] + fields[11:15])):
+        raise ValueError('Preservation disk has writes or discards')
+    if int(fields[8]) or (disk / 'diskseq').read_bytes().strip() != sequence:
+        raise ValueError('Preservation disk is busy or changed during inspection')
+    return {'partition': '/dev/vdb1', 'filesystem': 'ext4', 'mounted': False, 'writes': 0, 'discards': 0}
+
+
 def first_boot(expected, sysfs=Path('/sys')):
     """Read-only lab checks after console login. Never collect account or network identifiers."""
     if os.geteuid() == 0 or grp.getgrnam('wheel').gr_gid not in os.getgroups():
@@ -95,7 +144,7 @@ def first_boot(expected, sysfs=Path('/sys')):
     kernel = platform.release()
     return {'kernel': kernel, 'uefi': True, 'administrator': True, 'selinux': 'Enforcing',
             'network': 'loopback only', 'inventory': inventory(expected, kernel=kernel),
-            'storage': storage(check_layout=True)}
+            'storage': storage(check_layout=True), 'preservation': preservation(block / 'vdb')}
 
 
 def check_services():

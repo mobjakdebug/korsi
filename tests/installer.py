@@ -2977,12 +2977,110 @@ systemctl() {
         for disk, name in (('vda', 'INSTALL'), ('vdb', 'KEEP')):
             (self.work / 'block' / disk / 'serial').write_text(f'KORSI-{name}\n')
 
+    def preservation_fixture(self):
+        self.lab_sysfs()
+        disk = self.work / 'block/vdb'
+        (disk / 'vdb1').mkdir()
+        (disk / 'vdb1/start').write_text('2048\n')
+        (disk / 'diskseq').write_text('2\n')
+        # Reads and wait times from the installed guest's fifth boot.
+        (disk / 'stat').write_text('     113 0 23168 348 0 0 0 0 0 367 348 0 0 0 0 0 0\n')
+        target, keep = self.planner_disks()
+        keep.update({'disk-seq': 2, 'label': None, 'mountpoints': []})
+        keep['children'][0].update({'disk-seq': 2, 'mountpoints': [], 'pttype': 'gpt'})
+        swap = dict(name='zram0', type='disk', fstype='swap', mountpoints=['[SWAP]'])
+        return disk, {'blockdevices': [swap, dict(target, pttype='gpt'), keep]}
+
+    def test_preservation_uses_udev_and_requires_the_unmounted_lab_partition(self):
+        disk, data = self.preservation_fixture()
+        keep = data['blockdevices'][-1]
+        part, = keep['children']
+        with patch.object(measure.sp, 'check_output', side_effect=lambda *a, **kw: json.dumps(data)) as query:
+            result = measure.preservation(disk)
+            self.assertEqual(result, {'partition': '/dev/vdb1', 'filesystem': 'ext4', 'mounted': False,
+                                      'writes': 0, 'discards': 0})
+            query.assert_called_once_with(['/usr/bin/lsblk', '--json', '--bytes', '--tree', '--properties-by',
+                                           'udev', '--output', 'NAME,TYPE,SERIAL,SIZE,RO,PTTYPE,FSTYPE,LABEL,'
+                                           'MOUNTPOINTS,DISK-SEQ'], env={'LC_ALL': 'C'}, timeout=15)
+            for row in (keep, part):
+                with patch.dict(row, mountpoints=[None]):
+                    self.assertEqual(measure.preservation(disk), result)
+                for key, value in [('name', 'vdc'), ('type', 'loop'), ('disk-seq', 3), ('disk-seq', 2.0),
+                                   ('ro', True), ('ro', 0), ('size', 1), ('size', float(row['size'])),
+                                   ('mountpoints', None), ('mountpoints', ['/private']),
+                                   ('mountpoints', [None, '/private']), ('pttype', 'dos'), ('fstype', 'xfs'),
+                                   ('label', 'private')]:
+                    with self.subTest(row=row['name'], key=key, value=value), patch.dict(row, {key: value}):
+                        with self.assertRaises(ValueError) as stopped:
+                            measure.preservation(disk)
+                        self.assertNotIn('private', str(stopped.exception))
+                for key in ('name', 'disk-seq', 'size', 'ro', 'pttype', 'fstype', 'label', 'mountpoints'):
+                    with patch.dict(row), self.assertRaises(ValueError):
+                        del row[key]
+                        measure.preservation(disk)
+            for changes in [dict(serial='KORSI-INSTALL'), dict(children=None),
+                            dict(children=[]), dict(children=[None]), dict(children=[part, part])]:
+                with patch.dict(keep, changes), self.assertRaises(ValueError):
+                    measure.preservation(disk)
+            with patch.dict(part, children=[{'type': 'crypt'}]), self.assertRaises(ValueError):
+                measure.preservation(disk)
+            (disk / 'vdb1/start').write_text('4096\n')
+            with self.assertRaisesRegex(ValueError, 'partition'):
+                measure.preservation(disk)
+
+    def test_preservation_fails_on_missing_ambiguous_or_replaced_devices(self):
+        disk, data = self.preservation_fixture()
+        keep = data['blockdevices'][-1]
+        with patch.object(measure.sp, 'check_output') as query:
+            for rows in (None, {}, [], [None], [{}], [keep, keep], [keep, dict(keep, name='vdc')],
+                         [keep, keep['children'][0]]):
+                query.return_value = json.dumps({'blockdevices': rows})
+                with self.subTest(rows=rows), self.assertRaises(ValueError):
+                    measure.preservation(disk)
+            for wrong in (b'[]', b'{}', b'{'):
+                query.return_value = wrong
+                with self.assertRaises(ValueError):
+                    measure.preservation(disk)
+            for error in (sp.CalledProcessError(1, 'lsblk'), sp.TimeoutExpired('lsblk', 15), FileNotFoundError()):
+                query.side_effect = error
+                with self.assertRaises(type(error)):
+                    measure.preservation(disk)
+
+            def replace(*args, **kwargs):
+                (disk / 'diskseq').write_text('3\n')
+                return json.dumps(data)
+
+            query.side_effect = replace
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                measure.preservation(disk)
+
+    def test_preservation_requires_complete_idle_statistics_without_writes_or_discards(self):
+        disk, data = self.preservation_fixture()
+        path = disk / 'stat'
+        original = path.read_bytes()
+        with patch.object(measure.sp, 'check_output', return_value=json.dumps(data)):
+            for index in (4, 5, 6, 7, 8, 11, 12, 13, 14):
+                fields = original.split()
+                fields[index] = b'1'
+                path.write_bytes(b' '.join(fields) + b'\n')
+                with self.subTest(index=index), self.assertRaisesRegex(ValueError, 'busy' if index == 8 else 'writes'):
+                    measure.preservation(disk)
+            for bad in (b'', original[:-3], original.rstrip() + b' 0\n', original.replace(b'348 ', b'348\n'),
+                        original.replace(b'113', b'1_13'), original.replace(b'113', b'-113')):
+                path.write_bytes(bad)
+                with self.subTest(stats=bad), self.assertRaisesRegex(ValueError, 'statistics'):
+                    measure.preservation(disk)
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                measure.preservation(disk)
+
     def test_first_boot_requires_the_lab_uefi_disks_user_and_loopback_only(self):
         self.lab_sysfs()
         with patch.object(measure.os, 'geteuid', return_value=1000) as user, \
                 patch.object(measure.os, 'getgroups', return_value=[10, 1000]) as groups, \
                 patch.object(measure.grp, 'getgrnam', return_value=Mock(gr_gid=10)), \
                 patch.object(measure.sp, 'check_output', return_value=b'Enforcing\n') as mode, \
+                patch.object(measure, 'preservation', return_value={'writes': 0}) as keep, \
                 patch.object(measure, 'storage', return_value={'used_bytes': 419}) as storage, \
                 patch.object(measure, 'inventory', return_value={'count': 494}) as packages:
             for uid, gids in ((0, [10]), (1000, [1000])):
@@ -3005,6 +3103,7 @@ systemctl() {
                 measure.first_boot('pin', self.work)
             packages.assert_not_called()
             storage.assert_not_called()
+            keep.assert_not_called()
             mode.assert_not_called()
             serial.write_text('KORSI-INSTALL')
             result = measure.first_boot('pin', self.work)
@@ -3012,6 +3111,8 @@ systemctl() {
             mode.assert_called_once_with(['/usr/bin/getenforce'], env={'LC_ALL': 'C'}, timeout=15)
             self.assertEqual(result['inventory']['count'], 494)
             self.assertEqual(result['storage']['used_bytes'], 419)
+            self.assertEqual(result['preservation'], {'writes': 0})
+            keep.assert_called_once_with(self.work / 'block/vdb')
             storage.assert_called_once_with(check_layout=True)
             packages.assert_called_once_with('pin', kernel=result['kernel'])
 

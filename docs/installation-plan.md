@@ -58,7 +58,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.23. Compare the running kernel with the freshly installed kernel and modules in the verified RPM list. Replay the five earlier boots and test incorrect releases before using the sampler on the new guest.
 - [x] 5g.24. Make the complete installation log reproducible in a quick check. Verify ordering from the first package through setup, the inventory message, the final prompt and poweroff. Keep the live disk verdict separate.
 - [x] 5g.25. Compare smaller VTE terminals against the locked Fedora package set. Check the cheapest suitable candidate with private fonts, a disposable home and the Niri launcher. Check for background processes and changes to unrelated applications before considering a package change.
-- [ ] 5g.26. Check the preservation disk from inside the installed system. Reject an unexpected partition, a mounted filesystem and earlier writes or discards. Replay the fifth boot and exercise Fedora’s actual tools on simulated devices. Keep the host hash check after shutdown.
+- [x] 5g.26. Check the preservation disk in the first-boot sampler. Reject an unexpected partition, a mounted filesystem and earlier writes or discards. Replay the fifth boot and exercise Fedora’s actual tools on simulated devices. Keep the host hash check after shutdown.
+- [ ] 5g.27. Explain the offline copy and package preparation in English and Persian. Verify the wording against both real transcripts, the small window and accessibility announcements. Keep the running harness and VM untouched.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -440,6 +441,8 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 
 **In progress.** The guest reported the disk label on `/dev/vda`, ext4 on `/dev/vda2`, four Btrfs lines on `/dev/vda3` and EFI on `/dev/vda1`. At 03:58 UTC the target had received 162 writes totaling 112,349,696 bytes. At 04:05 UTC the installer was reading the local RPMs. The target had received 3,975 writes totaling 488,825,856 bytes. All five counters on the unselected disk remained zero. At 04:10 UTC the guest had reached transaction preparation. The last local copy message said 93%. That figure covers just the RPM copy.
 
+At 04:23 UTC, before the first numbered installation record, the target had received 6,059 writes totaling 685,589,504 bytes. The other disk’s five counters were still zero. The progress window still described this preparation stage as reading from the ISO.
+
 **Plan review.** Before acknowledging the completion prompt, check the ordered tasks, all 494 package records, the inventory result and both disks’ counters. After the VM exits, check the host verdict, hash both disks and check the target image. Only then boot without the ISO.
 
 ## 5g.19. Check the running system after login
@@ -501,3 +504,15 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Runtime check.** The first trial exposed a missing VTE helper and extra GVfs files in the development root. After correcting the fixture, we [tested Sakura under Niri](testing.md#sakura-in-niri). The second tab inherited the wrong data directory with `-e`. A temporary Bash wrapper restored all 19 font matches per tab and locale. The process list returned to baseline. Selection passed with all three configurations, but the bundled fonts left gaps within Persian words. Private DejaVu Sans Mono joined the letters, and all eight Bash edits, 24 copies and 96 cursor positions matched. The host installer check passed 138 Python and 30 Qt tests, two GRUB menus and complete replay in 18.3 seconds.
 
 **Decision.** Keep Foot and the 494-package image. Before choosing a different terminal, test an approach that preserves the configured shell, data directory, existing font settings and file locations in every tab. Check a non-default shell and the installed desktop separately. Prioritize the new installation and the unselected disk before more font changes.
+
+## 5g.26. Check the unselected disk after login
+
+**Starting check.** Verified GitHub `main` at `26e0a98e1796`. The extended installer check passed 138 Python tests, 30 Qt tests, nine window cases, both menus and the complete text replay. The disconnected Fedora root passed the Python tests and all 30 Qt tests at four scales. We checked 1,398 local links. The 626-file source archive reproduced three times and the extracted installer and window checks passed. We kept the Sakura evidence and removed the temporary RPM, font extraction and duplicate test files.
+
+**Gap.** The installed guest check accepted a simulated `vdb` with the expected serial but an extra mount and nonzero write and discard counters. The original guest’s fifth boot recorded a 512 MiB GPT disk, one unmounted 256 MiB ext4 partition and no writes or discards. We rechecked its host hash and GPT: `Keep` starts at sector 2048 and spans 524,288 sectors.
+
+**Research and plan.** Parch’s [read-only probe](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/core/src/probe/disks.rs#L112-L123) skips temporary mounts. Its [disk tests](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/core/src/disk/tests.rs#L500-L541) include live media and a mounted RAID member. Fedora’s [free-space test](https://fedoraproject.org/wiki/QA:Testcase_partitioning_guided_free_space) checks retained data. Use [udev properties](https://github.com/util-linux/util-linux/blob/v2.42.4/misc-utils/lsblk-properties.c#L80-L108), all mountpoints and [kernel block counters](https://docs.kernel.org/block/stat.html) for the guest observation. Leave the filesystem unmounted. The host must still compare every byte after shutdown.
+
+**Checked.** The [revised sampler](testing.md#unselected-disk-after-login) matched the saved observations and rejected 39 changes. The isolated Fedora tool passed three valid cases and rejected 17 altered ones with simulated property files. Its normal udev query refused missing data. Both menu checks, the original text installation replay, 141 Python tests, 30 Qt tests and nine window cases passed in 39.1 seconds.
+
+**Plan review.** Keep the installed check separate from the host’s before-and-after hashes. Run it with service checks and settings recovery when the new installation has passed and the ISO is detached. In the meantime the wait after the last local copy percentage needs a clearer explanation in the host window.

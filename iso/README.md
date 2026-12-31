@@ -616,6 +616,8 @@ It compares the running RPM inventory with the host digest, including epochs and
 
 It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/home`, the ext4 filesystem at `/boot` and FAT at `/boot/efi`. A missing [home mount](../docs/testing.md#verifying-the-home-mount) fails even when `/home` is accessible on the parent filesystem. The JSON includes the kernel, SELinux mode, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
 
+**Leave the second disk unmounted.** The `preservation` result checks the [unselected disk](../docs/testing.md#unselected-disk-after-login), its single `KORSI_KEEP` ext4 partition and the current boot’s write and discard counters. It reads sysfs, udev and mount information. If a check fails, keep both disk images and the boot log for inspection. A busy disk can include a pending read. The host still checks the entire second disk against its original hash after shutdown.
+
 **New installation policy.** For a trial with the revised Kickstarts, check both services before making any manual changes:
 
 ```sh
