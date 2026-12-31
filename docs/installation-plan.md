@@ -22,7 +22,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5e.4. Check the same guest without input under instruction-counted TCG. Hold the guest lock through the final disk check and host verdict.
 - [x] 5e.5. Repeat normal-clock startup with the second boot’s settings. Keep graphics tests, builds and other guests off the host during startup. Record the first prompt before intervening. The failure repeated.
 - [x] 5e.6a. Add an explicit single-threaded TCG boot with the normal clock. Check host thread assignments using captured and simulated replies. Keep the default and KVM launch commands unchanged.
-- [ ] 5e.6b. After the review guest exits, compare the new mode with boot four, saving both consoles before input. Verify the stricter mount check on the running system. Keep the hardware test separate.
+- [x] 5e.6b. Compare single-threaded normal-clock emulation with boot four. Save both consoles before input and verify the stricter mount check on the running system. Manual recovery was still required.
+- [x] 5e.7. Count failed service starts visible only in kernel audit records. Keep them separate from console failure messages. Check all five private logs and exercise partial lines and login boundaries.
 - [x] 5f. Start the installed Niri and Korsi sessions. Check the first-login instructions, both languages, application launches, idle measurements and shutdown. Recheck the preservation disk.
 - [x] 5f.1. Verify the console, launcher and first applications. Check the documented logout procedure. Update and recheck the guide in English and Persian.
 - [x] 5f.2. Check the nested shell, keyboard switching, sample text and both idle measurements. Report rendering and application warnings with the results.
@@ -35,7 +36,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.4. Require the measured `/home` mount and Btrfs subvolumes during first-boot verification. Test a missing mount, a wrong subvolume and the installed layout. Keep the standalone storage measurement flexible.
 - [x] 5g.5. Add a trial that stops at the first Anaconda summary. Check the original serial capture and simulate Forma outcomes, disk counters and both hashes before the live handoff.
 - [x] 5g.6. Explain the wait before disk selection. Follow the Fedora startup log through the first summary in English and Persian, including the optional Forma step. Show only known stages. Keep this read-only view separate from approval, installation progress and disk checks.
-- [ ] 5g.7. Diagnose the failed live review. Check the real virtual disk properties, keep a small failure report before the guest exits, and repeat the relevant checks without sending private logs to the console.
+- [ ] 5g.7a. Compare the virtual disk properties with the test fixtures. Report the step where review stopped before the guest exits. Check failures without sending private logs to the console.
+- [ ] 5g.7b. Verify both new builds, their Kickstarts and the isolated session before starting another review. Use fresh disks. Record what the booted image actually reports.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -282,3 +284,17 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Rechecked.** A synthetic unknown media message alongside a valid verification line initially failed only while the summary was incomplete. Once the prompt appeared, both summary paths accepted the extra message. Added three failing cases and required exactly one media message through the first prompt. The original and simulated handoff screens still pass.
 
 **Plan review.** Keep the startup view optional. It cannot tell why a session stopped. Check the failure before repeating the slow graphical trial. Keep the accepted-review branch labeled as simulated until we reach it on a booted image.
+
+## 5e.6b. Fifth disk boot · 31 December 2026
+
+**Checked.** GitHub `main` matched `143b37a23e80`. Its 589-file archive reproduced three times, including from the unpacked source. The final startup checks passed in 18.6 seconds and Fedora repeated them at four scales. After the first review guest exited, we checked the original disk hashes, UEFI variables and two virtual CPUs on one TCG worker. The [fifth boot](testing.md#fifth-disk-boot) timed out on all three UUIDs and zram. One Enter led to login. The current sampler verified all four mounts, including the two Btrfs subvolumes. The earlier DNF timer policy remained active. Shutdown, the preservation disk, all five logs and the independent disk check passed.
+
+**Plan review.** Four normal-clock starts needed manual intervention. Single-threaded scheduling alone did not fix this. Use instruction counting for slow functional tests. Keep the 45-second timeout, required mounts and locked root. Check unattended boot on a fresh installation and separately with hardware acceleration when available. The journal showed a failed service start that the serial report missed. Check that evidence next, then resume the live review investigation.
+
+## 5e.7. Preserve failed service starts
+
+**Research.** Linux audit defines [1130 as a service start](https://github.com/linux-audit/audit-userspace/blob/6235a1d5afc86347a4b49dbb3aa9a27f6b2f6c65/lib/audit-records.h#L84). Systemd [records the unit transition](https://github.com/systemd/systemd/blob/v262/src/core/unit.c#L2610-L2634) and [sends the result to audit](https://github.com/systemd/systemd/blob/v262/src/core/manager.c#L3759-L3793). One transition may also produce a normal console failure message.
+
+**Checked.** The [boot report](../iso/README.md#check-a-boot-log) now counts these records separately. Replaying the five logs produced 0, 0, 0, 0 and 1 failed service starts. Every existing field matched the saved reports. All 250 cut points of the real 249-byte record behaved as expected. Only the complete line counted. Successful starts, stops, mismatched senders and text after the first login were excluded. Both menus, 122 Python tests, 24 Qt checks and the package replay passed in 5.5 seconds.
+
+**Plan review.** Keep the original logs private and distinguish failure events from currently failed units. Move back to the graphical review. Check the actual installed VM's disk properties first; only a new live trial can verify the empty target, installer session and handoff together.

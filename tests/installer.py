@@ -2254,13 +2254,29 @@ systemctl() {
                b'[  OK  ] Mounted home.mount - /home.\r\n[  OK  ] Mounted boot-efi.mount - /boot/efi.\r\n')
         result = installer.boot_report(BytesIO(raw))
         self.assertEqual(result, {'login_prompt': False, 'emergency': True, 'kernel_panic': False,
-                                  'device_timeouts': 1, 'dependency_failures': 1, 'failed_units': 1,
+                                  'device_timeouts': 1, 'dependency_failures': 1, 'failed_units': 1, 'audit_start_failures': 0,
                                   'dracut_generator_error': True, 'mounts_seen': ['/boot', '/boot/efi', '/home']})
         after = b'Kernel panic - not syncing: shell text\n'
         stream = BytesIO(raw + b'private-host login: private-user\r\n' + after)
         self.assertEqual(installer.boot_report(stream), dict(result, login_prompt=True))
         self.assertEqual(stream.read(), after)
         self.assertTrue(installer.boot_report(BytesIO(after))['kernel_panic'])
+
+    def test_boot_report_separates_failed_service_start_audits_from_status_lines(self):
+        failed = (b'[  247.586614] audit: type=1130 audit(1798675145.705:30): pid=1 uid=0 auid=4294967295 '
+                  b'ses=4294967295 subj=system_u:system_r:init_t:s0 msg=\'unit=private-name comm="systemd" '
+                  b'exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=failed\'\r\n')
+        success = failed.replace(b'failed', b'success')
+        for other in (success, failed[:-1], failed.replace(b'1130', b'1131'), failed.replace(b'pid=1 ', b'pid=12 '),
+                      failed.replace(b'comm="systemd"', b'comm="other"'), b'fedora login: user\n' + failed,
+                      b'echo ' + failed, failed.replace(b"res=failed'", b"res=failed' extra")):
+            with self.subTest(other=other):
+                self.assertEqual(installer.boot_report(BytesIO(other))['audit_start_failures'], 0)
+        report = installer.boot_report(BytesIO(failed + success + b'[FAILED] Failed to start a service.\n'
+                                               + failed + b'fedora login: user\n' + failed))
+        self.assertEqual(report['audit_start_failures'], 2)
+        self.assertEqual(report['failed_units'], 1)
+        self.assertNotIn('private-name', json.dumps(report))
 
     def test_boot_report_cli_is_read_only_and_never_claims_a_pass(self):
         log = self.work / 'boot.serial.log'

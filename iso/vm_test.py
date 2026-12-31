@@ -302,6 +302,13 @@ def serial_text(raw):
     return re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][ -~]', b'', raw)
 
 
+# Linux AUDIT_SERVICE_START from PID 1 on the pinned Fedora image. A failed
+# start can be visible here even when the console drops the [FAILED] line.
+FAILED_START = re.compile(rb'\[\s*\d+\.\d+\] audit: type=1130 audit\(\d+\.\d+:\d+\): pid=1 uid=0 '
+                          rb"[^']*msg='unit=\S+ " rb'comm="systemd" exe="/usr/lib/systemd/systemd" '
+                          rb"[^']* res=failed'")
+
+
 def boot_report(stream):
     """Report observable events up to the first Fedora serial login prompt, without echoing the log."""
     # An emergency startup may later mount all three filesystems and reach a login.
@@ -324,6 +331,7 @@ def boot_report(stream):
                         if f'[  OK  ] Mounted {unit} - {path}.'.encode() in lines],
         'device_timeouts': sum(line.startswith(b'[ TIME ] Timed out waiting for device ') for line in lines),
         'failed_units': sum(line.startswith(b'[FAILED] ') for line in lines),
+        'audit_start_failures': sum(FAILED_START.fullmatch(line) is not None for line in lines),
         'dependency_failures': sum(line.startswith(b'[DEPEND] Dependency failed for ') for line in lines),
         'emergency': b'Reached target emergency.target' in text or b'You are in emergency mode.' in text,
         'kernel_panic': b'Kernel panic - not syncing:' in text,

@@ -874,6 +874,31 @@ The [third boot](#instruction-counted-disk-boot) changed both scheduling and tim
 
 For TCG disk boots the host asks QEMU for [`query-cpus-fast`](https://github.com/qemu/qemu/blob/v8.2.2/qapi/machine.json#L74-L129) while the VM is paused. Each CPU’s top-level `thread-id` identifies its host worker. The nested `props.thread-id` describes the guest topology. In a real instruction-counted QEMU 8.2.2 installer session, CPUs 0 and 1 shared one positive host thread ID and both nested IDs were zero. We replayed that reply against the new check. It passed for one worker and failed for two. Simulated prelaunch tests covered both modes, missing and duplicate CPUs, invalid IDs and the wrong number of threads. None of the rejected replies led to `cont`. Booting the installed disk under this check is a separate test.
 
+### Fifth disk boot
+
+**31 December 2026 · single-threaded TCG, normal clock.** QEMU confirmed two virtual CPUs on one host worker before firmware started. We kept the [fourth boot](#fourth-disk-boot) settings, including the 188% CPU quota, 2,048 MiB, GTK/VirGL, no network or ISO, and the kernel command line. The current read-only sampler replaced the previous version. Neither instruction counting nor a VM clock override was present. All initial disk counters were zero. We saved both consoles before input.
+
+| Device | Job timed out | Device unit active | After recovery |
+| --- | ---: | ---: | --- |
+| `vda1` UUID | 212.508 s | 329.129 s | `/boot/efi` mounted at 353.540 s |
+| `vda2` UUID | 213.147 s | 328.639 s | `/boot` mounted at 347.743 s |
+| `vda3` UUID | 213.079 s | 343.298 s | `/home` mounted at 350.038 s |
+| `zram0` | 212.960 s | 313.128 s | Swap added at 324.095 s |
+
+These are guest monotonic timestamps. Systemd switched root at 138.748 s. Emergency mode began at 215.473 s with four device timeouts and nine dependency failures. The installed udev service became active at 250.366 s, after the timeouts. The UUID device units had a 45-second timeout and became active 115.492–130.220 seconds late. The early dracut warning remained. The journal reported `Startup finished` at 312.632 s while still in emergency mode. After one Enter, the emergency shell stopped at 313.969 s. The tty1 and serial login services started at 420.990 and 422.944 s; multi-user followed at 455.156 s.
+
+The journal also showed `systemd-resolved` timing out and failing to start at 247.570 s. It restarted once and reached running at 267.144 s. Serial showed the failed start in a kernel audit record and had no `[FAILED]` line. Kernel messages obscured the first password prompt. We let that login expire and authenticated at a clean prompt. No system or user units remained failed at inspection. The original DNF timer was still enabled and waiting.
+
+Serial omitted the usual mount messages. The journal, active units, `lsblk`, `findmnt` and the [stricter first-boot check](#verifying-the-home-mount) agreed. The sampler digest matched the host. The shared Btrfs filesystem used 920,592,384 bytes, ext4 93,736,960 and FAT 8,294,400, totaling **1,022,623,744 bytes** on this previously used guest. We verified UEFI, the local administrator, loopback only, SELinux enforcing, active zram, the original Niri configuration, the exact 494 packages and both Korsi RPMs.
+
+The final pre-shutdown check recorded 3,357 target writes totaling 30,672,384 bytes. The other disk had zero writes and discards. Poweroff was clean after 886 host seconds including recovery and testing. After lock release we checked the original installation record, all five boot logs, both new prefixes, the preservation hash and `qemu-img check`. No corruption, leaks or check errors were reported.
+
+| Fifth serial record | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Before continuing | 101,235 | `cfac9aea4bda23fe7bb1e3458ec22ce012fc758e912f6c3e6fea821e4eae26ae` |
+| First login prompt | 104,166 | `78a9cc960e496a0846cdb73ad068d2e117c43e298f45edac2112eb993f740a79` |
+| Complete | 144,353 | `157bae56a0615c2bf95aff946174210daa8dc82018c360026c8ccffcab85aa58` |
+
 ### Local console login
 
 **A serial prompt masked a missing local login.** On the recovered VM, `serial-getty@ttyS0.service` was active and enabled at runtime. The [systemd generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) can provide this from `console=ttyS0`. `getty@tty1.service` was installed but inactive and disabled. Fedora’s `90-default.preset` enables `kmsconvt@.service` and disables `getty@.service`. The 494-package VM has no `kmsconvt@tty1.service`, `autovt@tty2.service` or display manager. The guest’s preset, system manager configuration, getty target and both getty templates matched signed `redhat-systemd-presets-common-102-3.fc45` and `systemd-262-3.fc45` file digests.
