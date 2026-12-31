@@ -45,6 +45,7 @@
 - [x] **Repeat normal-clock startup.** The [fourth boot](testing.md#fourth-disk-boot) reproduced three device timeouts without competing builds. Both logins returned after manual recovery.
 - [x] **Check the home mount.** Reject [missing or incorrect subvolumes](testing.md#verifying-the-home-mount) on first boot. Count the shared Btrfs disk space once.
 - [x] **Check SELinux after login.** Require [enforcing mode](testing.md#selinux-after-login) in the first-boot check. Test the signed Fedora tool and replay five earlier responses.
+- [x] **Check the running kernel.** Match the [kernel and three module packages](testing.md#running-kernel) against the running version. Test the Fedora RPM database and replay all five saved releases.
 - [x] **Isolate TCG scheduling.** The [fifth boot](testing.md#fifth-disk-boot) used a single worker with a normal clock. All three UUID devices and zram timed out. Recovery and the stricter first-boot checks passed.
 - [ ] **Unattended startup and local login.** Check the [tty1 change](testing.md#local-console-login) on a new installation. Reach the console without emergency mode or manual service changes. [Track each boot separately](../iso/README.md#check-a-boot-log) and test hardware acceleration separately.
 - [x] **Make periodic DNF downloads optional.** [Test both installer scripts](testing.md#offline-metadata-refresh) on temporary Fedora targets and explain [manual refresh and scheduling](../iso/README.md#choose-when-to-refresh-metadata).

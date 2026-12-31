@@ -1048,6 +1048,14 @@ We verified the Fedora signatures and media digests of `libselinux-utils` and `l
 
 We checked the original five saved boot logs and replayed one `Enforcing` result per boot through the new check with simulated devices. All passed. Four of those boots needed manual recovery. This tests the mode after login only. A fresh boot with the revised sampler remains a separate test.
 
+### Running kernel
+
+**31 December 2026 · inventory check and replay.** The [first-boot check](../iso/README.md#measure-the-installed-guest) used to print any running kernel release even when it differed from the installed kernel. It now compares the release with the RPM rows after verifying their digest. We checked the five locked Fedora kernel RPMs against their signatures and the installer inventory. `kernel` is the metapackage. The other four packages each provide a corresponding `*-uname-r` value of `7.2.11-300.fc45.x86_64`. The installer kernel has the same release. The optical-drive check and the [installed mounts](#verifying-the-home-mount) remain necessary.
+
+We replayed the version from each of the five earlier boot logs with the 494-package list and simulated lab devices. All matched. An incorrect running release failed before the storage query. Tests also reject missing, duplicate, renamed, wrong-architecture and mismatched module records even when the test digest matches those records. RPM epochs remain part of the digest; the kernel release contains only the version, release and architecture.
+
+In the disconnected 504-package Fedora test root we checked `rpm -q --provides` for each of the four packages. The actual RPM 6.1.0 inventory matched the independently sorted digest twice with the recorded release. The previous kernel version and the 494-package digest each failed. The RPM database stayed byte-identical. This was a read-only test with a supplied version. First boot of the fresh installation is still pending.
+
 ### Verifying the home mount
 
 When `/home` is missing, [`findmnt --target /home`](https://github.com/util-linux/util-linux/blob/v2.42.4/misc-utils/findmnt.8.adoc#L176-L177) can return the parent `/`. Both subvolumes in this installation use `/dev/vda3`. The previous first-boot check allowed either mountpoint for `/home`, so the device and type could match even after a mount failure. All four recovered or unattended boots had separate evidence of a mounted `/home`.

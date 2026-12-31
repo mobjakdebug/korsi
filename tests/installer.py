@@ -2836,21 +2836,46 @@ systemctl() {
                 measure.storage()
 
     def test_boot_inventory_matches_kickstart_sort_and_excludes_only_rpm_keys(self):
-        rows = b'K.x86_64 1:2-3\napp.noarch 0.6~dev.3-2\n'
+        rows = (b'K.x86_64 1:2-3\napp.noarch 0.6~dev.3-2\nkernel-core.x86_64 1:7.2-3.fc45\n'
+                b'kernel-modules-core.x86_64 7.2-3.fc45\nkernel-modules-extra.x86_64 7.2-3.fc45\n'
+                b'kernel-modules.x86_64 7.2-3.fc45\n')
+        kernel = '7.2-3.fc45.x86_64'
         pin = hashlib.sha256(rows).hexdigest()
         with patch.object(measure.sp, 'check_output') as rpm:
             for invalid in ('', 'packages.txt', 'a' * 63, '!' * 64):
                 with self.assertRaisesRegex(ValueError, 'SHA-256'):
-                    measure.inventory(invalid)
+                    measure.inventory(invalid, kernel=kernel)
             rpm.assert_not_called()
-            rpm.return_value = b'app.noarch 0.6~dev.3-2\ngpg-pubkey.(none) 1-2\nK.x86_64 1:2-3\n'
-            self.assertEqual(measure.inventory(pin), {'count': 2, 'sha256': pin})
+            rpm.return_value = b'gpg-pubkey.(none) 1-2\n' + b''.join(reversed(rows.splitlines(keepends=True)))
+            self.assertEqual(measure.inventory(pin, kernel=kernel), {'count': 6, 'sha256': pin})
+            rpm.assert_called_once()
             self.assertEqual(rpm.call_args.args[0], ['/usr/bin/rpm', '-qa', '--qf', '%{NAME}.%{ARCH} %{EVR}\n'])
             self.assertEqual(rpm.call_args.kwargs['env']['LC_ALL'], 'C')
             for wrong in (b'', rows + rows, rows.replace(b'1:', b''), rows + b'gpg-pubkey-extra.noarch 1-2\n'):
                 rpm.return_value = wrong
                 with self.assertRaisesRegex(ValueError, 'inventory differs'):
-                    measure.inventory(pin)
+                    measure.inventory(pin, kernel=kernel)
+
+    def test_boot_requires_one_matching_kernel_and_each_module_package(self):
+        packages = [b'kernel-core', b'kernel-modules-core', b'kernel-modules', b'kernel-modules-extra']
+        rows = [name + b'.x86_64 7.2.11-300.fc45\n' for name in packages]
+
+        def replay(lines, release='7.2.11-300.fc45.x86_64'):
+            pin = hashlib.sha256(b''.join(sorted(lines))).hexdigest()
+            with patch.object(measure.sp, 'check_output', return_value=b''.join(lines)):
+                return measure.inventory(pin, kernel=release)
+
+        self.assertEqual(replay(rows)['count'], 4)
+        for wrong in ('', '7.2.11-300.fc45', '7.2.11-300.fc45.aarch64', '7.2.11-300.fc45.x86_64+debug',
+                      '7.2.10-300.fc45.x86_64', '7.2.11-301.fc45.x86_64', '7.2.11-300.fc45.x86_64\n'):
+            with self.subTest(release=wrong), self.assertRaisesRegex(ValueError, 'Running kernel'):
+                replay(rows, wrong)
+        for row, name in zip(rows, packages):
+            others = [other for other in rows if other != row]
+            for replacement in ([], [row, row], [row.replace(b'x86_64', b'noarch')],
+                                [row.replace(b'7.2', b'invalid:7.2')], [row.replace(b'300', b'301')]):
+                with self.subTest(row=row, replacement=replacement), self.assertRaisesRegex(ValueError, name.decode()):
+                    replay(others + replacement)
 
     def lab_sysfs(self):
         for path in ('firmware/efi', 'class/net/lo', 'block/vda', 'block/vdb'):
@@ -2894,7 +2919,7 @@ systemctl() {
             self.assertEqual(result['inventory']['count'], 494)
             self.assertEqual(result['storage']['used_bytes'], 419)
             storage.assert_called_once_with(check_layout=True)
-            packages.assert_called_once_with('pin')
+            packages.assert_called_once_with('pin', kernel=result['kernel'])
 
     def test_first_boot_requires_a_complete_successful_enforcing_result(self):
         self.lab_sysfs()

@@ -602,7 +602,9 @@ python3 -IB "$lab/measure.py" --first-boot "$inventory"
 
 The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It requires `getenforce` to report [SELinux enforcing](../docs/testing.md#selinux-after-login). Stop and keep the boot log if the mode differs.
 
-It compares the running RPM inventory with the host digest, including epochs and duplicate rows. It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/home`, the ext4 filesystem at `/boot` and FAT at `/boot/efi`. A missing [home mount](../docs/testing.md#verifying-the-home-mount) fails even when `/home` is accessible on the parent filesystem. The JSON includes the kernel, SELinux mode, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
+It compares the running RPM inventory with the host digest, including epochs and duplicate rows. Before any updates, the [running kernel](../docs/testing.md#running-kernel) must match the single installed x86-64 build of `kernel-core`, `kernel-modules-core`, `kernel-modules` and `kernel-modules-extra`. This check is specific to the fresh lab image.
+
+It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/home`, the ext4 filesystem at `/boot` and FAT at `/boot/efi`. A missing [home mount](../docs/testing.md#verifying-the-home-mount) fails even when `/home` is accessible on the parent filesystem. The JSON includes the kernel, SELinux mode, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
 
 **New installation policy.** For a trial with the revised Kickstarts, check both services before making any manual changes:
 

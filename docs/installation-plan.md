@@ -55,6 +55,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.20. Add an offline English and Persian guide to Anaconda’s manual choices. Show how to recognize an extra selected disk, the default space policy and the point to stop for the host check. Leave the serial console and the guest disks under the tester’s control.
 - [x] 5g.21. In the disconnected Fedora desktop, edit a Persian word in Bash, first on one line and then across a wrap. Check cursor position, copied text and the bytes accepted by Bash separately. Compare English and Persian locales with the same RPMs.
 - [x] 5g.22. Trace the font change to the relevant Fedora package and check which applications it affects before choosing a terminal. Keep the full trial on the original 494 packages.
+- [x] 5g.23. Compare the running kernel with the freshly installed kernel and modules in the verified RPM list. Replay the five earlier boots and test incorrect releases before using the sampler on the new guest.
+- [ ] 5g.24. Make the complete installation log reproducible in a quick check. Verify ordering from the first package through setup, the inventory message, the final prompt and poweroff. Keep the live disk verdict separate.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -426,7 +428,9 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 
 **Handoff check.** The first prompt ended at byte 114,950. At 03:35:35 UTC we preserved all 114,980 bytes including the display controls. The disk and user fields were unanswered, the local source was selected, no network devices were available and the before-and-after disk hashes and all ten counters matched. The time between the first paint and finishing includes manual inspection and pauses. It cannot measure installer speed.
 
-**Plan review.** Check the settings in the text installer separately. The read-only Forma choice does not set Anaconda’s destination.
+**Disk check.** The first observation timed out while the lab helper held a serial socket open without reading it. When it closed, the remaining screen arrived. Compared with the text trial, the only extra byte was an `=` in a separator. We kept the original log, checked the complete page and changed the private helper to read the socket while waiting for the log. A socket pair reproduced the stall after 278 single-byte writes and handled 24,000 with the reader. We sent no duplicate input. The next four choices returned complete screens. The guide matched: both disks were initially selected. We cleared `vdb`, checked 20 GiB free on `vda` alone, changed **Use All Space** to **Use Free Space** and confirmed **Btrfs**. All counters remained zero before continuing.
+
+**Plan review.** Continue checking the settings in the text installer separately. The read-only Forma choice does not set Anaconda’s destination. Keep the QEMU `EGL_BAD_ACCESS` warnings for the graphics investigation even though the recorded screens matched.
 
 ## 5g.19. Check the running system after login
 
@@ -459,3 +463,11 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** Two runs of [the font comparison](testing.md#terminal-font-fallback) identified the installed font files as sufficient to change the generic `serif` choice in **both** languages. The package’s Fontconfig rules alone preserved all matches. We verified all 380 font queries, 160 Pango images and 20 Forma images. The explicit Latin, Persian and code fonts used by Forma stayed the same. The separate Bash instructions passed 16 host pseudo-terminal checks, including rejected inputs and undersized windows.
 
 **Plan review.** Leave the 494-package image and account settings alone. Evaluate a VTE application whose Fedora package can use a private font directory without requiring a new system font. Compare how well it launches in Niri, its background processes and the cost of its dependencies before considering a default.
+
+## 5g.23. Check which kernel started
+
+**Research.** Parch’s Calamares profile [copies a kernel](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/shellprocess_copy_kernel.conf), then [removes live hooks and rebuilds the startup image](https://github.com/parchlinux/calamares-parch/blob/b9c26150cf55bd443af9b64080ee1fcb5b670d26/etc/calamares/modules/shellprocess-initramfs-build.conf). Its [ISO tests](https://developer.parchlinux.com/testing/testing-isos/#post-install-validation) include the running kernel. Fedora’s [kernel testing guide](https://docs.fedoraproject.org/en-US/quick-docs/kernel-testing-patches/) uses `uname -r` after reboot. Korsi’s guest reported the running release, but a simulated `0.0.0-wrong.x86_64` still passed with a correct 494-package inventory.
+
+**Checked.** GitHub `main` matched `ab8feee436b4`. The 619-file source archive reproduced three times and 1,365 local links passed. We verified the five signed Fedora RPMs and compared the [running release with kernel and module versions](testing.md#running-kernel). Five recorded releases matched the 494-package list. The same incorrect release now failed before storage measurement. The host and disconnected Fedora passed 134 Python and 30 Qt tests, including four scales on Fedora. The host also checked both GRUB menus and replayed the original 494 package records in the same 7.5-second run.
+
+**Plan review.** Keep the optical-drive and mount checks: the Fedora installer and the installed system run the same kernel version. Test the revised sampler on the new guest after 5g.18. The current run uses the original image and unchanged VM harness.

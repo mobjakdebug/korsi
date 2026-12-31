@@ -22,7 +22,7 @@ LAB_LAYOUT = {'/': ('/dev/vda3', 'btrfs', '/root'), '/home': ('/dev/vda3', 'btrf
               '/boot': ('/dev/vda2', 'ext4', '/'), '/boot/efi': ('/dev/vda1', 'vfat', '/')}
 
 
-def inventory(expected):
+def inventory(expected, *, kernel):
     """Repeat the Kickstart comparison on the running system, preserving duplicate rows."""
     if not re.fullmatch(r'[0-9a-f]{64}', expected):
         raise ValueError('Supply the SHA-256 of packages.txt from the host')
@@ -32,6 +32,16 @@ def inventory(expected):
     actual = hashlib.sha256(b''.join(row + b'\n' for row in rows)).hexdigest()
     if not rows or actual != expected:
         raise ValueError(f'Installed inventory differs: {len(rows)} records, SHA-256 {actual}')
+    # A fresh lab image ships one Fedora kernel. Its uname release omits the
+    # RPM epoch and includes the architecture. Keep epochs in the digest above.
+    for name in ('kernel-core', 'kernel-modules-core', 'kernel-modules', 'kernel-modules-extra'):
+        prefix = f'{name}.x86_64 '.encode()
+        versions = [row.removeprefix(prefix) for row in rows if row.startswith(prefix)]
+        if len(versions) != 1:
+            raise ValueError(f'Expected one {name}.x86_64 in the installation inventory')
+        version = re.fullmatch(rb'(?:[0-9]+:)?([^:\s]+-[^:\s]+)', versions[0])
+        if not version or version[1] + b'.x86_64' != kernel.encode():
+            raise ValueError(f'Running kernel does not match {name}.x86_64')
     return {'count': len(rows), 'sha256': actual}
 
 
@@ -82,8 +92,9 @@ def first_boot(expected, sysfs=Path('/sys')):
     # getenforce also exits successfully when SELinux is disabled or permissive.
     if sp.check_output(['/usr/bin/getenforce'], env={'LC_ALL': 'C'}, timeout=15) != b'Enforcing\n':
         raise ValueError('Expected SELinux enforcing')
-    return {'kernel': platform.release(), 'uefi': True, 'administrator': True, 'selinux': 'Enforcing',
-            'network': 'loopback only', 'inventory': inventory(expected),
+    kernel = platform.release()
+    return {'kernel': kernel, 'uefi': True, 'administrator': True, 'selinux': 'Enforcing',
+            'network': 'loopback only', 'inventory': inventory(expected, kernel=kernel),
             'storage': storage(check_layout=True)}
 
 
