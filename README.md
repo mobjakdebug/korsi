@@ -27,7 +27,7 @@ Try it in a window, or run your installed apps inside a nested [Niri](https://gi
 
 The [optional graphical review](iso/README.md#review-disks-inside-the-guest) now runs inside the installer VM. [Cancel](docs/testing.md#cancelling-in-the-installer-vm) stopped the trial. [Finish review](docs/testing.md#finishing-the-review-in-the-installer-vm) returned to Anaconda with the destination and account still unset. Both tests left both disks unchanged. A full installation through Forma still needs testing.
 
-Try the [sample disk review](iso/README.md#review-the-disks-in-forma), [English or Persian typing](iso/README.md#test-typing-in-forma) or the [UEFI menu](iso/README.md#preview-the-boot-menu). [Follow installation progress](iso/README.md#follow-installation-progress) or open the [offline first-login guide](iso/README.md#first-login-guide) in either language. [Work log and distribution comparisons](docs/installation-plan.md)
+Try the [sample disk review](iso/README.md#review-the-disks-in-forma), [English or Persian typing](iso/README.md#test-typing-in-forma) or the [UEFI menu](iso/README.md#preview-the-boot-menu). The [offline installation guide](iso/README.md#full-install-guide) shows which disk to leave unchecked in Anaconda. [Follow installation progress](iso/README.md#follow-installation-progress) and [start the desktop](iso/README.md#first-login-guide) in either language. [Work log and distribution comparisons](docs/installation-plan.md)
 
 ## Four layouts
 

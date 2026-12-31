@@ -1,4 +1,4 @@
-"""Optional Qt host for the VM review, progress monitor and offline first-login guide."""
+"""Optional Qt host for the VM review, progress monitor and offline guides."""
 import os
 from pathlib import Path
 import sys
@@ -85,17 +85,18 @@ def follow(work, read, *, startup=False):
         raise RuntimeError('Installation progress window closed unexpectedly')
 
 
-def first_login():
+def offline_guide(*, installation=False):
     # A standalone guide uses no installation log, watcher or success state.
-    app, engine, window = open_window('Progress.qml', {'progress': {'phase': 'guide'}})
+    phase = 'steps' if installation else 'guide'
+    app, engine, window = open_window('Progress.qml', {'progress': {'phase': phase}})
     return app.exec() == 0
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] not in ([], ['--first-login']) or os.geteuid() == 0:
-        sys.exit('Run python3 -IB iso/review.py [--first-login] as a regular user.')
+    if sys.argv[1:] not in ([], ['--first-login'], ['--install-guide']) or os.geteuid() == 0:
+        sys.exit('Run python3 -IB iso/review.py [--first-login | --install-guide] as a regular user.')
     try:
-        ok = first_login() if sys.argv[1:] else show('aurora', None)
+        ok = offline_guide(installation=sys.argv[1] == '--install-guide') if sys.argv[1:] else show('aurora', None)
         sys.exit(0 if ok else 1)
     except (ImportError, RuntimeError) as error:
         sys.exit(f'Cannot open the installation preview: {error}')

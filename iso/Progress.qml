@@ -11,23 +11,30 @@ Window {
     readonly property string phase: progress.phase || "unavailable"
     readonly property bool standaloneGuide: !startup && phase === "guide"
     readonly property bool showGuide: standaloneGuide || (!startup && phase === "passed")
+    readonly property bool atSummary: startup && phase === "startup" && progress.task === "summary"
+    property bool stepsOpen: false
+    readonly property bool showSteps: atSummary ? stepsOpen : !startup && phase === "steps"
+    onAtSummaryChanged: stepsOpen = false
+    onShowStepsChanged: pane.contentY = 0
     readonly property bool compact: width < 560 || height < 480
     readonly property int pad: compact ? 16 : 30
     readonly property bool warning: phase === "unavailable" || phase === "attention" || (startup && progress.task === "stopped")
     readonly property bool packages: !startup && phase === "installing" && progress.total > 0
     function tr(en: string, persian: string): string { return fa ? persian : en }
     function number(n: int): string { return n.toLocaleString(Qt.locale(fa ? "fa_IR" : "en_US"), "f", 0) }
-    title: startup ? tr("Korsi · Installer startup", "کرسی · راه‌اندازی نصب‌کننده")
+    title: showSteps ? tr("Korsi · Full install guide", "کرسی · راهنمای نصب کامل")
+        : startup ? tr("Korsi · Installer startup", "کرسی · راه‌اندازی نصب‌کننده")
         : standaloneGuide ? tr("Korsi · First login", "کرسی · نخستین ورود")
                           : tr("Korsi · Installation progress", "کرسی · روند نصب")
     color: F.Style.bg
     minimumWidth: 380; minimumHeight: 350
     width: Math.max(minimumWidth, Math.min(720, Screen.width - 48))
-    height: Math.max(minimumHeight, Math.min(standaloneGuide ? 760 : 520, Screen.height - 80))
+    height: Math.max(minimumHeight, Math.min(phase === "steps" ? 840 : standaloneGuide ? 760 : 520, Screen.height - 80))
     visible: true
     Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
     Shortcut { sequence: "Ctrl+W"; onActivated: root.close() }
-    Shortcut { sequence: "Esc"; onActivated: root.close() }
+    Shortcut { sequence: "Esc"; onActivated: { if (root.stepsOpen) root.stepsOpen = false; else root.close() } }
+    Shortcut { sequence: "Ctrl+G"; enabled: root.atSummary; onActivated: root.stepsOpen = !root.stepsOpen }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
 
@@ -42,7 +49,9 @@ Window {
         InstallBanner {
             id: banner
             width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
-            subtitle: root.showGuide ? root.tr("First login  ·  Test VM", "نخستین ورود  ·  ماشین مجازی آزمایشی")
+            subtitle: root.stepsOpen ? root.tr("Test VM  ·  Page Up / Down", "ماشین مجازی  ·  \u2066Page Up / Down\u2069")
+                : root.showSteps ? root.tr("Full install guide  ·  Test VM", "راهنمای نصب کامل  ·  ماشین مجازی")
+                : root.showGuide ? root.tr("First login  ·  Test VM", "نخستین ورود  ·  ماشین مجازی آزمایشی")
                                      : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
             onSwitchLanguage: root.fa = !root.fa
         }
@@ -53,16 +62,21 @@ Window {
             inset: root.pad; bottomInset: 12; spacing: root.compact || root.showGuide ? 12 : 18
             Loader {
                 objectName: "progress-startup"
-                width: parent.width; active: root.startup; visible: active
+                width: parent.width; active: root.startup && !root.showSteps; visible: active
                 sourceComponent: InstallStartup {
                     fa: root.fa; compact: root.compact
                     task: root.phase === "startup" ? root.progress.task : "error"
                     reason: root.progress.reason || ""
                 }
             }
+            Loader {
+                objectName: "progress-steps"
+                width: parent.width; active: root.showSteps; visible: active
+                sourceComponent: InstallGuide { fa: root.fa; compact: root.compact }
+            }
             InstallStage {
                 objectName: "progress-heading"
-                visible: !root.startup
+                visible: !root.startup && !root.showSteps
                 compact: root.compact; warning: root.warning
                 instructions: root.warning || root.phase === "finish" ? note.text : ""
                 text: {
@@ -137,7 +151,7 @@ Window {
             Copy {
                 id: note
                 objectName: "progress-note"
-                visible: !root.startup
+                visible: !root.startup && !root.showSteps
                 Accessible.role: Accessible.StaticText; Accessible.name: text; Accessible.ignored: !visible
                 text: root.warning ? root.tr("Check the VM and host terminal for details. This window cannot resume or stop installation.",
                                              "جزئیات را در ماشین مجازی و پایانهٔ میزبان ببینید. از این پنجره نمی‌توان نصب را ادامه داد یا متوقف کرد.")
@@ -170,14 +184,24 @@ Window {
             width: parent.width; height: root.compact ? 68 : 76
             anchors.bottom: parent.bottom; color: F.Style.panel
             Rectangle { width: parent.width; height: 1; color: F.Style.divider }
+            F.Action {
+                objectName: "progress-toggle-steps"
+                visible: root.atSummary
+                anchors { left: parent.left; leftMargin: root.pad; verticalCenter: parent.verticalCenter }
+                text: root.showSteps ? root.tr("Back to summary", "بازگشت به خلاصه") : root.tr("Full install guide", "راهنمای نصب کامل")
+                hint: "Ctrl+G"
+                Accessible.description: hint
+                onClicked: root.stepsOpen = !root.stepsOpen
+            }
             Copy {
+                visible: !root.atSummary
                 anchors { left: parent.left; leftMargin: root.pad; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 size: 13
-                Accessible.role: Accessible.StaticText; Accessible.name: text
+                Accessible.role: Accessible.StaticText; Accessible.name: text; Accessible.ignored: !visible
                 text: root.startup ? root.tr("Last recorded step. Closing this window leaves the VM alone.",
                                             "آخرین مرحلهٔ ثبت‌شده. بستن پنجره اثری بر ماشین مجازی ندارد.")
-                    : root.showGuide ? root.tr("Page Up / Down to scroll. These steps work offline.",
-                                               "با \u2066Page Up / Down\u2069 پیمایش کنید. این مراحل آفلاین‌اند.")
+                    : root.showGuide || root.showSteps ? root.tr("Page Up / Down to scroll. These steps work offline.",
+                                                                 "با \u2066Page Up / Down\u2069 پیمایش کنید. این مراحل آفلاین‌اند.")
                                      : root.tr("Closing this window does not stop the VM.", "بستن این پنجره اثری بر ماشین مجازی ندارد.")
             }
             F.Action {

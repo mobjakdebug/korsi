@@ -157,6 +157,7 @@ class InstallerTest(unittest.TestCase):
             config = variant.split('%packages')[0].splitlines()
             self.assertEqual([line for line in config if line.startswith('services ')],
                              ['services --enabled=getty@tty1.service --disabled=dnf-makecache.timer'])
+            self.assertEqual([line for line in config if line.startswith('selinux ')], ['selinux --enforcing'])
             self.assertIn('rootpw --lock', config)
             self.assertNotIn('autologin', variant)
         self.assertLess(forma.index('KORSI_MEDIA_VERIFIED'), forma.index('KORSI_PLANNER_STARTED'))
@@ -2851,14 +2852,18 @@ systemctl() {
                 with self.assertRaisesRegex(ValueError, 'inventory differs'):
                     measure.inventory(pin)
 
-    def test_first_boot_requires_the_lab_uefi_disks_user_and_loopback_only(self):
+    def lab_sysfs(self):
         for path in ('firmware/efi', 'class/net/lo', 'block/vda', 'block/vdb'):
             (self.work / path).mkdir(parents=True)
         for disk, name in (('vda', 'INSTALL'), ('vdb', 'KEEP')):
             (self.work / 'block' / disk / 'serial').write_text(f'KORSI-{name}\n')
+
+    def test_first_boot_requires_the_lab_uefi_disks_user_and_loopback_only(self):
+        self.lab_sysfs()
         with patch.object(measure.os, 'geteuid', return_value=1000) as user, \
                 patch.object(measure.os, 'getgroups', return_value=[10, 1000]) as groups, \
                 patch.object(measure.grp, 'getgrnam', return_value=Mock(gr_gid=10)), \
+                patch.object(measure.sp, 'check_output', return_value=b'Enforcing\n') as mode, \
                 patch.object(measure, 'storage', return_value={'used_bytes': 419}) as storage, \
                 patch.object(measure, 'inventory', return_value={'count': 494}) as packages:
             for uid, gids in ((0, [10]), (1000, [1000])):
@@ -2881,12 +2886,35 @@ systemctl() {
                 measure.first_boot('pin', self.work)
             packages.assert_not_called()
             storage.assert_not_called()
+            mode.assert_not_called()
             serial.write_text('KORSI-INSTALL')
             result = measure.first_boot('pin', self.work)
+            self.assertEqual(result['selinux'], 'Enforcing')
+            mode.assert_called_once_with(['/usr/bin/getenforce'], env={'LC_ALL': 'C'}, timeout=15)
             self.assertEqual(result['inventory']['count'], 494)
             self.assertEqual(result['storage']['used_bytes'], 419)
             storage.assert_called_once_with(check_layout=True)
             packages.assert_called_once_with('pin')
+
+    def test_first_boot_requires_a_complete_successful_enforcing_result(self):
+        self.lab_sysfs()
+        with patch.object(measure.os, 'geteuid', return_value=1000), \
+                patch.object(measure.os, 'getgroups', return_value=[10]), \
+                patch.object(measure.grp, 'getgrnam', return_value=Mock(gr_gid=10)), \
+                patch.object(measure.sp, 'check_output') as mode, \
+                patch.object(measure, 'inventory') as packages, patch.object(measure, 'storage') as storage:
+            for reply in (b'Permissive\n', b'Disabled\n', b'', b'Enforcing', b'Enforcing\nPermissive\n',
+                          b'Enforcing\nEnforcing\n', b'private Enforcing\n'):
+                mode.return_value = reply
+                with self.subTest(reply=reply), self.assertRaisesRegex(ValueError, '^Expected SELinux enforcing$'):
+                    measure.first_boot('pin', self.work)
+            for error in (FileNotFoundError(), sp.TimeoutExpired('getenforce', 15),
+                          sp.CalledProcessError(2, 'getenforce', output=b'Enforcing\n')):
+                mode.side_effect = error
+                with self.subTest(error=error), self.assertRaises(type(error)):
+                    measure.first_boot('pin', self.work)
+            packages.assert_not_called()
+            storage.assert_not_called()
 
     def test_new_install_requires_persistent_tty1_and_inactive_disabled_timer(self):
         tty = 'Id=getty@tty1.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled'

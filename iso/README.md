@@ -68,6 +68,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
 
+برای مقایسهٔ سطرهای آناکوندا با [راهنمای نصب کامل](#full-install-guide)، در نخستین صفحهٔ خلاصه، در پنجرهٔ راه‌اندازی روی میزبان **Ctrl+G** را بزنید. با **Esc** به خلاصه برگردید. بدون ماشین مجازی هم می‌توانید راهنما را با دستور `.venv/bin/python -IB iso/review.py --install-guide` باز کنید. متن و انتخاب‌های نمایش‌داده‌شده نمونه‌اند. راهنما به کنسول وصل نمی‌شود و گذرواژه نمی‌گیرد.
+
 در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. بعد از شروع نصب می‌توانید [روند نصب](#follow-installation-progress) را با دستور `progress --forma` ببینید. نوار پیشرفت فقط تعداد بسته‌ها را نشان می‌دهد. بستن پنجره نصب را متوقف نمی‌کند. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
 
 برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
@@ -79,6 +81,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 پیش از اجرای فرمانی که از یک سطر دوزبانه کپی کرده‌اید، متن را در ویرایشگر بررسی کنید. در [آزمون انتخاب متن](../docs/testing.md#persian-terminal-selection)، با دوبار کلیک روی `45` در QTerminal، واژهٔ `سلام` کپی شد. در همان آزمون Xfce Terminal عدد `45` را کپی کرد. هیچ‌یک از این دو پایانه به ایزو اضافه نشده است.
 
 در نصب‌های تازهٔ آزمایشی، دریافت دوره‌ای اطلاعات مخزن‌های DNF غیرفعال است. این تنظیم از حالت کم‌مصرف کرسی جداست. هنگام دسترسی به اینترنت، به‌روزرسانی‌های امنیتی را بررسی کنید. [روش بررسی و فعال‌سازی زمان‌بندی](#choose-when-to-refresh-metadata)
+
+پس از ورود به سیستم نصب‌شده، در [آزمون نخستین راه‌اندازی](#measure-the-installed-guest) وضعیت SELinux هم بررسی می‌شود. خروجی `getenforce` باید `Enforcing` باشد. اگر نتیجه متفاوت بود، آزمون را متوقف کنید و گزارش راه‌اندازی را نگه دارید.
 
 </div>
 
@@ -447,11 +451,27 @@ python3 -B iso/vm_test.py startup "$work"
 | [![Checking local files and RPM signatures](../docs/images/install-startup-en.webp)](../docs/images/install-startup-en.webp) | [![The first prompt still needs a disk and an account](../docs/images/install-summary-en.webp)](../docs/images/install-summary-en.webp) |
 | [![بررسی فایل‌ها و امضای بسته‌ها](../docs/images/install-startup-fa.webp)](../docs/images/install-startup-fa.webp) | [![مقصد نصب و حساب محلی هنوز مشخص نشده‌اند](../docs/images/install-summary-fa.webp)](../docs/images/install-summary-fa.webp) |
 
-**Ctrl+L** switches language. **Page Up / Down** scrolls. **Esc** closes only the window. A step can remain on screen for several minutes under software emulation. The window shows the last message it recognized, even if the VM has since stopped. It ends at the first summary, a stopped review or an installer error. Reopening it on a completed installation still shows the first summary.
+**Ctrl+L** switches language. **Page Up / Down** scrolls. **Esc** closes the startup window. A step can remain on screen for several minutes under software emulation. The window shows the last message it recognized, even if the VM has since stopped. It ends at the first summary, a stopped review or an installer error. Reopening it on a completed installation still shows the first summary.
 
 **Using a screen reader on the host?** Both Forma monitors send [stage changes and warnings](../docs/testing.md#installer-accessibility) to AT-SPI in the selected language. Read the progress bar for the package count. The announcements omit package names and console text. These windows leave keyboard focus in place. They do not start a screen reader in the VM.
 
 Leave the serial console untouched in short trials. For a full installation, [choose the disk and account in Anaconda and check for writes](#test-installation-on-disposable-disks). The startup view cannot approve a selection, verify disk preservation or report installation success. [Startup tests](../docs/testing.md#installer-startup)
+
+### Full install guide
+
+**For the full trial on fresh VM disks only.** At the first summary, choose **Full install guide** or press **Ctrl+G** in the host window. Press **Esc** to go back to the summary. To read the same instructions offline without a VM or log, run:
+
+```sh
+.venv/bin/python -IB iso/review.py --install-guide
+```
+
+| Full install guide | راهنمای نصب کامل |
+| :---: | :---: |
+| [![Compare both disk rows, the selected capacity and the host check](../docs/images/install-guide-en.webp)](../docs/images/install-guide-en.webp) | [![انتخاب دیسک مقصد، ساخت حساب مدیر و بررسی روی میزبان پیش از شروع نصب](../docs/images/install-guide-fa.webp)](../docs/images/install-guide-fa.webp) |
+
+The examples stay in English to match Anaconda. **Ctrl+L** changes the explanations. Scroll with **Page Up / Down**. The guide cannot read the selected disks, collect a password, run the command or send any input. Compare the two disk rows with the **actual serial console**. A clear **Select all** box can appear beside two selected disks.
+
+Stop at the final summary and follow [the host check](#test-installation-on-disposable-disks). Use the same `work` directory as the active trial. If the result fails or the summary changes, leave the console untouched. [Guide tests](../docs/testing.md#manual-installation-guide)
 
 ### Follow installation progress
 
@@ -580,7 +600,9 @@ read -r -p 'Host inventory SHA-256: ' inventory
 python3 -IB "$lab/measure.py" --first-boot "$inventory"
 ```
 
-The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It compares the running RPM inventory with the host digest, including epochs and duplicate rows. It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/home`, the ext4 filesystem at `/boot` and FAT at `/boot/efi`. A missing [home mount](../docs/testing.md#verifying-the-home-mount) fails even when `/home` is accessible on the parent filesystem. The JSON includes the kernel, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
+The check expects a non-root member of `wheel`, UEFI, loopback only, no optical drive and the two lab disk identifiers in the expected order. It requires `getenforce` to report [SELinux enforcing](../docs/testing.md#selinux-after-login). Stop and keep the boot log if the mode differs.
+
+It compares the running RPM inventory with the host digest, including epochs and duplicate rows. It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/home`, the ext4 filesystem at `/boot` and FAT at `/boot/efi`. A missing [home mount](../docs/testing.md#verifying-the-home-mount) fails even when `/home` is accessible on the parent filesystem. The JSON includes the kernel, SELinux mode, inventory count and disk allocation. Run the graphical checks separately. [Validation scope](../docs/testing.md#installed-guest-checks)
 
 **New installation policy.** For a trial with the revised Kickstarts, check both services before making any manual changes:
 

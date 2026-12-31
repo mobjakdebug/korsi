@@ -88,6 +88,23 @@ def check(work, events):
         heard('Anaconda reached the first summary')
         append(b'private account entry\nKernel panic\n')
         quiet()
+        expect('Full install guide', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
+        xdo('key', 'ctrl+g')
+        heard('Anaconda on the serial console', detail='Examples for fresh VM disks only. Leave short trials untouched. '
+              'This guide cannot see the VM.')
+        for label in ('[x] DISK: 20 GiB (vda)', '[ ] DISK: 512 MiB (vdb)', '1 disk selected; 20 GiB capacity; 20 GiB free',
+                      'python3 -B iso/vm_test.py check-writes "$work"'):
+            expect(label, Atspi.Role.LABEL, focused=False)
+        xdo('key', 'ctrl+l')
+        heard('آناکوندا در کنسول سریال', detail='نمونه برای دیسک‌های مجازی تازه است. در آزمون کوتاه هیچ کلیدی نزنید. '
+              'راهنما به ماشین مجازی وصل نیست.')
+        expect('بازگشت به خلاصه', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
+        expect('بستن', Atspi.Role.PUSH_BUTTON)
+        xdo('key', 'Escape')
+        heard('آناکوندا به نخستین صفحهٔ خلاصه رسید')
+        expect('راهنمای نصب کامل', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
+        expect('بستن', Atspi.Role.PUSH_BUTTON)
+    assert list(work.iterdir()) == [log]
 
     raw = install_summary().replace(b'aurora', b'private-user')
     log.write_bytes(raw + PROGRESS)

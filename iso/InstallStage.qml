@@ -8,6 +8,7 @@ F.Label {
     required property bool compact
     required property bool warning
     property string instructions: ""
+    property bool announceOnOpen: false
     readonly property string message: instructions ? text + " " + instructions : text
     width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
     horizontalAlignment: Text.AlignLeft; lineHeight: 1.14
@@ -20,7 +21,10 @@ F.Label {
     // A new report or Ctrl+L can change both labels in one event loop turn.
     // Announce the final translation once and leave keyboard focus in place.
     property string previous: ""
-    Component.onCompleted: previous = message
+    Component.onCompleted: {
+        if (announceOnOpen) Qt.callLater(announceStage)
+        else previous = message
+    }
     onMessageChanged: Qt.callLater(announceStage)
     function announceStage() {
         if (!visible || !text || previous === message) return

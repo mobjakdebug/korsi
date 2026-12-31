@@ -46,13 +46,17 @@ def exercise(mode, work):
     def drive():
         try:
             window, = [w for w in QGuiApplication.topLevelWindows() if isinstance(w, QQuickWindow)]
-            if mode == 'guide':
-                assert window.property('standaloneGuide') and window.property('phase') == 'guide'
-                assert window.title() == 'Korsi · First login'
+            if mode in ('guide', 'steps'):
+                assert window.property('phase') == mode
+                assert window.property('standaloneGuide') == (mode == 'guide')
+                assert window.property('showSteps') == (mode == 'steps')
+                assert window.title() == ('Korsi · First login' if mode == 'guide' else 'Korsi · Full install guide')
                 assert window.activeFocusItem().objectName() == 'progress-close'
                 window.resize(380, 350)
                 QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
-                assert 'نخستین ورود' in window.title()
+                assert ('نخستین ورود' if mode == 'guide' else 'راهنمای نصب کامل') in window.title()
+                QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
+                assert window.property('showSteps') == (mode == 'steps')
                 QTest.keyClick(window, Qt.Key_PageDown)
                 assert window.findChild(QObject, 'progress-content').property('contentY') > 0
                 QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
@@ -80,6 +84,8 @@ def exercise(mode, work):
                     append(review_started)
                     assert QSignalSpy(window.progressChanged).wait(2500)
                     assert page.property('task') == 'planner'
+                    QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
+                    assert not window.property('showSteps')
                     assert 'فورما' in window.findChild(QObject, 'startup-heading').property('text')
                     if mode == 'stopped':
                         append(review_stopped[:-1])
@@ -97,6 +103,16 @@ def exercise(mode, work):
                         append(initial_summary(True).split(installer.PLANNER_STARTED + b'\n')[1])
                         assert QSignalSpy(window.progressChanged).wait(2500)
                         assert page.property('task') == 'summary'
+                        old = log.read_bytes()
+                        QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
+                        assert window.property('showSteps') and 'راهنمای نصب کامل' in window.title()
+                        assert not watcher.files() and not watcher.directories()
+                        QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                        assert window.findChild(QObject, 'steps-keep').property('example') == '[ ] DISK: 512 MiB (vdb)'
+                        QTest.keyClick(window, Qt.Key_Escape)
+                        assert window.isVisible() and not window.property('showSteps')
+                        assert window.findChild(QObject, 'progress-startup').property('item').property('task') == 'summary'
+                        assert log.read_bytes() == old
                     assert not window.property('showGuide')
                     assert not watcher.files() and not watcher.directories()
                     assert not window.findChild(QObject, 'progress-bar').isVisible()
@@ -198,11 +214,12 @@ def exercise(mode, work):
             return code
 
     with patch.object(installer, 'qmp', monitor), patch('PySide6.QtGui.QGuiApplication', Host):
-        if mode == 'guide':
-            with patch('PySide6.QtCore.QFileSystemWatcher', side_effect=AssertionError('Unexpected watcher')):
-                assert review.first_login()
+        if mode in ('guide', 'steps'):
+            with patch('PySide6.QtCore.QFileSystemWatcher', side_effect=AssertionError('Unexpected watcher')), \
+                    patch.object(installer, 'console', side_effect=AssertionError('Unexpected console')):
+                assert review.offline_guide(installation=mode == 'steps')
             assert not probes and not proof.exists() and log.read_bytes() == raw
-            print('Installation window: offline guide passed')
+            print(f'Installation window: offline {mode} passed')
             return
         if mode in ('startup', 'stopped'):
             log.write_bytes(startup_prefix)
@@ -242,7 +259,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'stopped', 'progress', 'guide'):
+        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'stopped', 'progress', 'guide', 'steps'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

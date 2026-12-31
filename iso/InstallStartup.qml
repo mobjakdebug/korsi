@@ -48,6 +48,7 @@ Column {
     InstallStage {
         objectName: "startup-heading"
         compact: root.compact; warning: root.stopped
+        announceOnOpen: root.task === "summary"
         instructions: root.stopped ? detail.text : ""
         text: {
             switch (root.task) {

@@ -79,7 +79,10 @@ def first_boot(expected, sysfs=Path('/sys')):
     for device, serial in [('vda', 'KORSI-INSTALL'), ('vdb', 'KORSI-KEEP')]:
         if (block / device / 'serial').read_text().strip() != serial:
             raise ValueError(f'Unexpected lab disk at {device}')
-    return {'kernel': platform.release(), 'uefi': True, 'administrator': True,
+    # getenforce also exits successfully when SELinux is disabled or permissive.
+    if sp.check_output(['/usr/bin/getenforce'], env={'LC_ALL': 'C'}, timeout=15) != b'Enforcing\n':
+        raise ValueError('Expected SELinux enforcing')
+    return {'kernel': platform.release(), 'uefi': True, 'administrator': True, 'selinux': 'Enforcing',
             'network': 'loopback only', 'inventory': inventory(expected),
             'storage': storage(check_layout=True)}
 

@@ -66,6 +66,90 @@ TestCase {
             verify(!view.showGuide && !part("guide").active && !part("heading").visible)
         }
     }
+    function test_only_the_first_summary_can_open_the_manual_steps_during_startup() {
+        const button = part("toggle-steps")
+        const steps = part("steps")
+        const pane = part("content")
+        view.startup = true
+        view.width = 380; view.height = 350
+        for (const task of ["waiting", "checks", "planner", "reviewed", "stopped", "error", "summary"]) {
+            view.progress = {phase: "startup", task: task}
+            compare(button.visible, task === "summary")
+            verify(!steps.active && !steps.item && part("startup").visible)
+        }
+        for (const fa of [false, true]) {
+            view.fa = fa
+            const label = button.text
+            compare(button.Accessible.name, label)
+            verify(waitForPolish(view))
+            pane.pageScroll(1); verify(pane.contentY > 0)
+            button.click()
+            verify(waitForPolish(view))
+            compare(pane.contentY, 0)
+            verify(button.text !== label && steps.item && steps.visible && !part("startup").active)
+            verify(!part("heading").visible && !part("bar").visible && !view.showGuide)
+            verify(!part("note").visible && !view.warning && !view.standaloneGuide)
+            compare(view.progress.task, "summary")
+            pane.pageScroll(1); verify(pane.contentY > 0)
+            button.click()
+            compare(pane.contentY, 0)
+            compare(button.text, label)
+            verify(!steps.active && !steps.item && part("startup").visible)
+        }
+        button.click()
+        view.progress = {phase: "attention"}
+        verify(view.warning && !button.visible && !steps.item && !view.stepsOpen)
+        view.progress = {phase: "startup", task: "summary"}
+        verify(!view.showSteps)
+        view.startup = false
+        for (const phase of ["guide", "installing", "finish", "passed", "unavailable"]) {
+            view.progress = {phase: phase}
+            verify(!button.visible && !steps.active)
+        }
+    }
+    function test_standalone_install_guide_is_bilingual_and_keeps_serial_examples_literal() {
+        view.progress = {phase: "steps"}
+        view.width = 380; view.height = 350
+        const guide = part("steps").item
+        const pane = part("content")
+        verify(guide && view.showSteps && !part("toggle-steps").visible)
+        verify(!part("bar").visible && !part("heading").visible && !part("note").visible)
+        verify(!part("guide").active && !part("startup").active && !view.warning)
+        const examples = {target: "[x] DISK: 20 GiB (vda)", keep: "[ ] DISK: 512 MiB (vdb)",
+                          total: "1 disk selected; 20 GiB capacity; 20 GiB free",
+                          check: 'python3 -B iso/vm_test.py check-writes "$work"'}
+        const step = name => findChild(guide, "steps-" + name)
+        for (const fa of [false, true]) {
+            view.fa = fa
+            verify(waitForPolish(view))
+            for (const name of Object.keys(examples)) {
+                const item = step(name)
+                compare(item.text, "\u2066" + examples[name] + "\u2069")
+                compare(item.Accessible.name, examples[name])
+                verify(!item.truncated && item.paintedWidth <= item.width + 1, name)
+            }
+            for (const name of ["heading", "scope", "disks", "space", "user", "host", "confirm"]) {
+                const item = step(name)
+                compare(item.Accessible.name, item.text)
+                compare(/[\u0600-\u06ff]/.test(item.text), fa)
+                tryCompare(item, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
+                verify(!item.truncated && item.paintedWidth <= item.width + 1, name)
+            }
+            verify(step("scope").text.includes(fa ? "آزمون کوتاه" : "short trials"))
+            verify(step("disks").text.includes("Select all"))
+            for (const label of ["Use All Space", "Use Free Space", "Btrfs"]) verify(step("space").text.includes(label))
+            for (const label of ["Create user", "Use password", "Administrator"]) verify(step("user").text.includes(label))
+            const last = step("confirm")
+            verify(last.text.includes(fa ? "ادامه ندهید" : "Stop if"))
+            verify(last.text.includes(fa ? "\u2066b\u2069" : "press b"))
+            verify(pane.contentHeight > pane.height)
+            const pages = Math.ceil(pane.contentHeight / (pane.height * 0.8))
+            for (let i = 0; i < pages; ++i) pane.pageScroll(1)
+            verify(last.mapToItem(pane, 0, last.height).y <= pane.height + 1)
+            for (let i = 0; i < pages; ++i) pane.pageScroll(-1)
+            compare(pane.contentY, 0)
+        }
+    }
     function test_stopped_review_translates_known_reasons_and_hides_unexpected_text() {
         view.width = 380; view.height = 350
         view.startup = true

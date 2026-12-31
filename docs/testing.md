@@ -664,6 +664,14 @@ The [first live Forma trial](#first-live-forma-trial) supplied a different trace
 
 We appended all six text trial events to a temporary log twice. The Qt window followed the file, then removed the file and directory watches at the summary. Neither run connected to the VM, recorded a review or created a pass file. All four 720 × 520 captures of the media checks and summary repeated exactly, including the lossless WebP files. Tests also exercised the 380 × 350 window, scrolling and mirrored text. Disconnected Fedora ran all three Qt suites at 100%, 125%, 150% and 200% scale.
 
+### Manual installation guide
+
+The [full install guide](../iso/README.md#full-install-guide) addresses a hazard in our first installation. Anaconda marked both disks `[x]` and still showed `[ ] Select all`. The pinned [text installer](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/pyanaconda/ui/tui/spokes/storage.py#L224-L255) draws that last box from a separate flag. The guide shows the two desired rows, the exact capacity and the host command. We matched 13 English strings to the original serial recording, including both individual disk rows and the free-space count. The Persian version keeps the console examples and command in left-to-right text.
+
+We replayed the text installation and the [Forma handoff](#finishing-the-review-in-the-installer-vm) through the byte before the first prompt ended. One final byte made the guide available. The file watches stopped. The summary, top and bottom of the guide at 720 × 520 produced the same six lossless WebPs from both paths. The current summary screenshots include the new button. **Ctrl+G** opened the guide, **Page Down** reached the final instruction and **Esc** restored the original summary. The saved log stayed unchanged. A stopped review offers no guide.
+
+The first 720 × 840 Persian draft needed a small scroll to finish reading the warning. After editing the text and spacing, both complete guides fit. Two standalone runs reproduced all six views: the full guide and the top and bottom at 380 × 350 in both languages. The [window tests](../tests/installation_window.py) exercise the standalone guide without a watcher, guest console or monitor. Neither path creates an installation receipt or pass file.
+
 ### Installer accessibility
 
 Run `./tools/services-check.sh --installer-atspi` as a regular user. The [test](../tests/installation_atspi.py) starts three real windows using temporary logs. Qt 6.9.3 initially exposed two unnamed headings and an empty bar on the startup page. Giving the current heading an explicit name and ignoring hidden controls left one named heading. The console hint, first-login explanations and logout reminder now have text labels. The **Close** button kept focus through updates.
@@ -671,6 +679,8 @@ Run `./tools/services-check.sh --installer-atspi` as a regular user. The [test](
 We checked **19** `object:announcement` events, including the stopped review, a separate successful handoff, **Ctrl+L** in both windows, the instruction to finish in Anaconda, poweroff, the host verdict and a lost log. [Qt’s AT-SPI bridge](https://github.com/qt/qtbase/blob/v6.9.3/src/gui/accessible/linux/atspiadaptor.cpp#L956-L960) reported priority 1 for ordinary changes and 2 for warnings. An incomplete stop and later messages after the first prompt were silent. Advancing a simulated package list from 1 to 494 produced no further announcements. The bar still exposed `Package 494 of 494`. Two configuration packages shared one heading. No announcement contained a package name, account or console text.
 
 These checks observe the accessibility bus. [Orca handles announcements](https://github.com/GNOME/orca/blob/638075ccb6081d685632492432d9934377356f0a/src/orca/scripts/default.py#L701-L707) and [bar updates](https://github.com/GNOME/orca/blob/638075ccb6081d685632492432d9934377356f0a/src/orca/scripts/default.py#L1222-L1234) separately. A reader can still report changes to the bar. Actual speech, braille and guest support remain unverified.
+
+Opening the new manual guide initially produced no announcement. The view now announces its heading and scope on opening, repeats them once in Persian after **Ctrl+L** and announces the first summary when returning with **Esc**. The expanded test observed all 22 events. The two disk rows, selected capacity and host command were accessible as literal labels. **Close** kept focus. Appending simulated private account text after the summary produced no announcement.
 
 ### Installation progress
 
@@ -979,6 +989,14 @@ The [first-boot procedure](../iso/README.md#measure-the-installed-guest) covers 
 The 38 installer tests passed on the development host and in an isolated Fedora 45 root. The new tests include an extra ISO, a missing disk, a discard, a reversed disk identity, an extra interface, an unexpected mount, a changed RPM epoch and duplicate package records. Against the read-only Fedora desktop test root, the inventory check matched an independent sort of 504 RPM records, rejected the installer’s 494-package digest and left the RPM database unchanged. See the [first disk boot](#first-disk-boot) for the actual installed guest.
 
 **Settings recovery in isolation.** We overlaid the trial’s signed dev.3 application and runtime files read-only in that disconnected Fedora root. We called the [optional recovery check](../iso/README.md#measure-the-installed-guest) directly, separately from the UEFI test. Both runs restored Canvas, the named copy `کرسی۱` and the Lahaf Studio dock pin after truncating only the temporary test files. Each restored file and its recovery point matched the original backup byte for byte. We checked the three results through Korsi’s command line as well. The separate home’s original settings, Niri configuration, personal file and the RPM database were unchanged. Both temporary test homes were removed.
+
+### SELinux after login
+
+The [Kickstart](../iso/kickstart.ks) requests `selinux --enforcing`. Fedora’s [release test](https://fedoraproject.org/wiki/QA:Testcase_base_selinux) also checks the mode after boot. The [3.11 utility](https://github.com/SELinuxProject/selinux/blob/3.11/libselinux/utils/getenforce.c) can exit successfully with `Disabled`, `Permissive` or `Enforcing`. Our original `--first-boot` never queried the mode. We now require a successful `/usr/bin/getenforce` and exactly one complete `Enforcing` line before checking packages, storage, services or settings recovery. The check changes no policy.
+
+We verified the Fedora signatures and media digests of `libselinux-utils` and `libselinux` 3.11-5.fc45 and matched the executable and library in the disconnected Fedora root to their RPM file digests. Without a mounted SELinux filesystem, the actual tool returned `Disabled` with exit status 0. The revised sampler rejected it on simulated VM devices, before the inventory or storage queries. The RPM database stayed unchanged. Tests also cover permissive mode, incomplete, repeated and conflicting lines, a missing utility, a timeout and a failed command that printed `Enforcing`.
+
+We checked the original five saved boot logs and replayed one `Enforcing` result per boot through the new check with simulated devices. All passed. Four of those boots needed manual recovery. This tests the mode after login only. A fresh boot with the revised sampler remains a separate test.
 
 ### Verifying the home mount
 
