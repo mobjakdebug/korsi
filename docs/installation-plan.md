@@ -61,7 +61,7 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.26. Check the preservation disk in the first-boot sampler. Reject an unexpected partition, a mounted filesystem and earlier writes or discards. Replay the fifth boot and exercise Fedora’s actual tools on simulated devices. Keep the host hash check after shutdown.
 - [x] 5g.27. Explain the offline copy and package preparation in English and Persian. Verify the wording against both real transcripts, the small window and accessibility announcements. Keep the running harness and VM untouched.
 - [x] 5g.28. Make the [boot report](testing.md#boot-report-in-forma) readable in English and Persian on the host. Keep emergency mode visible after recovery. Distinguish a serial prompt from local login and check all five previous boots without showing private console text.
-- [ ] 5g.29. Check the language shortcut with a Persian-only keyboard on the host, then with both layouts. Verify keyboard navigation, focus, announcements and closing the window. Leave the booted guest and its keyboard alone.
+- [x] 5g.29. Check the [host shortcuts](testing.md#host-shortcuts-in-persian) with a Persian-only keyboard, then with both layouts. Verify keyboard navigation, focus, announcements and closing the window. Leave the booted guest and its keyboard alone.
 - [ ] 5g.30. Rebuild the three generated OpenFWWF files from Fedora’s signed source in isolation. Compare them with the signed binary RPM and the installer runtime. Keep actual Wi-Fi support a separate test.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
@@ -450,6 +450,8 @@ At 04:28 UTC the first 22 of 494 records matched the inventory and the sequence.
 
 At 04:42 UTC the first 243 records were unique, consecutive and present in the package list. The target had received 18,961 writes totaling 1,084,431,360 bytes. All five preservation counters still read zero.
 
+At 04:54 UTC the same checks passed for 332 records through `systemd.x86_64`. The target had received 22,663 writes totaling 1,174,346,752 bytes. All five preservation counters remained zero.
+
 **Plan review.** Before acknowledging the completion prompt, check the ordered tasks, all 494 package records, the inventory result and both disks’ counters. After the VM exits, check the host verdict, hash both disks and check the target image. Only then boot without the ISO.
 
 ## 5g.19. Check the running system after login
@@ -547,3 +549,17 @@ At 04:42 UTC the first 243 records were unique, consecutive and present in the p
 **Checked.** The first Persian report needed 521.42 of 496 available pixels at 680 × 680. Reducing the gaps brought it to 487.42. A prompt ending exactly at the 1 MiB limit was rejected if the user had already typed on that line. We now let the parser see the prompt before checking for overflow. The five summaries matched the CLI, including at the last byte of each prompt. The first capture checked keyboard focus too early; waiting for window activation fixed the check. We verified all 30 views twice. The host suite passed 144 Python tests, 33 Qt tests, ten windows, both menus and complete text replay in 30.7 seconds. The disconnected Fedora root repeated Python and the four Qt scales. We then checked the initial emergency announcement and the language change on AT-SPI.
 
 **Plan review.** A first X11 trial with only the Persian layout left the language unchanged after the usual Ctrl+L key position. Check the actual key events and repeat on Wayland. Keep the new report separate from the guest’s installation and first-boot checks.
+
+## 5g.29. Host shortcuts with a Persian keyboard
+
+**Starting check.** GitHub `main` matched `be167ddda410`. We checked 1,426 local links, reproduced the 633-file source archive three times and passed the extracted Python and window tests. The final host suite took 46.9 seconds. Repeating the five boot reports in both locales reproduced the captures within each locale. Starting in a different locale changed a few pixels in the banner by one color level. The report body matched.
+
+**Research.** Parch’s [keyboard guidelines](https://developer.parchlinux.com/hig/keyboard/) call for shortcuts to work on the same physical keys in Persian. Its [Rust installer](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/src/window.rs#L540-L569) registers Alt+arrows and Escape with GTK. Qt tries [a Latin fallback](https://github.com/qt/qtbase/blob/v6.9.3/src/gui/platform/unix/qxkbcommon.cpp#L672-L682) and supports [several sequences per action](https://github.com/qt/qtdeclarative/blob/v6.9.3/src/quick/util/qquickshortcut.cpp#L177-L192). With just the `ir` layout, the L key with Ctrl delivered `م` on X11 and Wayland. The report stayed in English. With `ir,us` that key delivered L and switched to Persian. Tab and Space reached the language switch in both cases.
+
+**Plan review.** Check the three host shortcuts against the default US and Persian mappings. Keep Tab, Space and Esc usable, do not change anyone’s layout, and check for duplicate actions when both layouts are loaded. Keep the separately built guest planner unchanged.
+
+**Checked.** Registering two shortcut sequences fixed `ir` but broke `ir,us` on both displays. Qt logged two exact matches and [has a separate signal for ambiguity](https://github.com/qt/qtdeclarative/blob/v6.9.3/src/quick/util/qquickshortcut.cpp#L379-L388). The shared handler now checks unmatched Persian keys after Qt’s usual shortcuts. We reproduced an assertion in Qt Test’s ASCII conversion and used Unicode events for the offscreen check. We also processed the queued resize before testing Page Down. The extended check passed 144 Python tests, 33 Qt tests, ten windows, two GRUB menus and the complete text replay in 51.9 seconds. Disconnected Fedora repeated Python and all four Qt scales. The four changed QML files passed `qmllint`.
+
+**Rechecked.** After a private D-Bus startup raced temporary-directory cleanup, we repeated all 32 keyboard cases with bus activation disabled. Weston warned that its own `wayland.png` icon was missing. All 60 boot-report views reproduced exactly within their starting locales. An early accessibility run read a shell file while we were editing it. With the script fixed at `a2d5f8d27074`, the four layouts and the default each passed all 27 announcement checks. ShellCheck passed and an invalid layout was refused.
+
+**Plan review.** Keep the window tests and the real key positions in the accessibility suite. The host needs no keyboard configuration changes. Check other layout variants, the guest planner and assistive technology separately. Continue 5g.18 and verify the signed OpenFWWF outputs in temporary storage.

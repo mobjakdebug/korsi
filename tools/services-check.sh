@@ -21,8 +21,21 @@ case ${1:-} in
         export KORSI_TEST_TARGET="${CARGO_TARGET_DIR:-$PWD/target}"
         export CARGO_TARGET_DIR="$temp/no-backend"
         export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software KORSI_HOST=${KORSI_HOST:-qt}
-        test=tests/accessibility.py
-        if [[ $1 == --installer-atspi ]]; then test=tests/installation_atspi.py; fi
-        dbus-run-session -- xvfb-run -a -s '-screen 0 1536x1000x24 -nolisten tcp' python3 -IB "$test" ;;
-    *) echo 'Usage: ./tools/services-check.sh [--gtk|--atspi|--installer-atspi]' >&2; exit 2 ;;
+        test=(python3 -IB tests/accessibility.py)
+        server='-screen 0 1536x1000x24 -nolisten tcp'
+        if [[ $1 == --installer-atspi ]]; then
+            test=(python3 -IB tests/installation_atspi.py)
+            if (( $# > 1 )); then
+                case "$2" in
+                    us|ir|us,ir|ir,us) ;;
+                    *) echo 'Use us, ir, us,ir or ir,us on the private display.' >&2; exit 2 ;;
+                esac
+                server+=' -noreset'  # Keep the private X server's map between clients.
+                # Only the shell inside xvfb-run should expand these arguments.
+                # shellcheck disable=SC2016
+                test=(bash -euc 'setxkbmap -option -layout "$1"; shift; exec "$@"' xkb "$2" "${test[@]}")
+            fi
+        fi
+        dbus-run-session -- xvfb-run -a -s "$server" "${test[@]}" ;;
+    *) echo 'Usage: ./tools/services-check.sh [--gtk|--atspi|--installer-atspi [LAYOUT]]' >&2; exit 2 ;;
 esac

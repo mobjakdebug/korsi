@@ -10,14 +10,24 @@ import tempfile
 from unittest.mock import patch
 
 os.environ.update(QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', LC_ALL='C.UTF-8')
-from PySide6.QtCore import QFileSystemWatcher, QObject, Qt, QTimer
-from PySide6.QtGui import QAccessible, QGuiApplication
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QObject, Qt, QTimer
+from PySide6.QtGui import QAccessible, QGuiApplication, QKeyEvent
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from installer import PROGRESS, counters, initial_summary, install_drives, install_summary, installer, qemu_stats
 import review
+
+
+def persian_key(window, letter, modifiers=Qt.ControlModifier, *, repeat=False):
+    # With just the ir layout Qt delivers a Unicode key, outside QTest.keyClick's ASCII table.
+    if modifiers & Qt.ControlModifier:
+        QTest.keyPress(window, Qt.Key_Control)
+    for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+        QGuiApplication.sendEvent(window, QKeyEvent(kind, ord(letter), modifiers, '', repeat))
+    if modifiers & Qt.ControlModifier:
+        QTest.keyRelease(window, Qt.Key_Control)
 
 
 def exercise(mode, work):
@@ -55,15 +65,23 @@ def exercise(mode, work):
                 assert window.findChild(QObject, 'boot-prompt').property('text') == 'Login prompt: seen'
                 assert 'private' not in heading.property('message')
                 window.resize(380, 350)
-                QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                QGuiApplication.processEvents()
+                for letter in 'ملص':
+                    persian_key(window, letter, Qt.NoModifier)
+                    persian_key(window, letter, repeat=True)
+                assert window.isVisible() and window.title() == 'Korsi · Boot report'
+                persian_key(window, 'م')
                 assert heading.property('text') == 'حالت اضطراری ثبت شد'
+                assert window.activeFocusItem().objectName() == 'boot-close'
                 assert window.findChild(QObject, 'boot-timeouts').property('text').endswith('۱')
                 pane = window.findChild(QObject, 'boot-content')
+                assert pane.property('contentHeight') > pane.height()
                 QTest.keyClick(window, Qt.Key_PageDown)
                 assert pane.property('contentY') > 0
                 QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
                 assert pane.property('contentY') == 0
-                QTest.keyClick(window, Qt.Key_Escape)
+                persian_key(window, 'ص')
+                assert not window.isVisible()
                 return
             if mode in ('guide', 'steps'):
                 assert window.property('phase') == mode
@@ -75,10 +93,16 @@ def exercise(mode, work):
                 QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
                 assert ('نخستین ورود' if mode == 'guide' else 'راهنمای نصب کامل') in window.title()
                 QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
+                persian_key(window, 'ل')
+                assert not window.property('stepsOpen')
                 assert window.property('showSteps') == (mode == 'steps')
                 QTest.keyClick(window, Qt.Key_PageDown)
                 assert window.findChild(QObject, 'progress-content').property('contentY') > 0
-                QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+                if mode == 'guide':
+                    persian_key(window, 'ص')
+                else:
+                    QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
+                assert not window.isVisible()
                 return
             if mode in ('startup', 'stopped', 'progress'):
                 def expect(phase):
@@ -131,6 +155,13 @@ def exercise(mode, work):
                         QTest.keyClick(window, Qt.Key_Escape)
                         assert window.isVisible() and not window.property('showSteps')
                         assert window.findChild(QObject, 'progress-startup').property('item').property('task') == 'summary'
+                        persian_key(window, 'ل')
+                        assert window.property('showSteps')
+                        persian_key(window, 'م')
+                        assert 'راهنمای نصب کامل' in window.title()
+                        persian_key(window, 'ل')
+                        assert not window.property('showSteps') and 'راه‌اندازی' in window.title()
+                        assert window.activeFocusItem().objectName() == 'progress-close'
                         assert log.read_bytes() == old
                     assert not window.property('showGuide')
                     assert not watcher.files() and not watcher.directories()
@@ -208,6 +239,11 @@ def exercise(mode, work):
             control = QAccessible.queryAccessibleInterface(seat)
             assert control.role() == QAccessible.Role.CheckBox and not control.state().checked
             assert '/dev/vda' in control.text(QAccessible.Text.Description)
+            persian_key(window, 'م')
+            assert 'بازبینی نصب' in window.title() and window.activeFocusItem() == seat
+            assert not control.state().checked and not proof.exists()
+            persian_key(window, 'م')
+            assert window.title() == 'Korsi · Installation review'
             QTest.keyClick(window, Qt.Key_Space)
             assert control.state().checked
             for key in (Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Tab, Qt.Key_Tab):
@@ -216,7 +252,9 @@ def exercise(mode, work):
             assert not proof.exists()
             if mode == 'cancel':
                 QTest.keyClick(window, Qt.Key_Escape)
-                QTest.keyClick(window, Qt.Key_Escape)
+                assert window.isVisible() and window.activeFocusItem() == seat
+                persian_key(window, 'ص')
+                assert not window.isVisible()
                 return
             QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
             QTest.keyClick(window, Qt.Key_Space)

@@ -674,13 +674,26 @@ The first 720 × 840 Persian draft needed a small scroll to finish reading the w
 
 ### Installer accessibility
 
-Run `./tools/services-check.sh --installer-atspi` as a regular user. The [test](../tests/installation_atspi.py) starts three real windows using temporary logs. Qt 6.9.3 initially exposed two unnamed headings and an empty bar on the startup page. Giving the current heading an explicit name and ignoring hidden controls left one named heading. The console hint, first-login explanations and logout reminder now have text labels. The **Close** button kept focus through updates.
+Run `./tools/services-check.sh --installer-atspi` as a regular user. The [test](../tests/installation_atspi.py) opens two startup windows, the progress window and the boot report using temporary logs. Qt 6.9.3 initially exposed two unnamed headings and an empty bar on the startup page. Giving the current heading an explicit name and ignoring hidden controls left one named heading. The console hint, first-login explanations and logout reminder now have text labels. The **Close** button kept focus through updates.
 
 We checked **19** `object:announcement` events, including the stopped review, a separate successful handoff, **Ctrl+L** in both windows, the instruction to finish in Anaconda, poweroff, the host verdict and a lost log. [Qt’s AT-SPI bridge](https://github.com/qt/qtbase/blob/v6.9.3/src/gui/accessible/linux/atspiadaptor.cpp#L956-L960) reported priority 1 for ordinary changes and 2 for warnings. An incomplete stop and later messages after the first prompt were silent. Advancing a simulated package list from 1 to 494 produced no further announcements. The bar still exposed `Package 494 of 494`. Two configuration packages shared one heading. No announcement contained a package name, account or console text.
 
 These checks observe the accessibility bus. [Orca handles announcements](https://github.com/GNOME/orca/blob/638075ccb6081d685632492432d9934377356f0a/src/orca/scripts/default.py#L701-L707) and [bar updates](https://github.com/GNOME/orca/blob/638075ccb6081d685632492432d9934377356f0a/src/orca/scripts/default.py#L1222-L1234) separately. A reader can still report changes to the bar. Actual speech, braille and guest support remain unverified.
 
 Opening the new manual guide initially produced no announcement. The view now announces its heading and scope on opening, repeats them once in Persian after **Ctrl+L** and announces the first summary when returning with **Esc**. The expanded test observed all 22 events. The two disk rows, selected capacity and host command were accessible as literal labels. **Close** kept focus. Appending simulated private account text after the summary produced no announcement.
+
+### Host shortcuts in Persian
+
+The [host windows](../iso/README.md#review-the-disks-in-forma) use the same keys with the default US and Persian layouts. When only `ir` was loaded, Qt received `م` instead of L. Registering both shortcuts caused an ambiguous match with `ir,us`. [HostShortcuts.qml](../iso/HostShortcuts.qml) lets Qt match the usual Ctrl+L, Ctrl+G and Ctrl+W first. If a Persian key reaches the window with Ctrl alone, it handles `م`, `ل` or `ص` respectively. The guide shortcut is active only at the first summary. Repeated key events leave the language and guide state alone.
+
+To check actual announcements with another layout, install `setxkbmap` and run the accessibility test with `ir`, `ir,us`, `us,ir` or `us`. The command applies the map only inside Xvfb. It sends the key positions so the test cannot supply missing Latin letters through xdotool.
+
+```sh
+./tools/services-check.sh --installer-atspi ir
+./tools/services-check.sh --installer-atspi ir,us
+```
+
+On Qt 6.9.3 all four layouts and the default each passed 27 AT-SPI announcement checks. On private X11 and Weston 13 Wayland displays we also tried four windows with each of the four layouts: boot report, first summary, standalone install guide and disk review. The 32 cases preserved the keyboard map. Switching language kept focus and left the target unselected. Tab and Space worked in the report. The boot report captures still matched in both locales. These checks used simulated keys. Custom layouts, physical keyboards, speech and the planner inside the VM need separate checks.
 
 ### Preparing packages offline
 

@@ -56,6 +56,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 برای [تمرین بازبینی نصب](#review-the-disks-in-forma) با داده‌های نمونه، روی میزبان دستور `python3 -IB iso/review.py` را با پایتون مجهز به PySide6 اجرا کنید. با **Ctrl+L** زبان را تغییر دهید. این پیش‌نمایش به دیسک‌های واقعی یا ماشین مجازی دسترسی ندارد.
 
+در پنجره‌های راهنمای نصب، گزارش راه‌اندازی و بازبینی روی میزبان، با چیدمان فارسی هم می‌توانید از همان کلیدها استفاده کنید. برای تغییر زبان **Ctrl+م**، برای بستن پنجره **Ctrl+ص** و در نخستین صفحهٔ خلاصه برای دیدن راهنما یا بازگشت از آن **Ctrl+ل** را بزنید. چیدمان صفحه‌کلید عوض نمی‌شود.
+
 در [پیش‌نمایش طرح دیسک](#preview-the-storage-planner)، دیسک نمونهٔ ۲۰ گیبی‌بایتی را برگزینید و **دیدن طرح** را بزنید. فایل‌های راه‌اندازی و فضای مشترک سیستم و پوشهٔ خانگی را بررسی کنید. **نمایش در پایانه** طرح را به صورت JSON نشان می‌دهد. هیچ تغییری روی دیسک انجام نمی‌شود و طرح به آناکوندا فرستاده نمی‌شود. با **Esc** به مرحلهٔ قبل بازگردید یا با **Ctrl+W** پنجره را ببندید.
 
 در صفحهٔ انتخاب دیسک، برای [آزمایش صفحه‌کلید](#test-typing-in-forma) کلیدهای **Ctrl+K** را بزنید. با چیدمان فعلی، `سلام` یا `Aa1!` را در کادر بنویسید. **هرگز گذرواژه وارد نکنید.** این آزمایش فقط ورودی همین پنجره را بررسی می‌کند. **Ctrl+L** زبان راهنما را عوض می‌کند و چیدمان صفحه‌کلید و ورودی کنسول سریال را تغییر نمی‌دهد. با **Backspace** از نو شروع کنید یا با **Esc** به دیسک‌ها برگردید.
@@ -111,6 +113,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 Nothing is selected when the window opens. Select the empty disk, choose **Review**, then check the destination against the summary. The second disk is for existing data and cannot be selected in this window. **Finish preview** ends the exercise. The preview reads no disk inventory, collects no passwords and writes no installation record.
 
 **Keyboard:** Tab and Shift+Tab move focus, Space activates the focused control, Page Up/Down scroll, and Ctrl+L switches English and Persian. Esc returns from the review and clears the acknowledgement. Esc again or Ctrl+W closes the window.
+
+**Persian keyboard:** In the host review, startup, guides, progress and boot report, use the same key positions with the [standard Persian layout](../docs/testing.md#host-shortcuts-in-persian). **Ctrl+م** changes the language and **Ctrl+ص** closes the window. At the first summary, **Ctrl+ل** opens or closes the full installation guide. Your keyboard layout stays selected. The planner inside the VM and the serial console handle input separately.
 
 **With an installer VM:** Complete steps 1 and 2 of the [disposable disk test](#test-installation-on-disposable-disks) in Anaconda. At step 3, you can replace the terminal check with this command on the host:
 

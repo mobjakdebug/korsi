@@ -19,8 +19,6 @@ Window {
     width: Math.max(minimumWidth, Math.min(680, Screen.width - 48))
     height: Math.max(minimumHeight, Math.min(680, Screen.height - 80))
     visible: true
-    Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
-    Shortcut { sequence: "Ctrl+W"; onActivated: root.close() }
     Shortcut { sequence: "Esc"; onActivated: root.close() }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
@@ -37,8 +35,10 @@ Window {
         text: label + ": " + root.count(value)
         color: value > 0 ? F.Style.text : F.Style.muted
     }
-    Item {
+    HostShortcuts {
         anchors.fill: parent
+        onSwitchLanguage: root.fa = !root.fa
+        onCloseRequested: root.close()
         LayoutMirroring.enabled: root.fa
         LayoutMirroring.childrenInherit: true
         InstallBanner {

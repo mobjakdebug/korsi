@@ -31,10 +31,7 @@ Window {
     width: Math.max(minimumWidth, Math.min(720, Screen.width - 48))
     height: Math.max(minimumHeight, Math.min(phase === "steps" ? 840 : standaloneGuide ? 760 : 520, Screen.height - 80))
     visible: true
-    Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
-    Shortcut { sequence: "Ctrl+W"; onActivated: root.close() }
     Shortcut { sequence: "Esc"; onActivated: { if (root.stepsOpen) root.stepsOpen = false; else root.close() } }
-    Shortcut { sequence: "Ctrl+G"; enabled: root.atSummary; onActivated: root.stepsOpen = !root.stepsOpen }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
 
@@ -42,8 +39,12 @@ Window {
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.14; color: F.Style.muted
     }
-    Item {
+    HostShortcuts {
         anchors.fill: parent
+        guideEnabled: root.atSummary
+        onToggleGuide: root.stepsOpen = !root.stepsOpen
+        onSwitchLanguage: root.fa = !root.fa
+        onCloseRequested: root.close()
         LayoutMirroring.enabled: root.fa
         LayoutMirroring.childrenInherit: true
         InstallBanner {

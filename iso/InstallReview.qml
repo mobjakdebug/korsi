@@ -3,7 +3,7 @@ import QtQuick
 import "../forma" as F
 
 // Only for vm_test.py's fixed two-disk layout. No disk access or guest input.
-FocusScope {
+HostShortcuts {
     id: root
     required property string account
     required property bool preview
@@ -19,7 +19,6 @@ FocusScope {
     readonly property int pad: compact ? 16 : 30
     signal recordRequested()
     signal dismiss()
-    focus: true
     LayoutMirroring.enabled: fa
     LayoutMirroring.childrenInherit: true
 
@@ -46,8 +45,8 @@ FocusScope {
     }
     onDoneChanged: if (done) { pane.contentY = 0; proceed.forceActiveFocus(Qt.TabFocusReason) }
     Keys.onEscapePressed: event => { if (!event.isAutoRepeat) root.back() }
-    Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
-    Shortcut { sequence: "Ctrl+W"; onActivated: root.dismiss() }
+    onSwitchLanguage: root.fa = !root.fa
+    onCloseRequested: root.dismiss()
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
 

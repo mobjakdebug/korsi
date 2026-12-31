@@ -13,6 +13,12 @@ from accessibility import Atspi, drain, expect, launch, registry, xdo
 from installer import POST_LINE, PROGRESS, counters, initial_summary, install_summary, installer
 
 
+# Use Xvfb key positions so xdotool cannot supply a missing Latin symbol itself.
+LANGUAGE = 'ctrl+46'  # L / م
+GUIDE = 'ctrl+42'     # G / ل
+CLOSE = 'ctrl+25'     # W / ص
+
+
 @contextmanager
 def window(mode, work, title, initial):
     python = Path('.venv/bin/python')
@@ -23,7 +29,7 @@ def window(mode, work, title, initial):
         expect('Close', Atspi.Role.PUSH_BUTTON)
         expect(initial, Atspi.Role.HEADING, focused=False)
         yield
-        xdo('key', 'ctrl+w')
+        xdo('key', CLOSE)
         assert process.wait(timeout=6) == 0
 
 
@@ -62,14 +68,14 @@ def check(work, events):
         heard('Media checks finished')
         append(b'KORSI_PLANNER_STARTED\n')
         heard('Disk review in Forma')
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('بازبینی دیسک‌ها در فورما')
         append(b'KORSI_PLANNER_EXIT=69\nKORSI_PLANNER_STOPPED\r')
         quiet()
         append(b'\n')
         heard('بازبینی دیسک‌ها متوقف شد', urgent=True,
               detail='در بررسی دیسک، نوشتن یا آزادسازی غیرمنتظرهٔ بلوک‌ها دیده شد. هر دو تصویر دیسک را برای بررسی نگه دارید.')
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('Disk review stopped', urgent=True,
               detail='The disk check found unexpected writes or discards. Keep both disk images for inspection.')
         append(b'private later text\nKernel panic\n')
@@ -89,13 +95,13 @@ def check(work, events):
         append(b'private account entry\nKernel panic\n')
         quiet()
         expect('Full install guide', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
-        xdo('key', 'ctrl+g')
+        xdo('key', GUIDE)
         heard('Anaconda on the serial console', detail='Examples for fresh VM disks only. Leave short trials untouched. '
               'This guide cannot see the VM.')
         for label in ('[x] DISK: 20 GiB (vda)', '[ ] DISK: 512 MiB (vdb)', '1 disk selected; 20 GiB capacity; 20 GiB free',
                       'python3 -B iso/vm_test.py check-writes "$work"'):
             expect(label, Atspi.Role.LABEL, focused=False)
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('آناکوندا در کنسول سریال', detail='نمونه برای دیسک‌های مجازی تازه است. در آزمون کوتاه هیچ کلیدی نزنید. '
               'راهنما به ماشین مجازی وصل نیست.')
         expect('بازگشت به خلاصه', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
@@ -119,12 +125,12 @@ def check(work, events):
         heard('Preparing packages offline', detail=copying)
         append(b'Downloading 494 RPMs, 454.48 MiB / 487.56 MiB (93%) done.\r\n')
         quiet()
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('آماده‌سازی آفلاین بسته‌ها', detail='آناکوندا هنگام کپی از فایل ایزو «\u2066Downloading\u2069» می‌نویسد. اینترنت لازم نیست. '
               'درصد فقط مربوط به کپی است. نمایش شمارندهٔ بسته‌ها ممکن است کمی طول بکشد.')
         append(b'Preparing transaction from installation source\r\nConfiguring private-package.noarch\r\n')
         quiet()
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('Preparing packages offline', detail=copying)
         append(b'Installing first.x86_64 (1/494)\r\n')
         heard('Installing packages')
@@ -138,9 +144,9 @@ def check(work, events):
         quiet()
         append(b'Generating initramfs\r\n')
         heard('Building the startup image')
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('ساخت تصویر راه‌اندازی')
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('Building the startup image')
         append(POST_LINE)
         heard('Package list verified')
@@ -157,11 +163,11 @@ def check(work, events):
                'Type this command and press Enter to start Niri.', Atspi.Role.LABEL, focused=False)
         expect('Save your work. Leave Korsi with Alt+Shift+E and Enter. Close Foot. Leave Niri with Super+Shift+E and Enter. '
                'The console stays signed in. Type exit there and press Enter to log out.', Atspi.Role.LABEL, focused=False)
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('بررسی‌های نصب موفق بود')
         expect('در کنسول ماشین مجازی با حساب محلی خود وارد شوید. چیدمان صفحه‌کلید آمریکایی است. '
                'برای اجرای نیری این دستور را بنویسید و کلید ورود را بزنید.', Atspi.Role.LABEL, focused=False)
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('Installation checks passed')
         expect('Close', Atspi.Role.PUSH_BUTTON)
         log.unlink()
@@ -186,13 +192,13 @@ def check(work, events):
         with boot.open('ab') as out:
             out.write(b'private session update\n')
         quiet()
-        xdo('key', 'ctrl+l')
+        xdo('key', LANGUAGE)
         heard('حالت اضطراری ثبت شد', urgent=True, detail='کنسول سریال پس از وقفه در راه‌اندازی، درخواست ورود داد. '
               'ورود محلی را جداگانه روی نمایشگر ماشین مجازی بررسی کنید.')
         expect('بستن', Atspi.Role.PUSH_BUTTON)
         expect('خطاهای وابستگی: ۱', Atspi.Role.LABEL, focused=False)
         expect('پیام‌های اتصال: \u2066/home\u2069', Atspi.Role.LABEL, focused=False)
-        xdo('key', 'ctrl+w')
+        xdo('key', CLOSE)
         assert proc.wait(timeout=6) == 0
     assert boot.read_bytes() == snapshot + b'private session update\n'
 
