@@ -650,7 +650,11 @@ The [summary trial](../iso/README.md#stop-at-the-first-summary) checks the first
 
 **Original serial capture.** The 116,015-byte prefix ending in the first prompt passed (SHA-256 `6895a7584b5fa1fec70d3d9027a17d88a529e2f06f2463c4c224264cc1576880`). So did the 116,068-byte prefix through the terminal redraw just before the first key. All ten incomplete endings of `refresh]: ` failed, as did the first answer and the complete installation log. The test expects the pinned wording and screen order. A change in the installer may require another capture.
 
-**Forma simulation.** We combined the [new image’s](#updated-planner-image) actual kernel command line with the planner script’s success messages and the original text screen. The combined record passed. Replacing the result with cancellation or moving the review after the summary failed. Tests with simulated QEMU replies covered split output, timeout, late input during shutdown, an unexpected ISO, writes and changes to either disk. This validates the host checks. It leaves the live handoff open.
+**Forma simulation.** We combined the [new image’s](#updated-planner-image) actual kernel command line with the planner script’s success messages and the original text screen. The combined record passed. Replacing the result with cancellation or moving the review after the summary failed. Tests with simulated QEMU replies covered split output, timeout, late input during shutdown, an unexpected ISO, writes and changes to either disk. The [third booted trial](#finishing-the-review-in-the-installer-vm) later supplied the actual first screen.
+
+**Full-trial regression.** A valid final summary could previously pass even if the first one was absent. Both entries now need a complete first prompt within the first 1 MiB. The observer, short trial and full review accepted a prompt ending at the limit and rejected it one byte later. The post-shutdown check refused a valid transcript from the other boot entry in both directions. Standalone checks identify the entry from the kernel command line.
+
+The [tests](../tests/installer.py) cover nine invalid Forma histories and seven invalid text histories, including a configured destination, missing pause, unexpected Kickstart, late review and additional stop or media records. None reached the host disk query or wrote `before-install.json`. The original text recording still passed. In a separate replay we joined the complete third trial with the original installation’s manual steps at their matching terminal redraw and recalculated the test receipt in a temporary directory. The review, explicit **b**, all 494 package records and poweroff passed. This combined recording cannot establish an installation through Forma.
 
 ### Installer startup
 
@@ -744,7 +748,7 @@ Fedora’s F45 parser read both Kickstart files from the reconstructed stream. I
 
 We also ran the extra script in a disconnected simulation using the ISO’s planner, a temporary QML driver and the installer’s Python, `lsblk`, `findmnt`, session helper argument parser and headless GNOME Kiosk. We substituted a test mount table, simulated sysfs and device properties, private D-Bus instances and an unprivileged process in place of the PAM login and console switch. Only **Finish review** with four matching disk checks produced `KORSI_PLANNER_REVIEWED`. Cancelling, changing the preservation disk identity during the review or reporting a prior write all produced `KORSI_PLANNER_STOPPED`. A prior write blocked the window from opening. Every run removed its private runtime files.
 
-The [second booted trial](#cancelling-in-the-installer-vm) later exercised the session, VT6 and the disk checks before the window opened. A completed installation through the optional path remains unverified. The earlier text trial used a separate image.
+The [second booted trial](#cancelling-in-the-installer-vm) later exercised the session, VT6 and the disk checks before the window opened. The [third](#finishing-the-review-in-the-installer-vm) completed the review and reached Anaconda. A completed installation through the optional path remains unverified. The earlier text trial used a separate image.
 
 ### Updated planner image
 
@@ -837,6 +841,40 @@ All ten input actions used an unchanged, freshly checked display and the same 11
 | Empty target image | `693313d3d5af9d7c4b7f145b141bb3342d439bfa1a445b5ffd1f1cdef5716476` |
 | Preservation disk | `241c1366f473a0ddb810b3831f28ffc1c444f62c87ec928b439905adc2528755` |
 
+### Finishing the review in the installer VM
+
+**31 December 2026 · handoff passed.** We booted the same [display fix image](#display-fix-image) with the [cancellation trial’s](#cancelling-in-the-installer-vm) VM settings and new disks. We used `--with-planner --stop-at-summary`. The serial console received no input. Times below are UTC on the host under instruction-counted software emulation, including manual review time.
+
+| Time | Observation |
+| --- | --- |
+| 01:03:52 | Verified the read-only ISO and launched the VM |
+| 01:06:03 | Checked `/forma.ks`, strict text mode, pause at summary, both drives and ten zero counters |
+| 01:35:00 / 01:35:07 | Media verified, then `KORSI_PLANNER_STARTED` |
+| 01:38:42 | First detected Forma frame, 215 seconds after the start record |
+| 01:57:34 / 01:57:48 | Pressed Space on **پایان بازبینی**, then received `KORSI_PLANNER_REVIEWED` |
+| 02:01:20 / 02:01:29 | Anaconda printed `Starting automated install....`, then waited at the first summary |
+| 02:01:33 | Host exited with status 0 after the disk and log checks |
+
+| Selected disk and locked second disk | Proposed layout before scrolling |
+| :---: | :---: |
+| [![Only vda selected with vdb excluded](images/installer-vm-selected-en.webp)](images/installer-vm-selected-en.webp) | [![The 20 GiB target and proposed filesystems](images/installer-vm-layout-en.webp)](images/installer-vm-layout-en.webp) |
+
+We used **Page Down** to read both disk identities, selected `vda` and opened **View layout**. After reading the [English and Persian instructions](../iso/README.md#stop-at-the-first-summary), we finished in Persian. One stale screenshot failed the input check, so we took and inspected a fresh one. All ten delivered actions used matching captures and the same 113,303-byte serial prefix. The four published 640 × 480 WebPs match their second captures pixel for pixel.
+
+**What passed.** The [guest](../iso/guest.py) checks the disks before and after both the window and its compositor. The [script](../iso/planner.ks) printed the review marker, which requires status 42. We counted the four inspections directly in the isolated test. The VM reports the result without logging each inspection. The first summary showed the file repository and Korsi software, `Kickstart insufficient`, no network devices and `No user will be created`. Its normalized text matched the original text installation. The prompt ended at byte 114,555. The remaining 30 bytes were terminal display controls.
+
+**Independent checks.** With QEMU closed and the guest lock reacquired, we confirmed all three markers in order, ten zero write and discard counters and both original disk hashes. `qemu-img check` and `map` found a single unallocated 20 GiB extent. `sfdisk` found the original GPT `Keep` partition on the 512 MiB disk. No installation marker, `before-install.json` or `install.passed` existed. We repeated the cancellation checks separately and rechecked the original guest, its UEFI variables and all five boot logs.
+
+**Host window.** An initial replay used the first partial kernel line, which correctly left the window waiting. We replayed eight complete events through the [startup window](../iso/README.md#follow-installer-startup), checking each boundary one byte earlier too. The last four event boundaries were 113,205, 113,227, 113,326 and 114,555. The six English and Persian views of the review, its completion and the summary fit at 720 × 520. Both final captures matched the published summary files byte for byte. The file watches ended at the first prompt.
+
+| Record | SHA-256 |
+| --- | --- |
+| Serial through the start marker, 113,227 bytes | `37863397f8a3d4e52636ccd938f6d3aa2bf2be24f2da59eacdfa123672ee4803` |
+| Serial through the prompt, 114,555 bytes | `ade6f4cf2c8fa7f9b490e546ac7f0aff532f00e776389f586a2bae5237f2c34c` |
+| Final serial log, 114,585 bytes | `26dc71166f39f032f7f94fc5cbd30bfc771eb681fc9b9e9d68948835805d54ad` |
+| Empty target image | `693313d3d5af9d7c4b7f145b141bb3342d439bfa1a445b5ffd1f1cdef5716476` |
+| Preservation disk | `d57ab4395b3610d786944e137ef1b68f678cf4b9e66b394a976d509ada424096` |
+
 ### Compact disk review
 
 **31 December 2026 · revised source in the isolated installer environment.** On the [earlier booted image](#cancelling-in-the-installer-vm), a 640 × 480 screen required scrolling to check the second disk. The [new planner](../iso/InstallPlan.qml) fits both identities, the warning about unpartitioned disks and the controls on the first screen. This change applies to the guest planner. The host confirmation window keeps its existing spacing.
@@ -851,6 +889,14 @@ All ten input actions used an unchanged, freshly checked display and the same 11
 **Fedora check.** We staged 27 planner files against the [display fix image](#display-fix-image). Only `InstallPlan.qml` and `InstallDisks.qml` differed. We used the same disconnected Anaconda environment, simulated disks, PAM session and console, and a headless GNOME Kiosk monitor. The center pane offered 346 pixels. The tallest content measured 327 pixels on the Persian layout page. All ten views, including returning to the selected disk and matching a programmatically entered `سلام`, reproduced pixel for pixel. The four published images are lossless. At 1024 × 768 nine of ten views matched the previous image exactly. Only the two lines of revised Persian instructions changed.
 
 **Decisions still held.** Cancellation stopped with no draft. A completed review passed all four simulated disk checks. Changing the preservation disk and simulating a prior write stopped with statuses 67 and 69. Both GRUB menus, 129 Python tests, 28 Qt checks, all eight host window cases and the 494-package replay passed in 23.3 seconds. A concurrent low-priority run had hit the 60-second limit before the last window. The repeat kept the same limit. The host accessibility check passed. Disconnected Fedora repeated the Python tests and all 28 Qt checks at four scales from 100% to 200%. The booted handoff trial used the previous spacing.
+
+### Compact planner image
+
+**31 December 2026.** Builds with umasks `077` and `022` produced the same **1,769,793,536 bytes**, SHA-256 `4567b2fd0ffe9fddd75e4cd1a89c50653bb33f92702edfc4559b32a266db8594`. The build reports and 1,087,697-byte deltas matched. We reconstructed both streams and independently checked GPT, UEFI, all 569 files by extent, the 25 EFI files and 531 checksums. A seven-extent read-only projection used 34,188,986 additional bytes. Its entire SHA-256 matched and `xorriso` found all 569 files and the EFI entry.
+
+Compared with the [image that returned to Anaconda](#finishing-the-review-in-the-installer-vm), only `InstallDisks.qml`, `InstallPlan.qml` and their digests in `forma.ks` and `korsi.ks` changed. The 27 planner files total 76,333 bytes. The [494-package inventory](#offline-installation-review) stayed identical. Fedora’s F45 parser accepted both Kickstarts, including locked root, US console, tty1 and the manual metadata policy. The isolated installer verification script accepted the 494 signed RPMs and rejected a changed `InstallDisks.qml` with exactly one checksum failure before checking packages.
+
+We repeated the [disconnected session test](#anaconda-display-environment) with the files recovered from this image. Finishing with four matching inspections returned 42. Cancellation, a changed preservation disk and an earlier write returned 0, 67 and 69 respectively and stopped the session. This simulation uses an isolated compositor and test devices. The earlier VM results cover the previous layout.
 
 ### Terminal fonts
 

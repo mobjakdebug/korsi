@@ -64,6 +64,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
 
+در [آزمون سوم](../docs/testing.md#finishing-the-review-in-the-installer-vm)، [پایان بازبینی](../docs/images/installer-vm-finish-fa.webp) را زدیم. آناکوندا پیام `Starting automated install....` را نشان داد و سپس برای انتخاب مقصد و ساخت حساب منتظر ماند. هر دو دیسک دست‌نخورده ماندند. در نصب کامل هم ابتدا باید `Kickstart insufficient` و `No user will be created` را ببینید. اگر مقصد یا حساب از پیش تعیین شده بود، ادامه ندهید.
+
 در آزمون ما هر دو دیسک از ابتدا انتخاب شده بودند، با اینکه گزینهٔ **Select all** علامت نداشت. علامت دیسک ۵۱۲ مِبی‌بایتی را بردارید و بررسی کنید که فقط دیسک مجازی خالی ۲۰ گیبی‌بایتی انتخاب شده باشد. در صفحهٔ بعد، گزینهٔ پیش‌فرض **Use All Space** را به **Use Free Space** تغییر دهید. طرح **Btrfs** را بررسی کنید و یک حساب مدیر محلی با گذرواژه بسازید.
 
 در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. بعد از شروع نصب می‌توانید [روند نصب](#follow-installation-progress) را با دستور `progress --forma` ببینید. نوار پیشرفت فقط تعداد بسته‌ها را نشان می‌دهد. بستن پنجره نصب را متوقف نمی‌کند. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
@@ -192,13 +194,13 @@ This checks only what the Forma window receives. **Ctrl+L** switches the instruc
 
 ### Review disks inside the guest
 
-**Experimental, for the two disposable VM disks only.** The [first trial](../docs/testing.md#first-live-forma-trial) stopped before the window appeared. The [second trial](../docs/testing.md#cancelling-in-the-installer-vm) opened Forma and verified cancellation with both disks unchanged. The standard serial entry remains available on new disks.
+**Experimental, for the two disposable VM disks only.** The [first trial](../docs/testing.md#first-live-forma-trial) stopped before the window appeared. The [second trial](../docs/testing.md#cancelling-in-the-installer-vm) verified cancellation. The [third](../docs/testing.md#finishing-the-review-in-the-installer-vm) reached the first Anaconda prompt. Both short tests left the disks unchanged. The standard serial entry remains available on new disks.
 
 | Installer VM · no disk selected | ماشین مجازی · پس از پیمایش به پایین |
 | :---: | :---: |
 | [![The unselected 20 GiB target and disabled View layout button](../docs/images/installer-vm-disk-en.webp)](../docs/images/installer-vm-disk-en.webp) | [![دیسک دوم قفل است و در طرح نیست](../docs/images/installer-vm-preserved-fa.webp)](../docs/images/installer-vm-preserved-fa.webp) |
 
-The [revised 640 × 480 preview](../docs/testing.md#compact-disk-review) shows both disks without scrolling. Check the device names as well as the sizes. Only `/dev/vda` is selectable. The locked `/dev/vdb` carries `KORSI_KEEP`. The screenshots above are from the earlier booted image.
+The [revised 640 × 480 layout](../docs/testing.md#compact-disk-review) in the [rebuilt image](../docs/testing.md#compact-planner-image) shows both disks without scrolling in the isolated test. Check the device names as well as the sizes. Only `/dev/vda` is selectable. The locked `/dev/vdb` carries `KORSI_KEEP`. The VM screenshots here use the earlier spacing.
 
 To test the review, add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
 
@@ -236,7 +238,13 @@ python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
 
 Select the 20 GiB disk in Forma, review the layout and choose **Finish review**. **Leave the serial console untouched.** The host waits for the first Anaconda prompt, pauses QEMU, checks the attached drives and write counters, then stops QEMU and verifies both disk hashes and the final log. A pass requires a verified local source, the Korsi software selection, no configured destination and no new account. The same check works on the standard serial entry with `python3 -B iso/vm_test.py install --stop-at-summary "$media" build/korsi-text-summary`.
 
-The trial creates neither `before-install.json` nor `install.passed`. A changed screen, cancellation or a failed check requires investigation. Keep the logs private. [Replay results and limits](../docs/testing.md#first-anaconda-summary)
+| Review the layout on the VM | پایان بازبینی در ماشین مجازی |
+| :---: | :---: |
+| [![FAT32, ext4, Btrfs and the manual choices in Anaconda](../docs/images/installer-vm-guidance-en.webp)](../docs/images/installer-vm-guidance-en.webp) | [![دکمهٔ پایان بازبینی و راهنمای انتخاب دیسک در آناکوندا](../docs/images/installer-vm-finish-fa.webp)](../docs/images/installer-vm-finish-fa.webp) |
+
+**What to expect:** Anaconda can print `Starting automated install....` before asking for input. In the [booted trial](../docs/testing.md#finishing-the-review-in-the-installer-vm), the first summary still said `Kickstart insufficient` and `No user will be created`. Check for both messages on a full run too. Stop if either choice is already set.
+
+The short trial creates neither `before-install.json` nor `install.passed`. A changed screen, cancellation or a failed check requires investigation. Keep the logs private. [Replay results and limits](../docs/testing.md#first-anaconda-summary)
 
 ### Review the source RPMs
 
@@ -421,7 +429,7 @@ python3 -B iso/vm_test.py attach "$work"
 3. Before pressing **b**, run `python3 -B iso/vm_test.py check-writes "$work"` in another terminal. **Stop if the check fails.** Verify the target and summary yourself, then press **b** as the next input. If you want to change something, quit the trial and start again with a new work directory.
 4. [Follow installation progress](#follow-installation-progress) or stay at the console. Anaconda compares the installed inventory with `packages.txt`, excluding RPM key records. If Anaconda shows **Installation complete. Press ENTER to quit**, press **Enter** in its console to let the Kickstart power the guest off. The harness requires the media check, the reviewed confirmation, one complete inventory message, subsequent clean poweroff, a changed target disk and an unchanged hash for the unselected disk. It writes `install.passed` after those checks. The pinned display can [redraw before the inventory message](../docs/testing.md#installation-progress). Keep the original transcript intact if verification fails.
 
-`check-writes` checks the last disk, space, scheme and user choices in the pinned English text installer. It compares the administrator name with the summary, checks the local source, the two disk images and read-only ISO, and records ten zero write and discard counters plus the serial log length and SHA-256 in `before-install.json`. After shutdown, the harness matches that part of the log and requires **b** followed by installation progress. Changing the summary invalidates the test. A different language or terminal layout can also fail the check.
+`check-writes` first verifies the boot entry and the [unanswered first summary](../docs/testing.md#first-anaconda-summary) in the first 1 MiB of the serial log. It checks the last disk, space, scheme and user choices in the pinned English installer. It compares the administrator name with the final summary, checks the local source, the two disk images and read-only ISO, and records ten zero write and discard counters plus the serial log length and SHA-256 in `before-install.json`. After shutdown, the harness checks the requested boot entry again, matches that part of the log and requires **b** followed by installation progress. Changing the summary invalidates the test. A different language or terminal layout can also fail the check.
 
 This check only validates the lab run. It cannot prevent someone at the console from pressing **b**. Use disposable virtual disks and a temporary password. Keep the work directory and logs private.
 

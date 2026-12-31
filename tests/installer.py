@@ -76,7 +76,7 @@ def initial_summary(planner=False):
             b"'r' to refresh]: \x1b[K\x1b[1;24r\x1b[23;18H\x1b[?25l\x1b[?25h")
 
 
-def install_summary():
+def manual_choices():
     pages = [
         'Installation Destination\n1) [x] DISK: 20 GiB (vda)\n2) [x] DISK: 512 MiB (vdb)\n'
         '3) [ ] Select all\n2 disks selected; 20.5 GiB capacity; 20.25 GiB free\nrefresh]: 2',
@@ -95,8 +95,11 @@ def install_summary():
         '7) [x] User creation\n(Administrator aurora will be\n   created)\n'
         "Please make a selection from the above ['b' to begin installation, 'q' to quit,\n'r' to refresh]: ",
     ]
-    return PAGE.join([installer.MEDIA_VERIFIED + b'\r\n'] +
-                     [page.encode().replace(b'\n', b'\x1b[K\r\n') for page in pages]) + b'\x1b[?25h'
+    return PAGE.join([b'5\r\n'] + [page.encode().replace(b'\n', b'\x1b[K\r\n') for page in pages]) + b'\x1b[?25h'
+
+
+def install_summary(planner=False):
+    return initial_summary(planner) + manual_choices()
 
 
 class InstallerTest(unittest.TestCase):
@@ -1733,24 +1736,23 @@ systemctl() {
                 installer.review_installation(raw.replace(before, after))
         pages = raw.split(PAGE)
         for invalid in [raw + b'b', raw + PAGE, raw + installer.MEDIA_REJECTED, raw + PROGRESS,
-                        PAGE.join(pages[:-1] + [pages[1], pages[-1]]),
+                        PAGE.join(pages[:-1] + [pages[2], pages[-1]]),
                         PAGE.join(pages[:-1] + [b'User creation', pages[-1]])]:
             with self.assertRaises(ValueError):
                 installer.review_installation(invalid)
 
     def test_forma_guest_review_requires_ordered_markers_and_manual_anaconda_choices(self):
-        raw = install_summary()
+        trial = install_summary(True)
         verified = installer.MEDIA_VERIFIED
         start, done = installer.PLANNER_STARTED, installer.PLANNER_REVIEWED
         with self.assertRaisesRegex(ValueError, 'Forma'):
-            installer.review_installation(raw, with_planner=True)
+            installer.review_installation(install_summary(), with_planner=True)
+        block = trial[trial.index(verified):trial.index(done) + len(done)]
         for markers in [(verified,), (start, verified, done), (verified, done), (verified, start),
                         (verified, start, done, done), (verified, start, done + b'_extra'),
                         (verified, start, b'KORSI_PLANNER_STOPPED', done)]:
-            trial = b'inst.ks=hd:LABEL=KORSI-45-X86_64:/forma.ks\r\n' + raw.replace(verified, b'\r\n'.join(markers))
             with self.assertRaisesRegex(ValueError, 'Forma'):
-                installer.review_installation(trial)
-        trial = raw.replace(verified, b'\r\n'.join([verified, start, done]))
+                installer.review_installation(trial.replace(block, b'\r\n'.join(markers)))
         self.assertEqual(installer.review_installation(trial, with_planner=True), 'aurora')
         for invalid in (trial.replace(b'[ ] DISK:', b'[x] DISK:'), trial.replace(b'[x] Administrator', b'')):
             with self.assertRaises(ValueError):
@@ -1759,6 +1761,80 @@ systemctl() {
         installer.check_confirmation(proof, trial + PROGRESS, with_planner=True)
         with self.assertRaisesRegex(ValueError, 'Expected b'):
             installer.check_confirmation(proof, trial + b'r' + PROGRESS, with_planner=True)
+
+    def test_full_forma_trial_requires_the_unanswered_handoff_before_manual_choices(self):
+        first = initial_summary(True)
+        manual = manual_choices()
+        done = installer.PLANNER_REVIEWED + b'\n'
+        prompt_end = first.index(installer.SUMMARY_PROMPT) + len(installer.SUMMARY_PROMPT)
+        boundary = b'x' * (installer.STARTUP_LIMIT - prompt_end - 1) + b'\n' + first
+        self.assertEqual(installer.review_installation(first + manual), 'aurora')
+        for label, prefix in {
+            'no first page': first.partition(PAGE)[0],
+            'past startup limit': b'x' + boundary,
+            'no pause': first.replace(b'inst.pauseatsummary', b''),
+            'other entry': first.replace(b'/forma.ks', b'/korsi.ks'),
+            'destination set': first.replace(b'Kickstart insufficient', b'Automatic partitioning selected'),
+            'user set': first.replace(b'No user will be created', b'Administrator aurora will be created'),
+            'late review': first.replace(done, b'') + b'\r\n' + done,
+            'later stop': first + b'\r\n' + installer.PLANNER_STOPPED + b'\n',
+            'later duplicate': first + b'\r\n' + done,
+        }.items():
+            with self.subTest(label=label), patch.object(installer, 'qmp') as monitor:
+                raw = prefix + manual
+                (self.work / 'install.serial.log').write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    installer.check_before_confirmation(self.work)
+                monitor.assert_not_called()
+                self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
+                proof = {'disks': counters(), 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()}
+                with self.assertRaises(ValueError):
+                    installer.check_confirmation(proof, raw + PROGRESS, with_planner=True)
+
+        raw = boundary + manual
+        (self.work / 'install.serial.log').write_bytes(raw)
+        replies = {'query-block': install_drives(), 'query-blockstats': qemu_stats(counters())}
+        with patch.object(installer, 'qmp') as monitor, patch('sys.stdout', new=StringIO()):
+            monitor.return_value.__enter__.return_value = replies.__getitem__
+            installer.check_before_confirmation(self.work)
+            monitor.assert_called_once_with(self.work)
+        proof = json.loads((self.work / installer.PRECONFIRMATION).read_bytes())
+        installer.check_confirmation(proof, raw + PROGRESS, with_planner=True)
+
+    def test_both_entries_require_the_same_bounded_first_prompt_for_review_and_replay(self):
+        log = self.work / 'install.serial.log'
+        for planner in (False, True):
+            first = initial_summary(planner)
+            end = first.index(installer.SUMMARY_PROMPT) + len(installer.SUMMARY_PROMPT)
+            full = first + manual_choices()
+            proof = {'disks': counters(), 'serial_bytes': len(full), 'serial_sha256': hashlib.sha256(full).hexdigest()}
+            with self.subTest(planner=planner), patch.object(installer, 'STARTUP_LIMIT', end):
+                log.write_bytes(full)
+                self.assertEqual(installer.installer_startup(self.work)['task'], 'summary')
+                installer.check_initial_summary(first, with_planner=planner)
+                installer.check_confirmation(proof, full + PROGRESS, with_planner=planner)
+                with self.assertRaises(ValueError):
+                    installer.check_confirmation(proof, full + PROGRESS, with_planner=not planner)
+                log.write_bytes(b'\n' + first)
+                with self.assertRaises(ValueError):
+                    installer.installer_startup(self.work)
+                with self.assertRaises(ValueError):
+                    installer.check_initial_summary(log.read_bytes(), with_planner=planner)
+                with self.assertRaises(ValueError):
+                    installer.review_installation(b'\n' + full)
+
+    def test_text_review_rejects_incomplete_startup_or_later_markers_before_querying_disks(self):
+        first = initial_summary()
+        for start in (installer.MEDIA_VERIFIED + b'\n', first.replace(b'inst.pauseatsummary', b''),
+                      first.replace(b'/korsi.ks', b'/unknown.ks'), first.replace(b'Kickstart insufficient', b'ready'),
+                      first + b'\n' + installer.MEDIA_VERIFIED + b'\n', first + b'\nKORSI_MEDIA_UNKNOWN\n',
+                      first + b'\n' + installer.PLANNER_REVIEWED + b'\n'):
+            with self.subTest(start=start[:80]), patch.object(installer, 'qmp') as monitor:
+                (self.work / 'install.serial.log').write_bytes(start + manual_choices())
+                with self.assertRaises(ValueError):
+                    installer.check_before_confirmation(self.work)
+                monitor.assert_not_called()
+                self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
 
     def test_confirmation_must_immediately_follow_the_reviewed_summary(self):
         raw = install_summary()
@@ -2121,7 +2197,7 @@ systemctl() {
             expect('reviewed' if planner else 'media')
             raw += b' '
             expect('summary')
-            raw += b'5\r\n' + install_summary() + PROGRESS + POST_LINE + b'private data\n'
+            raw += manual_choices() + PROGRESS + POST_LINE + b'private data\n'
             (self.work / 'install.passed').touch()
             expect('summary')
             self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
@@ -2166,8 +2242,8 @@ systemctl() {
             with self.assertRaises(ValueError):
                 installer.check_initial_summary(started + installer.PLANNER_REVIEWED + rest, with_planner=True)
             with self.assertRaises(ValueError):
-                installer.review_installation(install_summary().replace(installer.MEDIA_VERIFIED,
-                                              started + installer.PLANNER_REVIEWED), with_planner=True)
+                installer.review_installation(started + installer.PLANNER_REVIEWED + rest + manual_choices(),
+                                              with_planner=True)
         for value in (b'', b'-1', b'42', b'00', b'069', b'256', b'9999', b'61 private', b'private'):
             bad = prefix + b'KORSI_PLANNER_EXIT=' + value + b'\n' + stop
             log.write_bytes(bad)

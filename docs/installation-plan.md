@@ -31,7 +31,7 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5f.4. Isolate nested document portals. Check the parent session’s existing document mount and temporary export before, during and after a nested launch. Keep accessibility and private bus choices explicit.
 - [x] 5f.5. Test a fixed, non-secret keyboard exercise in Forma before account creation. Identify which window receives input. Keep the serial keyboard and desktop language independent.
 - [x] 5g.1. Rebuild the optional Forma image twice. Check every file, parse both Kickstarts in Fedora and reject a changed keyboard component. Test the five-row menu without an installer.
-- [ ] 5g.2. Exercise the booted review with fresh disposable disks. Check cancellation, acceptance, device identity and the return to manual Anaconda independently.
+- [x] 5g.2. Exercise the booted review with fresh disposable disks. Check cancellation, acceptance, device identity and the return to manual Anaconda independently.
 - [x] 5g.3. Add a read-only check for the running tty1 service and DNF timer. Keep it optional for the original VM. Reject mismatched services. Test the new policy after a fresh installation in 5g.
 - [x] 5g.4. Require the measured `/home` mount and Btrfs subvolumes during first-boot verification. Test a missing mount, a wrong subvolume and the installed layout. Keep the standalone storage measurement flexible.
 - [x] 5g.5. Add a trial that stops at the first Anaconda summary. Check the original serial capture and simulate Forma outcomes, disk counters and both hashes before the live handoff.
@@ -45,7 +45,12 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.10. Test a fixed-width font for Foot in the disconnected Fedora desktop. Check explicit font choices, Persian text and removal before changing any package defaults.
 - [x] 5g.11. Compare visual order, joining and selection in a terminal with bidirectional rendering. Keep the current package list and user settings intact.
 - [x] 5g.12. On the 640 × 480 installer display, show both disk identities and the safety instructions together in English and Persian. Check the initial view, the layout, keyboard navigation and scrolling on smaller windows. Keep the running image fixed for the handoff trial.
-- [ ] 5g.13. Build the compact planner image twice. Verify the ISO files, package inventory, both Kickstarts and rejection of an altered disk component. Compare it with the handoff image before a full installation.
+- [x] 5g.13. Build the compact planner image twice. Verify the ISO files, package inventory, both Kickstarts and rejection of an altered disk component. Compare it with the handoff image before a full installation.
+- [x] 5g.14. Require the same unanswered screen after Forma in a full trial and a short one. Reject a late review, a changed boot choice and any missing or preconfigured first screen before recording the final disk checks. Replay the text installation separately.
+- [x] 5g.15. Apply the same first-prompt limit to the observer, short trial and final review. Check the text entry too. Verify that a full run cannot use evidence from a different boot entry.
+- [x] 5g.16. Compress only older generated test reports and source-check copies. Verify reconstruction, check space and keep the previous VMs and images available.
+- [ ] 5g.17. Recheck space after publishing. Boot the compact image with new disks for a full trial. Check both disk identities, the layout, the first unanswered summary and all final manual choices. Verify zero writes and discards before confirming in Anaconda.
+- [ ] 5g.18. Check all package records, the final inventory, clean poweroff and both disks independently. Boot without the ISO only after the checks pass.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -374,3 +379,37 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** The new English and Persian tests failed on the previous planner. After the first adjustment the Persian safety text still required scrolling. We corrected the spacing and instructions, checked [all ten views twice](testing.md#compact-disk-review) and compared them with the original at 1024 × 768. The 640 × 480 reviews left at least 19 pixels spare. Acceptance, cancellation, a changed disk and a prior write gave the expected outcomes in the isolated installer. The short suite passed in 23.3 seconds on repeat, including all eight window cases. The host accessibility test passed.
 
 **Plan review.** Keep the safety instructions visible before confirmation, retain scrolling at smaller sizes and keep the separate text route. The original handoff trial cannot establish how the new spacing looks on a booted VM. Check the rebuilt image independently and use it on fresh disks only after the short handoff passes.
+
+## 5g.13. Rebuild the compact planner
+
+**Checked.** Both [compact images](testing.md#compact-planner-image) matched byte for byte. Compared with the image in the third VM, only two QML files and their checksums in the two Kickstarts changed. The installer accepted the signed packages and rejected an altered `InstallDisks.qml`. Reading back the entire read-only image reproduced the same hash. The isolated session returned 42 for a completed review and stopped after cancellation, a changed preservation disk or a prior write.
+
+**Plan review.** Use this image on separate disks for the next installation. The menu, package set and service choices stayed the same. Keep the older image for reproducing the cancellation and handoff results.
+
+## 5g.14. Check the first prompt before accepting the last one
+
+**Reproduced.** GitHub `main` matched `8b07f6922afb`. Its 608-file archive reproduced three times and the wider suite passed 184 Python, 38 Rust and 170 Qt tests. We gave the short and full checks the same simulated Forma startup followed by valid manual choices for the full check. Both accepted the control. The short test rejected a missing first screen, an already configured destination, the wrong Kickstart, a late review and a missing pause option. The full check accepted all five because it required the markers and final choices but skipped the first screen.
+
+**Checked.** The full Forma review now requires the first prompt before evaluating manual choices. Nine invalid recordings stopped before the host disk query and produced no approval record. All 130 Python tests, 28 Qt checks, eight windows, both menus and the original 494-package replay passed in 23 seconds. The disconnected Fedora fixture passed the Python and Qt checks, including four Qt scales.
+
+**Plan review.** Moving the first prompt one byte beyond the startup limit exposed a discrepancy: the short trial and the full text review still accepted it. A recording with only a media marker and the manual choices could also pass as text. Check the same first screen on both paths and preserve explicit boot-entry checks at shutdown.
+
+## 5g.2. Finish review in the VM
+
+**Checked.** The [third trial](testing.md#finishing-the-review-in-the-installer-vm) used a new pair of disks. We selected only `vda`, reviewed the layout in both languages and chose **پایان بازبینی**. Anaconda waited for a destination and a user. All ten counters stayed zero. After QEMU exited, both disk hashes, the empty extent, `Keep` partition and absence of installation evidence passed independent checks. We repeated the cancellation checks on the other VM and verified the original installation, UEFI variables and all five boot logs again.
+
+**Plan review.** The two distinct outcomes now pass on the same image. Keep the first failed trial in the record. A successful review changes no settings. The next installation must still check the actual choices in Anaconda, the console after reboot and the metadata timer.
+
+## 5g.15. Match the boot entry and first prompt on both paths
+
+**Research.** Parch’s separate Rust installer [lists planned disk operations before the user and host](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/src/pages/summary.rs#L267-L295). Its [Persian strings](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/locales/fa-IR.ftl#L304-L322) distinguish the offline source, storage actions and administrator. The [Debian installer](https://www.debian.org/releases/stable/amd64/ch06s03.en.html#partman-manual) asks for confirmation before writing partition changes. Anaconda’s [pause option](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/docs/user-guide/boot-options.rst#L301-L307) requests confirmation. Its [text summary](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/pyanaconda/ui/tui/hubs/summary.py#L118-L138) switches out of automated installation when mandatory choices are incomplete. Check both the option and the actual prompt.
+
+**Checked.** Before the change, six bad text recordings reached the disk query. The [new checks](testing.md#first-anaconda-summary) rejected all seven text and nine Forma cases before querying disks. Each valid entry passed at the exact 1 MiB prompt limit and failed one byte later. Swapping the requested entries failed both ways. The original text installation passed, as did a separate replay joining the two recordings. The host suite passed in 20.6 seconds: 132 Python tests, 28 Qt checks, eight windows, both GRUB menus and all 494 package records. Disconnected Fedora repeated the Python tests and Qt checks at four scales. The host accessibility check passed.
+
+**Plan review.** Keep the first prompt and final manual summary as distinct checks. The standalone host command reads the entry from the kernel command line. The final verdict also knows the requested entry. A full installation needs its own unmodified recording and private account.
+
+## 5g.16. Make room for the full trial
+
+**Checked.** The work filesystem had about 28 MiB to spare above the full-trial minimum. We archived three local source-check copies and 15 superseded firmware and boot inventory reports. Their contents, hashes, permissions and original modification times were checked before removing the uncompressed copies. We reconstructed all 18 again and verified every digest. The archive and recovery tools use 8,680,064 bytes for 92,230,807 original bytes. The work filesystem then had 2,666 MiB free. We kept the latest reports, signing inputs, historical release archives, ISO bases, projections, disks and VM evidence.
+
+**Plan review.** Follow [Parch’s ISO testing checklist](https://developer.parchlinux.com/testing/testing-isos/#installer-pass) by treating a new image, media removal, first boot and the running desktop as separate results. Check available space once more at launch. Use a single disconnected guest without file-backed memory and leave builds and downloads off the work filesystem during installation.

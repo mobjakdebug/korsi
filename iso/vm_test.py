@@ -38,6 +38,8 @@ PLANNER_STOPPED = b'KORSI_PLANNER_STOPPED'
 MEDIA_VERIFIED = b'KORSI_MEDIA_VERIFIED'
 MEDIA_REJECTED = b'KORSI_MEDIA_REJECTED (see /tmp/pre-anaconda-logs/korsi-verify.log)'
 INSTALLATION_VERIFIED = b'KORSI_INSTALLATION_VERIFIED'
+SUMMARY_PROMPT = b'refresh]: '
+STARTUP_LIMIT = 1024 * 1024
 # Fedora 45 on ttyS0 can repaint the 80×24 display just before %post writes
 # to /dev/console. Allow that exact prefix, never controls inside the message.
 ANACONDA_REDRAW = b'\x1b[K\x1b[1;24r\x1b[23;1H\x1b[?25l\x1b[?25h'
@@ -400,22 +402,26 @@ def planner_selected(boot):
 
 def check_initial_summary(raw, *, with_planner):
     """Require the first unanswered page of the pinned Fedora 45 text installer."""
+    require(SUMMARY_PROMPT in raw[:STARTUP_LIMIT], 'No initial summary within the startup log limit')
     boot, verified, output = raw.partition(MEDIA_VERIFIED)
     require(verified and boot.endswith(b'\n') and output.startswith((b'\n', b'\r\n')) and raw.count(b'KORSI_MEDIA_') == 1
             and not INSTALL_ERROR.search(serial_text(raw)) and INSTALLATION_VERIFIED not in raw,
             'Expected successful media verification before the first summary')
-    if with_planner:
+    # Standalone review and replay infer the entry from the kernel. The VM
+    # harness also knows which entry it requested and must verify that choice.
+    planner = planner_selected(boot)
+    require(with_planner is None or planner == with_planner, 'Unexpected Forma or text Kickstart for the summary')
+    if planner:
         check_planner_records(raw)
     else:
         require(b'KORSI_PLANNER_' not in raw, 'Unexpected Forma review')
-    require(planner_selected(boot) == with_planner, 'Unexpected Kickstart for the summary trial')
     # Cursor movement can put the title and first numbered item next to each other.
     # Require the entire page, including its position after the review, so a later
     # refresh or a partially configured installation cannot substitute for it.
     tail = serial_text(output)
     pages = re.split(rb'={40,}', tail)
-    require(len(pages) == 2 and tail.count(b'refresh]:') == 1 and tail.endswith((b'refresh]: ', b'refresh]: \n'))
-            and (not with_planner or PLANNER_REVIEWED in pages[0]), 'Expected one initial installation summary')
+    require(len(pages) == 2 and tail.count(b'refresh]:') == 1 and tail.endswith((SUMMARY_PROMPT, SUMMARY_PROMPT + b'\n'))
+            and (not planner or PLANNER_REVIEWED in pages[0]), 'Expected one initial installation summary')
     page = re.sub(rb'^Installation(?=1\))', b'Installation ', b' '.join(pages[1].split()))
     expected = (b'Installation 1) [x] Language settings 2) [x] Time settings '
                 b'(English (United States)) (Etc/UTC timezone) '
@@ -429,10 +435,9 @@ def check_initial_summary(raw, *, with_planner):
 
 def installer_startup(work):
     """Report only named events up to the first prompt, without interpreting later console input."""
-    limit = 1024 * 1024
     with (work / 'install.serial.log').open('rb') as log:
-        start, prompt, _ = log.read(limit + 1).partition(b'refresh]: ')
-    require(len(start) + len(prompt) <= limit, 'No initial summary within the startup log limit')
+        start, prompt, _ = log.read(STARTUP_LIMIT + 1).partition(SUMMARY_PROMPT)
+    require(len(start) + len(prompt) <= STARTUP_LIMIT, 'No initial summary within the startup log limit')
     if INSTALL_ERROR.search(serial_text(start)):
         return {'phase': 'attention'}
     # Fedora's first prompt is the only event without a terminating newline.
@@ -468,20 +473,20 @@ def installer_startup(work):
     return {'phase': 'startup', 'task': task}
 
 
-def review_installation(raw, *, with_planner=False):
-    """Check the last choices in the pinned English Anaconda serial transcript.
+def review_installation(raw, *, with_planner=None):
+    """Check the initial summary and last choices in the English Anaconda transcript.
 
     This is a lab assertion, not an input driver. A partial redraw or different
     installer layout should stop the test rather than approve an older screen.
     """
-    require(MEDIA_VERIFIED in (line.strip() for line in raw.splitlines()) and MEDIA_REJECTED not in raw
-            and INSTALLATION_VERIFIED not in raw,
-            'Wait for Anaconda to verify the media')
-    if with_planner or b'KORSI_PLANNER_' in raw or b':/forma.ks' in raw:
-        check_planner_records(raw)
+    start, prompt, manual = raw.partition(SUMMARY_PROMPT)
+    require(MEDIA_VERIFIED in start, 'Wait for Anaconda to verify the media')
+    check_initial_summary(start + prompt, with_planner=with_planner)
+    require(b'KORSI_MEDIA_' not in manual and b'KORSI_PLANNER_' not in manual and INSTALLATION_VERIFIED not in manual,
+            'Unexpected installer record after the first prompt')
     # Anaconda prints a row of '=' characters between pages. Strip terminal
     # controls before joining wrapped lines, including the two-column summary.
-    output = serial_text(raw.rsplit(MEDIA_VERIFIED, 1)[1])
+    output = serial_text(manual)
     pages = [' '.join(p.decode(errors='replace').split()) for p in re.split(b'={40,}', output)]
 
     def latest(title):
@@ -559,7 +564,7 @@ def check_before_confirmation(work, *, forma=False):
         record()
 
 
-def check_confirmation(evidence, raw, *, with_planner=False):
+def check_confirmation(evidence, raw, *, with_planner=None):
     require(isinstance(evidence, dict) and evidence.keys() == {'disks', 'serial_bytes', 'serial_sha256'},
             'Missing the disk counters or serial review')
     require_zero_writes(evidence['disks'])
@@ -874,7 +879,8 @@ def stop_at_summary(work, proc, log, timeout, before, image, *, with_planner):
         if log.is_file() and log.stat().st_size != size:
             raw = log.read_bytes()
             size = len(raw)
-            if b'refresh]: ' in raw or PLANNER_STOPPED in raw.rpartition(b'\n')[0] or INSTALL_ERROR.search(raw):
+            if (size > STARTUP_LIMIT or SUMMARY_PROMPT in raw or PLANNER_STOPPED in raw.rpartition(b'\n')[0]
+                    or INSTALL_ERROR.search(raw)):
                 break
         time.sleep(0.5)
     else:
