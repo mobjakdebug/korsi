@@ -29,6 +29,7 @@ import install_replay
 import measure
 import notices
 import preview_plan
+import review
 import source_notices
 import sources
 import vm_test as installer
@@ -2617,6 +2618,55 @@ systemctl() {
         self.assertEqual(list(self.work.iterdir()), [log])
         self.assertTrue(installer.boot_report(BytesIO(b'fedora login: '))['login_prompt'])
         self.assertFalse(installer.boot_report(BytesIO(b'fedora login:'))['login_prompt'])
+
+    def test_boot_window_receives_only_the_existing_report_before_login(self):
+        log = self.work / 'private-boot-file.log'
+        raw = (b'[ TIME ] Timed out waiting for device private-device.\r\n'
+               b'You are in emergency mode.\r\n[  OK  ] Mounted home.mount - /home.\r\n'
+               b'private-host login: private-name\r\n[FAILED] private session\n' + b'x' * 1024**2)
+        log.write_bytes(raw)
+        expected = installer.boot_report(BytesIO(raw))
+        self.assertTrue(expected['emergency'] and expected['login_prompt'])
+        self.assertEqual((expected['device_timeouts'], expected['failed_units'], expected['mounts_seen']),
+                         (1, 0, ['/home']))
+        self.assertNotIn('private', json.dumps(expected))
+        app = Mock()
+        app.exec.return_value = 0
+        with patch.object(installer, 'qmp', side_effect=AssertionError('Unexpected VM connection')), \
+                patch.object(installer, 'console', side_effect=AssertionError('Unexpected console')), \
+                patch.object(review, 'open_window', return_value=(app, None, None)) as window:
+            self.assertTrue(review.show_boot(log))
+            window.assert_called_once_with('BootReport.qml', {'report': expected})
+            app.exec.assert_called_once_with()
+            self.assertEqual(log.read_bytes(), raw)
+            self.assertEqual(list(self.work.iterdir()), [log])
+
+    def test_boot_snapshot_refuses_special_files_and_bounds_input_before_login(self):
+        path = self.work / 'boot.serial.log'
+        path.touch()
+        self.assertFalse(any(review.boot_snapshot(path).values()))
+        prompt = b'fedora login: '
+        prefix = b'x' * (1024**2 - len(prompt) - 1) + b'\n'
+        path.write_bytes(prefix + prompt)
+        self.assertTrue(review.boot_snapshot(path)['login_prompt'])
+        path.write_bytes(prefix + prompt + b'private-user\r\n[FAILED] private session\n')
+        self.assertEqual(review.boot_snapshot(path), installer.boot_report(BytesIO(prefix + prompt)))
+        path.write_bytes(prefix + prompt[:-1])
+        self.assertFalse(review.boot_snapshot(path)['login_prompt'])
+        link = self.work / 'link'
+        link.symlink_to(path)
+        fifo = self.work / 'fifo'
+        os.mkfifo(fifo)
+        with patch.object(review, 'open_window', side_effect=AssertionError('Unexpected window')):
+            for wrong in (link, fifo, self.work):
+                with self.assertRaisesRegex(ValueError, 'regular boot log'):
+                    review.show_boot(wrong)
+            with self.assertRaises(FileNotFoundError):
+                review.show_boot(self.work / 'missing')
+            for too_long in (b'x' + prefix + prompt, b'x' * (1024**2 + 1)):
+                path.write_bytes(too_long)
+                with self.assertRaisesRegex(ValueError, '1 MiB'):
+                    review.show_boot(path)
 
     def test_qemu_is_offline_and_boot_has_no_iso(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'

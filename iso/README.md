@@ -80,6 +80,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در صفحهٔ خلاصه، پیش از زدن کلید **b**، دستور `check-writes` را طبق [راهنمای آزمون](#test-installation-on-disposable-disks) روی میزبان اجرا کنید. اگر بررسی ناموفق بود، نصب را شروع نکنید. بعد از شروع نصب می‌توانید [روند نصب](#follow-installation-progress) را با دستور `progress --forma` ببینید. نوار پیشرفت فقط تعداد بسته‌ها را نشان می‌دهد. بستن پنجره نصب را متوقف نمی‌کند. پس از پایان نصب و خاموش شدن ماشین مجازی، فایل ایزو را جدا کنید و ماشین را از دیسک نصب‌شده راه‌اندازی کنید.
 
+پس از راه‌اندازی از روی دیسک، برای دیدن [گزارش راه‌اندازی](#check-a-boot-log) روی میزبان دستور `.venv/bin/python -IB iso/review.py --boot-report "$work/boot.serial.log"` را اجرا کنید. اگر [حالت اضطراری](../docs/images/boot-emergency-fa.webp) ثبت شده است، حتی اگر بعداً درخواست ورود دیدید، گزارش را برای بررسی نگه دارید. نمایشگر ماشین مجازی را هم جداگانه بررسی کنید. برای به‌روزرسانی گزارش، پنجره را ببندید و دوباره باز کنید.
+
 برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
 
 پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
@@ -535,6 +537,14 @@ Compare the digest with `sha256sum "$cache/installer-a/packages.txt"` on the hos
 ```sh
 python3 -B iso/vm_test.py boot-report "$work/boot.serial.log"
 ```
+
+For the same observations in a [bilingual host window](../docs/testing.md#boot-report-in-forma), use PySide6:
+
+```sh
+.venv/bin/python -IB iso/review.py --boot-report "$work/boot.serial.log"
+```
+
+Choose the current boot’s regular file. The window skips symlinks and refuses more than 1 MiB before a complete prompt. It shows a single snapshot. Reopen it to read new messages. **Ctrl+L** switches languages. You can also press **Tab** from **Close**, then **Space** on the language button. **Page Up/Down** scroll and **Esc** closes the report. The VM keeps running.
 
 The JSON reports observed mount messages, device timeouts, dependency failures, failed units, emergency mode, a kernel panic and a known dracut generator error. It stops at the first Fedora serial login prompt. A prompt can appear after a [failed startup and recovery](../docs/testing.md#first-disk-boot). The report keeps those earlier errors visible. Exit 0 means the report was read successfully. Quiet boots, different locales and incomplete logs can omit messages. Check the actual login, service state and mounted filesystems separately.
 

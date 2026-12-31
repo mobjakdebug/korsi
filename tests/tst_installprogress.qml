@@ -11,6 +11,12 @@ TestCase {
         id: scene
         Progress { fa: false; progress: ({phase: "preparing"}) }
     }
+    Component { id: bootScene; BootReport { fa: false } }
+    function bootData(changes) {
+        return Object.assign({emergency: false, kernel_panic: false, device_timeouts: 0, failed_units: 0,
+                              audit_start_failures: 0, dependency_failures: 0, dracut_generator_error: false,
+                              mounts_seen: [], login_prompt: false}, changes)
+    }
     function init() {
         failOnWarning(/.*/)
         view = createTemporaryObject(scene, null)
@@ -25,6 +31,80 @@ TestCase {
         const item = findChild(view.contentItem, "progress-" + name)
         verify(!!item, name)
         return item
+    }
+    function test_boot_snapshot_keeps_the_interruption_even_after_login() {
+        const report = bootData({emergency: true, device_timeouts: 4, dependency_failures: 9,
+                                 audit_start_failures: 1, login_prompt: true, dracut_generator_error: true})
+        const boot = createTemporaryObject(bootScene, null, { report: report })
+        verify(!!boot)
+        tryVerify(() => boot.visible)
+        boot.width = 380; boot.height = 350
+        function row(name) { return findChild(boot.contentItem, "boot-" + name) }
+        for (const fa of [false, true]) {
+            boot.fa = fa
+            compare(row("heading").text, fa ? "حالت اضطراری ثبت شد" : "Emergency mode recorded")
+            verify(row("heading").warning && row("heading").message.includes(row("detail").text))
+            verify(row("prompt").text.includes(fa ? "دیده شد" : "seen"))
+            verify(row("mounts").text.includes(fa ? "دیده نشد" : "none seen"))
+            verify(row("generator").visible && row("generator").text.includes("dracut"))
+            verify(row("timeouts").text.endsWith(fa ? "۴" : "4"))
+            verify(row("dependencies").text.endsWith(fa ? "۹" : "9"))
+            verify(row("units").text.endsWith(fa ? "۰" : "0"))
+            verify(row("audit").text.endsWith(fa ? "۱" : "1"))
+            for (const key of ["heading", "detail", "prompt", "mounts", "generator", "audit", "scope", "hint"]) {
+                const text = row(key)
+                verify(!text.truncated, key)
+                compare(text.Accessible.name, text.text)
+                tryCompare(text, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
+            }
+            const pane = row("content")
+            verify(waitForPolish(boot))
+            tryVerify(() => pane.contentHeight > pane.height)
+            verify(row("hint").height <= row("hint").parent.height)
+            pane.pageScroll(1)
+            verify(pane.contentY > 0)
+            pane.pageScroll(-1)
+            compare(pane.contentY, 0)
+            for (let i = 0; i < 4; ++i) pane.pageScroll(1)
+            verify(row("scope").mapToItem(pane, 0, row("scope").height).y <= pane.height)
+            pane.contentY = 0
+        }
+        boot.width = 680; boot.height = 680
+        for (const lang of [false, true]) {
+            boot.fa = lang
+            verify(waitForPolish(boot))
+            const pane = row("content")
+            verify(pane.contentHeight <= pane.height, `${pane.contentHeight} in ${pane.height}`)
+        }
+        boot.close()
+    }
+    function test_boot_snapshot_never_infers_success_from_silence_or_a_serial_prompt() {
+        const boot = createTemporaryObject(bootScene, null, { report: bootData({}) })
+        verify(!!boot)
+        const title = findChild(boot.contentItem, "boot-heading")
+        const mounts = findChild(boot.contentItem, "boot-mounts")
+        compare(title.text, "No serial login prompt recorded")
+        verify(!findChild(boot.contentItem, "boot-generator").visible)
+        boot.report = bootData({login_prompt: true, mounts_seen: ["/boot", "/boot/efi", "/home"], dracut_generator_error: true})
+        compare(title.text, "Serial login prompt recorded")
+        verify(title.message.includes("VM display"))
+        verify(findChild(boot.contentItem, "boot-generator").visible)
+        for (const lang of [true, false]) {
+            boot.fa = lang
+            verify(mounts.text.endsWith("\u2066/boot, /boot/efi, /home\u2069"))
+            verify(!mounts.truncated)
+        }
+        for (const key of ["device_timeouts", "failed_units", "dependency_failures", "audit_start_failures"]) {
+            const fields = {login_prompt: true}
+            fields[key] = 1
+            boot.report = bootData(fields)
+            compare(title.text, "Startup errors recorded")
+            verify(title.warning)
+        }
+        boot.report = bootData({emergency: true, kernel_panic: true})
+        compare(title.text, "Kernel panic recorded")
+        verify(title.warning && title.message.includes("both disk images"))
+        boot.close()
     }
     function test_startup_explains_the_wait_and_never_shows_an_installation_verdict() {
         view.width = 380; view.height = 350

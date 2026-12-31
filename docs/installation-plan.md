@@ -60,7 +60,9 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.25. Compare smaller VTE terminals against the locked Fedora package set. Check the cheapest suitable candidate with private fonts, a disposable home and the Niri launcher. Check for background processes and changes to unrelated applications before considering a package change.
 - [x] 5g.26. Check the preservation disk in the first-boot sampler. Reject an unexpected partition, a mounted filesystem and earlier writes or discards. Replay the fifth boot and exercise Fedora’s actual tools on simulated devices. Keep the host hash check after shutdown.
 - [x] 5g.27. Explain the offline copy and package preparation in English and Persian. Verify the wording against both real transcripts, the small window and accessibility announcements. Keep the running harness and VM untouched.
-- [ ] 5g.28. Make the boot report readable in English and Persian on the host. Keep emergency mode visible after recovery. Distinguish a serial prompt from local login and check all five previous boots without showing private console text.
+- [x] 5g.28. Make the [boot report](testing.md#boot-report-in-forma) readable in English and Persian on the host. Keep emergency mode visible after recovery. Distinguish a serial prompt from local login and check all five previous boots without showing private console text.
+- [ ] 5g.29. Check the language shortcut with a Persian-only keyboard on the host, then with both layouts. Verify keyboard navigation, focus, announcements and closing the window. Leave the booted guest and its keyboard alone.
+- [ ] 5g.30. Rebuild the three generated OpenFWWF files from Fedora’s signed source in isolation. Compare them with the signed binary RPM and the installer runtime. Keep actual Wi-Fi support a separate test.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -446,6 +448,8 @@ At 04:23 UTC, before the first numbered installation record, the target had rece
 
 At 04:28 UTC the first 22 of 494 records matched the inventory and the sequence. The target had received 7,414 writes totaling 739,636,224 bytes. The five counters on the second disk remained zero.
 
+At 04:42 UTC the first 243 records were unique, consecutive and present in the package list. The target had received 18,961 writes totaling 1,084,431,360 bytes. All five preservation counters still read zero.
+
 **Plan review.** Before acknowledging the completion prompt, check the ordered tasks, all 494 package records, the inventory result and both disks’ counters. After the VM exits, check the host verdict, hash both disks and check the target image. Only then boot without the ISO.
 
 ## 5g.19. Check the running system after login
@@ -531,3 +535,15 @@ At 04:28 UTC the first 22 of 494 records matched the inventory and the sequence.
 **Checked.** The [two replays](testing.md#preparing-packages-offline) each held the same message across 18 updates, then switched on the first complete package record. The first window test expected a change signal for identical state. We corrected the test to observe the file update instead. The capture helper also needed to write its own pictures outside the watched directory. The four views matched across languages’ respective runs. AT-SPI reported 25 expected announcements. Both GRUB scripts, complete replay, 142 Python tests, 31 Qt tests and nine host window cases passed in 25.6 seconds. Fedora repeated the Python checks and all four Qt scales.
 
 **Plan review.** Keep the first package and the final inventory as separate events. All five prior boots printed a serial prompt, including four that entered emergency mode. Show both observations together before the new guest’s first login. Preserve the CLI report and avoid sending raw logs to the window.
+
+## 5g.28. Explain the installed boot log
+
+**Starting check.** Verified `b384765617b7` on GitHub, 1,409 local links and three identical 628-file source archives. The extracted installer and window tests passed. We verified the hashes of the five earlier serial logs. Their first prompts ended within the first 113,000 bytes. Four logs retained emergency mode, three had no mount messages before the prompt, one had a failed service start in audit, and all five showed the generator error.
+
+**Research.** Parch’s recovery tool [checks the target root](https://github.com/parchlinux/parch-bootloader-recovery/blob/a49a257a9a3c6cedc5f0dbb10c3f15f6d00b8b87/crates/core/src/diagnostics.rs#L54-L70) and separates [diagnosis, repair and fixes](https://github.com/parchlinux/parch-bootloader-recovery/blob/a49a257a9a3c6cedc5f0dbb10c3f15f6d00b8b87/crates/core/src/protocol.rs#L26-L52). Pastor’s [Doctor](https://github.com/parchlinux/pastor/blob/0cfb8bdda81989877e88a3167748012561ed2ccf/crates/pastor-ui/src/views/doctor_view.rs#L145-L163) summarizes issues. Two serial messages in Korsi can describe the same failure, so retain each count separately. [Fedora’s startup test](https://fedoraproject.org/wiki/QA:Testcase_base_startup) requires startup without intervention. A serial log alone cannot establish that result. [Systemd documents emergency mode](https://github.com/systemd/systemd/blob/v262/man/systemd.special.xml#L267-L294) as a minimal environment.
+
+**Plan review.** Use the existing parser for one local snapshot of a selected boot. Show the serial prompt, timeouts, dependencies, units, audit, mounts and dracut separately. Keep names, console text, disk access and repair actions out of the window. Check [keyboard interaction](https://developer.parchlinux.com/hig/keyboard/), [mixed-direction text](https://developer.parchlinux.com/localization/testing-l10n-a11y/), small windows and accessible labels. Preserve the five original files and the running guest.
+
+**Checked.** The first Persian report needed 521.42 of 496 available pixels at 680 × 680. Reducing the gaps brought it to 487.42. A prompt ending exactly at the 1 MiB limit was rejected if the user had already typed on that line. We now let the parser see the prompt before checking for overflow. The five summaries matched the CLI, including at the last byte of each prompt. The first capture checked keyboard focus too early; waiting for window activation fixed the check. We verified all 30 views twice. The host suite passed 144 Python tests, 33 Qt tests, ten windows, both menus and complete text replay in 30.7 seconds. The disconnected Fedora root repeated Python and the four Qt scales. We then checked the initial emergency announcement and the language change on AT-SPI.
+
+**Plan review.** A first X11 trial with only the Persian layout left the language unchanged after the usual Ctrl+L key position. Check the actual key events and repeat on Wayland. Keep the new report separate from the guest’s installation and first-boot checks.

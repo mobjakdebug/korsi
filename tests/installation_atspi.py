@@ -168,6 +168,34 @@ def check(work, events):
         heard('Progress unavailable', urgent=True,
               detail='Check the VM and host terminal for details. This window cannot resume or stop installation.')
 
+    boot = work / 'private-boot.serial.log'
+    snapshot = (b'[ TIME ] Timed out waiting for device private.\r\n[DEPEND] Dependency failed for private.\n'
+                b'You are in emergency mode.\r\n[  OK  ] Mounted home.mount - /home.\r\n'
+                b'private-host login: private-user\r\nKernel panic - not syncing: private session\n')
+    boot.write_bytes(snapshot)
+    python = Path('.venv/bin/python')
+    with launch(str(python) if python.is_file() else sys.executable, '-IB', 'iso/review.py', '--boot-report', str(boot)) as proc:
+        win = xdo('search', '--sync', '--onlyvisible', '--name', '^Korsi · Boot report$').splitlines()[0]
+        xdo('windowfocus', win)
+        expect('Close', Atspi.Role.PUSH_BUTTON)
+        heard('Emergency mode recorded', urgent=True, detail='A serial login prompt appeared later. '
+              'Keep this boot marked as interrupted. Check local login on the VM display separately.')
+        expect('Login prompt: seen', Atspi.Role.LABEL, focused=False)
+        expect('Device timeouts: 1', Atspi.Role.LABEL, focused=False)
+        expect('Mount messages: \u2066/home\u2069', Atspi.Role.LABEL, focused=False)
+        with boot.open('ab') as out:
+            out.write(b'private session update\n')
+        quiet()
+        xdo('key', 'ctrl+l')
+        heard('حالت اضطراری ثبت شد', urgent=True, detail='کنسول سریال پس از وقفه در راه‌اندازی، درخواست ورود داد. '
+              'ورود محلی را جداگانه روی نمایشگر ماشین مجازی بررسی کنید.')
+        expect('بستن', Atspi.Role.PUSH_BUTTON)
+        expect('خطاهای وابستگی: ۱', Atspi.Role.LABEL, focused=False)
+        expect('پیام‌های اتصال: \u2066/home\u2069', Atspi.Role.LABEL, focused=False)
+        xdo('key', 'ctrl+w')
+        assert proc.wait(timeout=6) == 0
+    assert boot.read_bytes() == snapshot + b'private session update\n'
+
 
 if __name__ == '__main__':
     if not __debug__ or os.environ.get('KORSI_TEST_BUS') != '1' or str(Path.home()) != os.getenv('XDG_RUNTIME_DIR'):
@@ -181,4 +209,4 @@ if __name__ == '__main__':
             check(Path(folder), events)
         finally:
             listener.deregister('object:announcement')
-    print('Installer AT-SPI: bilingual stage changes, stop warning, package silence and host verdict passed.')
+    print('Installer AT-SPI: bilingual stages, stop warning, package silence, host verdict and boot report passed.')

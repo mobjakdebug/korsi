@@ -1246,6 +1246,20 @@ The final pre-shutdown check recorded 3,357 target writes totaling 30,672,384 by
 | First login prompt | 104,166 | `78a9cc960e496a0846cdb73ad068d2e117c43e298f45edac2112eb993f740a79` |
 | Complete | 144,353 | `157bae56a0615c2bf95aff946174210daa8dc82018c360026c8ccffcab85aa58` |
 
+### Boot report in Forma
+
+Both examples show a serial login prompt. The [third boot](#instruction-counted-disk-boot) reached it without input. The [fifth](#fifth-disk-boot) required recovery. The [host window](../iso/README.md#check-a-boot-log) keeps the earlier interruption in the heading. The dracut warning appeared on every boot. Check the VM display for a local login prompt separately.
+
+| Third boot · English | راه‌اندازی سوم · فارسی |
+| :---: | :---: |
+| [![Serial prompt, three mount messages and the dracut warning](images/boot-prompt-en.webp)](images/boot-prompt-en.webp) | [![درخواست ورود در کنسول سریال و سه پیام اتصال](images/boot-prompt-fa.webp)](images/boot-prompt-fa.webp) |
+| **Fifth boot · English** | **راه‌اندازی پنجم · فارسی** |
+| [![Emergency mode, four device timeouts, one failed start in audit and a later serial prompt](images/boot-emergency-en.webp)](images/boot-emergency-en.webp) | [![حالت اضطراری، پایان مهلت انتظار برای چهار دستگاه و درخواست ورود پس از وقفه](images/boot-emergency-fa.webp)](images/boot-emergency-fa.webp) |
+
+We verified the five saved log hashes before and after replay. The window input matched the CLI for every log. The last byte of the first prompt fell at 112,143, 101,273, 93,348, 99,947 and 104,166 respectively. Withholding that byte cleared just the prompt flag. Appending a simulated username, a kernel panic and 1 MiB of session text after each prompt left the result unchanged. Empty and incomplete logs showed no success message. Tests also covered a prompt exactly at the limit, excess input, missing files, directories, FIFOs and symlinks.
+
+We checked each report at 680 × 680, 640 × 480 and 380 × 350 in both languages, starting once in each locale. All five fit at 680 × 680. In the smaller windows the heading and instructions stayed in view and Page Down reached the final note. The [AT-SPI check](#installer-accessibility) now verifies 27 announcements, including the English emergency warning on opening and its Persian translation after **Ctrl+L**. The focus stayed on **Close**. A later log write produced no announcement. These tests cover the host UI; screen-reader speech and the guest’s accessibility remain unverified.
+
 ### Local console login
 
 **A serial prompt masked a missing local login.** On the recovered VM, `serial-getty@ttyS0.service` was active and enabled at runtime. The [systemd generator](https://github.com/systemd/systemd/blob/v262/man/systemd-getty-generator.xml) can provide this from `console=ttyS0`. `getty@tty1.service` was installed but inactive and disabled. Fedora’s `90-default.preset` enables `kmsconvt@.service` and disables `getty@.service`. The 494-package VM has no `kmsconvt@tty1.service`, `autovt@tty2.service` or display manager. The guest’s preset, system manager configuration, getty target and both getty templates matched signed `redhat-systemd-presets-common-102-3.fc45` and `systemd-262-3.fc45` file digests.

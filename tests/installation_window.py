@@ -46,6 +46,25 @@ def exercise(mode, work):
     def drive():
         try:
             window, = [w for w in QGuiApplication.topLevelWindows() if isinstance(w, QQuickWindow)]
+            if mode == 'boot':
+                assert window.title() == 'Korsi · Boot report'
+                assert not window.findChild(QFileSystemWatcher)
+                assert window.activeFocusItem().objectName() == 'boot-close'
+                heading = window.findChild(QObject, 'boot-heading')
+                assert heading.property('text') == 'Emergency mode recorded'
+                assert window.findChild(QObject, 'boot-prompt').property('text') == 'Login prompt: seen'
+                assert 'private' not in heading.property('message')
+                window.resize(380, 350)
+                QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                assert heading.property('text') == 'حالت اضطراری ثبت شد'
+                assert window.findChild(QObject, 'boot-timeouts').property('text').endswith('۱')
+                pane = window.findChild(QObject, 'boot-content')
+                QTest.keyClick(window, Qt.Key_PageDown)
+                assert pane.property('contentY') > 0
+                QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                assert pane.property('contentY') == 0
+                QTest.keyClick(window, Qt.Key_Escape)
+                return
             if mode in ('guide', 'steps'):
                 assert window.property('phase') == mode
                 assert window.property('standaloneGuide') == (mode == 'guide')
@@ -226,6 +245,16 @@ def exercise(mode, work):
             return code
 
     with patch.object(installer, 'qmp', monitor), patch('PySide6.QtGui.QGuiApplication', Host):
+        if mode == 'boot':
+            snapshot = (b'[ TIME ] Timed out waiting for device private.\r\nYou are in emergency mode.\r\n'
+                        b'private-host login: private-user\r\nKernel panic - not syncing: private session\n')
+            log.write_bytes(snapshot)
+            with patch('PySide6.QtCore.QFileSystemWatcher', side_effect=AssertionError('Unexpected watcher')), \
+                    patch.object(installer, 'console', side_effect=AssertionError('Unexpected console')):
+                assert review.show_boot(log)
+            assert not probes and log.read_bytes() == snapshot and list(work.iterdir()) == [log]
+            print('Installation window: boot report passed')
+            return
         if mode in ('guide', 'steps'):
             with patch('PySide6.QtCore.QFileSystemWatcher', side_effect=AssertionError('Unexpected watcher')), \
                     patch.object(installer, 'console', side_effect=AssertionError('Unexpected console')):
@@ -271,7 +300,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'stopped', 'progress', 'guide', 'steps'):
+        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'stopped', 'progress', 'guide', 'steps', 'boot'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

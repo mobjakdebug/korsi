@@ -1,11 +1,14 @@
-"""Optional Qt host for the VM review, progress monitor and offline guides."""
+"""Optional Qt host for the VM review, progress monitor, offline guides and boot report."""
 import os
 from pathlib import Path
+import stat
 import sys
 
 
 def open_window(scene, properties):
     if not any(os.environ.get(key) for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'QT_QPA_PLATFORM')):
+        if scene == 'BootReport.qml':
+            raise RuntimeError('Use a graphical terminal or run python3 -B iso/vm_test.py boot-report LOG')
         raise RuntimeError('Use a graphical terminal or omit --forma')
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
@@ -92,11 +95,48 @@ def offline_guide(*, installation=False):
     return app.exec() == 0
 
 
+def boot_snapshot(path):
+    """Read one regular log through the first prompt. Only the CLI summary reaches Qt."""
+    from vm_test import boot_report
+
+    def lines(stream):
+        # A saved log can also contain a long session after login. Bound the
+        # startup input without requiring the rest of the file to fit in memory.
+        remaining = 1024 * 1024
+        while remaining and (line := stream.readline(remaining)):
+            remaining -= len(line)
+            yield line
+        # The prompt may end at the limit, with console input on that same
+        # line. Only check for overflow if the parser still needs more input.
+        if not remaining and stream.read(1):
+            raise ValueError('Boot log exceeds 1 MiB before the first serial login prompt')
+
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError('Choose a regular boot log file')
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('Choose a regular boot log file')
+        return boot_report(lines(stream))
+
+
+def show_boot(path):
+    app, engine, window = open_window('BootReport.qml', {'report': boot_snapshot(path)})
+    return app.exec() == 0
+
+
 if __name__ == '__main__':
-    if sys.argv[1:] not in ([], ['--first-login'], ['--install-guide']) or os.geteuid() == 0:
-        sys.exit('Run python3 -IB iso/review.py [--first-login | --install-guide] as a regular user.')
+    boot = len(sys.argv) == 3 and sys.argv[1] == '--boot-report'
+    if os.geteuid() == 0 or (not boot and sys.argv[1:] not in ([], ['--first-login'], ['--install-guide'])):
+        sys.exit('Run python3 -IB iso/review.py [--first-login | --install-guide | --boot-report LOG] as a regular user.')
     try:
-        ok = offline_guide(installation=sys.argv[1] == '--install-guide') if sys.argv[1:] else show('aurora', None)
+        if boot:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))  # Isolated Python omits the script directory.
+            ok = show_boot(Path(sys.argv[2]))
+        else:
+            ok = offline_guide(installation=sys.argv[1] == '--install-guide') if sys.argv[1:] else show('aurora', None)
         sys.exit(0 if ok else 1)
-    except (ImportError, RuntimeError) as error:
-        sys.exit(f'Cannot open the installation preview: {error}')
+    except OSError:
+        sys.exit('Could not read the selected file. Check that it exists and is readable.')
+    except (ImportError, RuntimeError, ValueError) as error:
+        subject = 'boot report' if boot else 'installation preview'
+        sys.exit(f'Cannot open the {subject}: {error}')
