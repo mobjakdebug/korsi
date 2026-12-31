@@ -153,23 +153,53 @@ def first_boot(expected, sysfs=Path('/sys')):
 
 
 def check_services():
-    """Check both the installed unit files and the system manager's current state."""
+    """Check unit files, current state and firewalld's system bus registration."""
     expected = {'getty@tty1.service': ('enabled', 'active', 'running'),
-                'dnf-makecache.timer': ('disabled', 'inactive', 'dead')}
+                'dnf-makecache.timer': ('disabled', 'inactive', 'dead'),
+                'firewalld.service': ('enabled', 'active', 'running')}
     report = sp.check_output(['/usr/bin/systemctl', '--system', '--no-pager', 'show',
-                              '--property=Id,LoadState,ActiveState,SubState,UnitFileState', *expected],
+                              '--property=Id,LoadState,ActiveState,SubState,UnitFileState,MainPID', *expected],
                              env={'LC_ALL': 'C'}, text=True, timeout=30)
     # systemctl can return success for a missing unit. Match complete records,
     # allowing field and unit reordering but never duplicate or missing fields.
-    records = [sorted(block.splitlines()) for block in report.removesuffix('\n').split('\n\n')]
+    records = {}
+    for block in report.removesuffix('\n').split('\n\n'):
+        lines = block.splitlines()
+        record = dict(line.split('=', 1) for line in lines)
+        name = record.get('Id')
+        if name not in expected or name in records or len(record) != len(lines):
+            raise ValueError('Unexpected or duplicate systemd service record')
+        records[name] = record
+    pids = {}
     for name, (installed, active, sub) in expected.items():
-        fields = sorted([f'Id={name}', 'LoadState=loaded', f'UnitFileState={installed}',
-                         f'ActiveState={active}', f'SubState={sub}'])
-        if records.count(fields) != 1:
+        fields = records.get(name, {})
+        if name.endswith('.service'):
+            pid = fields.pop('MainPID', '')
+            # The two lab services have separate processes, below Linux's x86-64 PID limit.
+            if not re.fullmatch(r'[1-9][0-9]{0,6}', pid) or not 1 < int(pid) < 2**22 or pid in pids.values():
+                raise ValueError(f'Expected a distinct running process for {name}')
+            pids[name] = pid
+        if fields != dict(Id=name, LoadState='loaded', UnitFileState=installed, ActiveState=active, SubState=sub):
             raise ValueError(f'Expected {name} to be loaded, {installed}, {active}, {sub}')
-    if len(records) != len(expected):
-        raise ValueError('Unexpected extra systemd unit')
-    return {name: ', '.join(state) for name, state in expected.items()}
+    check_firewall_owner(pids['firewalld.service'])
+    result = {name: ', '.join(state) for name, state in expected.items()}
+    result['firewalld.service'] += ', owns bus name'
+    return result
+
+
+def check_firewall_owner(pid):
+    """Ask the bus itself. Reading firewalld's state property can prompt via polkit."""
+    bus = 'org.freedesktop.DBus'
+    try:
+        reply = sp.check_output([
+            '/usr/bin/busctl', '--system', '--no-pager', '--auto-start=no', '--allow-interactive-authorization=no',
+            '--timeout=15s', 'call', bus, '/org/freedesktop/DBus', bus,
+            'GetConnectionUnixProcessID', 's', 'org.fedoraproject.FirewallD1'],
+            env={'LC_ALL': 'C'}, stdin=sp.DEVNULL, stderr=sp.PIPE, timeout=20)
+    except (OSError, sp.SubprocessError) as error:
+        raise ValueError('Could not verify firewalld on the system bus. Repeat the check after startup.') from error
+    if reply != f'u {pid}\n'.encode():
+        raise ValueError('Expected the firewalld service process to own its system bus name')
 
 
 def boot_timing():
@@ -398,7 +428,7 @@ def main():
     mode.add_argument('--boot-timing', action='store_true', help='show the last systemd transitions for lab boot units')
     mode.add_argument('--first-boot', metavar='SHA256', help='check the lab guest against the host packages.txt digest')
     parser.add_argument('--check-services', action='store_true',
-                        help='after --first-boot, require a running tty1 login and disabled DNF metadata timer')
+                        help='after --first-boot, require tty1 and firewalld running and the DNF metadata timer disabled')
     parser.add_argument('--check-recovery', action='store_true',
                         help='after --first-boot, test design and dock recovery in a temporary home')
     parser.add_argument('--pid', type=int, action='append', default=[], help='process to sample (repeatable)')

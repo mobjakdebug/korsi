@@ -86,6 +86,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 پس از راه‌اندازی از روی دیسک، برای دیدن [گزارش راه‌اندازی](#check-a-boot-log) روی میزبان دستور `.venv/bin/python -IB iso/review.py --boot-report "$work/boot.serial.log"` را اجرا کنید. اگر [حالت اضطراری](../docs/images/boot-emergency-fa.webp) ثبت شده است، حتی اگر بعداً درخواست ورود دیدید، گزارش را برای بررسی نگه دارید. نمایشگر ماشین مجازی را هم جداگانه بررسی کنید. برای به‌روزرسانی گزارش، پنجره را ببندید و دوباره باز کنید.
 
+در نصب آزمایشی تازه، پیش از تغییر سرویس‌ها، [آزمون پس از ورود](#measure-the-installed-guest) را با گزینهٔ `--check-services` و بدون `sudo` اجرا کنید. این آزمون فعال بودن سرویس ورود محلی روی `tty1`، غیرفعال بودن زمان‌سنج دریافت اطلاعات مخازن و ثبت سرویس `firewalld` در گذرگاه سیستم را بررسی می‌کند. اگر سرویس هنوز ثبت نشده است، پس از پایان راه‌اندازی آزمون را تکرار کنید. این بررسی به شبکه وصل نمی‌شود و درستی قوانین دیوارهٔ آتش را تأیید نمی‌کند.
+
 برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
 
 پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
@@ -662,13 +664,15 @@ It requires Fedora’s `root` and `home` Btrfs subvolumes mounted at `/` and `/h
 
 **Leave the second disk unmounted.** The `preservation` result checks the [unselected disk](../docs/testing.md#unselected-disk-after-login), its single `KORSI_KEEP` ext4 partition and the current boot’s write and discard counters. It reads sysfs, udev and mount information. If a check fails, keep both disk images and the boot log for inspection. A busy disk can include a pending read. The host still checks the entire second disk against its original hash after shutdown.
 
-**New installation policy.** For a trial with the revised Kickstarts, check both services before making any manual changes:
+**New installation policy.** For a trial with the revised Kickstarts, check the services as the local administrator before making any manual changes:
 
 ```sh
 python3 -IB "$lab/measure.py" --first-boot "$inventory" --check-services
 ```
 
-This reads the system manager after the first-boot checks. It requires a persistently enabled and running `getty@tty1.service` and a disabled, inactive `dnf-makecache.timer`. It changes neither. The [original guest](../docs/testing.md#checking-services-after-login) still uses Fedora’s enabled timer. Omit this option when checking that installation or after opting into scheduled refresh. Verify the actual login prompt and [startup log](#check-a-boot-log) separately.
+After the first-boot checks, the sampler requires both `getty@tty1.service` and `firewalld.service` to be persistently enabled and running. It also requires `dnf-makecache.timer` to be disabled and inactive. The [original guest](../docs/testing.md#checking-services-after-login) still uses Fedora’s enabled timer. Omit this option on that installation or after opting into scheduled refresh.
+
+`owns bus name` means the system bus identified the same [firewalld process](../docs/testing.md#firewalld-after-login) as systemd. If registration is still pending, repeat the check after startup without restarting services. The check requires no network or password prompt. It cannot confirm daemon health or filtering rules. Verify the actual login prompt and [startup log](#check-a-boot-log) separately.
 
 **Optional recovery test.** Add `--check-recovery` to either `--first-boot` command above. After all requested read-only checks succeed, the installed Korsi tools create a sample design, a named copy and a dock pin in a separate temporary home. The test simulates three truncated files there, restores all three and compares the results and backups before removing the temporary home. It leaves your own settings alone. This checks application settings; system or bootloader recovery needs separate testing.
 

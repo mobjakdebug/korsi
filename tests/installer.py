@@ -180,6 +180,7 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual([line for line in config if line.startswith('services ')],
                              ['services --enabled=getty@tty1.service --disabled=dnf-makecache.timer'])
             self.assertEqual([line for line in config if line.startswith('selinux ')], ['selinux --enforcing'])
+            self.assertEqual([line for line in config if line.startswith('firewall ')], ['firewall --enabled'])
             self.assertIn('rootpw --lock', config)
             self.assertNotIn('autologin', variant)
         self.assertLess(forma.index('KORSI_MEDIA_VERIFIED'), forma.index('KORSI_PLANNER_STARTED'))
@@ -3365,23 +3366,39 @@ systemctl() {
             first.assert_not_called()
             recovery.assert_not_called()
 
-    def test_new_install_requires_persistent_tty1_and_inactive_disabled_timer(self):
-        tty = 'Id=getty@tty1.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled'
+    def test_new_install_requires_persistent_tty1_firewalld_and_inactive_disabled_timer(self):
+        tty = ('Id=getty@tty1.service\nLoadState=loaded\nActiveState=active\n'
+               'SubState=running\nUnitFileState=enabled\nMainPID=537')
         timer = 'Id=dnf-makecache.timer\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=disabled'
-        report = tty + '\n\n' + timer + '\n'
-        with patch.object(measure.sp, 'check_output', return_value=report) as show:
+        firewall = tty.replace('getty@tty1', 'firewalld').replace('537', '743')
+        report = '\n\n'.join((tty, timer, firewall)) + '\n'
+        with patch.object(measure.sp, 'check_output', return_value=report) as show, \
+                patch.object(measure, 'check_firewall_owner') as owner:
             result = measure.check_services()
+            owner.assert_called_once_with('743')
             self.assertEqual(result, {'getty@tty1.service': 'enabled, active, running',
-                                      'dnf-makecache.timer': 'disabled, inactive, dead'})
+                                      'dnf-makecache.timer': 'disabled, inactive, dead',
+                                      'firewalld.service': 'enabled, active, running, owns bus name'})
             command = show.call_args.args[0]
             self.assertEqual(command, ['/usr/bin/systemctl', '--system', '--no-pager', 'show',
-                                       '--property=Id,LoadState,ActiveState,SubState,UnitFileState',
-                                       'getty@tty1.service', 'dnf-makecache.timer'])
+                                       '--property=Id,LoadState,ActiveState,SubState,UnitFileState,MainPID',
+                                       'getty@tty1.service', 'dnf-makecache.timer', 'firewalld.service'])
             self.assertEqual(show.call_args.kwargs['env']['LC_ALL'], 'C')
             self.assertGreater(show.call_args.kwargs['timeout'], 0)
-            show.return_value = timer + '\n\n' + '\n'.join(reversed(tty.splitlines())) + '\n'
+            show.return_value = firewall + '\n\n' + timer + '\n\n' + '\n'.join(reversed(tty.splitlines())) + '\n'
             self.assertEqual(measure.check_services(), result)
+            owner.side_effect = ValueError('unregistered firewalld')
+            with self.assertRaisesRegex(ValueError, 'unregistered firewalld'):
+                measure.check_services()
+            owner.reset_mock()
             for wrong in ('', tty, timer, report + '\n' + tty, report.replace(tty, timer),
+                          tty + '\n\n' + timer + '\n', report.replace(firewall, tty),
+                          report.replace('\nMainPID=743', ''), report.replace(timer, timer + '\nMainPID=998'),
+                          *(report.replace('743', pid) for pid in ('', '0', '1', '0743', '537', '4194304',
+                                                                  '۷۴۳', '743\nMainPID=743', '743\nExtra=1')),
+                          report.replace(firewall, firewall.replace('running', 'exited')),
+                          report.replace(firewall, firewall.replace('enabled', 'enabled-runtime')),
+                          report.replace(firewall, firewall.replace('active', 'failed')),
                           report.replace('running', 'exited'), report.replace('tty1', 'tty2'),
                           report.replace('=active', '=inactive'), report.replace('=inactive', '=active'),
                           report.replace('=enabled', '=enabled-runtime'), report.replace('dead', 'waiting'),
@@ -3394,6 +3411,32 @@ systemctl() {
             show.side_effect = sp.CalledProcessError(1, command, output=report)
             with self.assertRaises(sp.CalledProcessError):
                 measure.check_services()
+            owner.assert_not_called()
+
+    def test_firewall_registration_queries_only_the_bus_without_activation_or_prompts(self):
+        with patch.object(measure.sp, 'check_output', return_value=b'u 743\n') as call:
+            measure.check_firewall_owner('743')
+            call.assert_called_once_with([
+                '/usr/bin/busctl', '--system', '--no-pager', '--auto-start=no', '--allow-interactive-authorization=no',
+                '--timeout=15s', 'call', 'org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                'GetConnectionUnixProcessID', 's', 'org.fedoraproject.FirewallD1'],
+                env={'LC_ALL': 'C'}, stdin=sp.DEVNULL, stderr=sp.PIPE, timeout=20)
+
+    def test_firewall_registration_rejects_different_owners_and_incomplete_or_ambiguous_replies(self):
+        with patch.object(measure.sp, 'check_output') as call:
+            for reply in (b'', b'u 0\n', b'u 537\n', b'u 7430\n', b's "743"\n', b'u 743', b'u 743\n' * 2,
+                          b'u 743\nprivate\n', b'\xff'):
+                call.return_value = reply
+                with self.subTest(reply=reply):
+                    with self.assertRaisesRegex(ValueError, 'firewalld') as error:
+                        measure.check_firewall_owner('743')
+                    self.assertNotIn('private', str(error.exception))
+                    self.assertNotIn('743', str(error.exception))
+            for failure in (sp.CalledProcessError(1, ['busctl'], output=b'u 743\n'),
+                            sp.TimeoutExpired(['busctl'], 20), FileNotFoundError()):
+                call.side_effect = failure
+                with self.subTest(failure=failure), self.assertRaisesRegex(ValueError, 'firewalld'):
+                    measure.check_firewall_owner('743')
 
     def test_service_check_is_optional_after_inventory_and_before_recovery(self):
         with patch.object(measure, 'first_boot', return_value={'uefi': True}) as boot, \
