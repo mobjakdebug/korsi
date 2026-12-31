@@ -1,6 +1,7 @@
 """Run the read-only Forma storage planner in Fedora 45's installer environment."""
 import argparse
 from contextlib import closing
+from enum import IntEnum
 import hashlib
 import json
 import os
@@ -34,8 +35,35 @@ REVIEWED = 42
 PLANNER = '/run/install/repo/planner/guest.py'
 
 
-def require(condition, message):
+class ReviewIssue(IntEnum):
+    """Fixed failure categories for the optional console session. Never return REVIEWED here."""
+    ACCOUNT = 60
+    DISPLAY = 61
+    CONSOLE = 62
+    OFFLINE = 63
+    MEDIA = 64
+    PROBE = 65
+    TARGET = 66
+    PRESERVATION = 67
+    CHANGED = 68
+    WRITES = 69
+    RUNTIME = 70
+    COMPOSITOR = 71
+    PACKAGES = 72
+    WINDOW = 73
+    DRAFT = 74
+
+
+class ReviewError(ValueError):
+    def __init__(self, issue, message):
+        super().__init__(message)
+        self.issue = issue
+
+
+def require(condition, message, issue=None):
     if not condition:
+        if issue is not None:
+            raise ReviewError(issue, message)
         raise ValueError(message)
 
 
@@ -120,31 +148,42 @@ def lab_disks(data):
     disks = {item['name']: item for item in rows if item['type'] == 'disk'}
     require(set(disks) == {'vda', 'vdb'} and sum(item['type'] == 'disk' for item in rows) == 2
             and all(item['type'] in ('disk', 'loop', 'rom', 'zram') for item in rows),
-            'Expected exactly the two test disks')
+            'Expected exactly the two test disks', ReviewIssue.PROBE)
     target, keep = disks['vda'], disks['vdb']
     require(target['serial'] == 'KORSI-INSTALL' and target['size'] == 20 * 1024**3
             and not target.get('children') and all(target[k] is None for k in ('pttype', 'fstype', 'uuid', 'ptuuid', 'label')),
-            'Expected the unpartitioned test target')
+            'Expected the unpartitioned test target', ReviewIssue.TARGET)
     require(keep['serial'] == 'KORSI-KEEP' and keep['size'] == 512 * 1024**2 and keep['pttype'] == 'gpt'
-            and keep['fstype'] is None and len(keep['children']) == 1, 'Expected the preservation disk')
+            and keep['fstype'] is None and len(keep.get('children', [])) == 1,
+            'Expected the preservation disk', ReviewIssue.PRESERVATION)
     part, = keep['children']
     require(part['name'] == 'vdb1' and part['type'] == 'part' and part['size'] == 256 * 1024**2
             and part['fstype'] == 'ext4' and part['label'] == 'KORSI_KEEP' and not part.get('children'),
-            'Expected the preservation filesystem')
+            'Expected the preservation filesystem', ReviewIssue.PRESERVATION)
     for item in (target, keep, part):
-        require(item['ro'] is False and item['mountpoints'] in ([], [None]), 'Unexpected disk access or mount')
+        require(item['ro'] is False and item['mountpoints'] in ([], [None]), 'Unexpected disk access or mount',
+                ReviewIssue.PROBE)
     require(all(type(d['disk-seq']) is int and d['disk-seq'] > 0 for d in (target, keep))
-            and target['disk-seq'] != keep['disk-seq'], 'Expected distinct lab disk identities')
+            and target['disk-seq'] != keep['disk-seq'], 'Expected distinct lab disk identities', ReviewIssue.CHANGED)
     return target, keep
 
 
 def inspect(sysfs=Path('/sys')):
+    try:
+        return _probe(sysfs)
+    except ReviewError:
+        raise
+    except (OSError, KeyError, TypeError, ValueError, sp.SubprocessError) as error:
+        raise ReviewError(ReviewIssue.PROBE, 'Cannot inspect the test disks') from error
+
+
+def _probe(sysfs):
     require((sysfs / 'firmware/efi').is_dir() and {p.name for p in (sysfs / 'class/net').iterdir()} == {'lo'},
-            'Expected the offline UEFI test VM')
+            'Expected the offline UEFI test VM', ReviewIssue.OFFLINE)
     mount = sp.check_output(['/usr/bin/findmnt', '--noheadings', '--raw', '--output', 'FSTYPE,OPTIONS',
                              '--mountpoint', '/run/install/repo'], text=True, timeout=15)
     filesystem, options = mount.split()
-    require(filesystem == 'iso9660' and 'ro' in options.split(','), 'Expected a read-only installer ISO')
+    require(filesystem == 'iso9660' and 'ro' in options.split(','), 'Expected a read-only installer ISO', ReviewIssue.MEDIA)
     columns = 'NAME,TYPE,SERIAL,SIZE,RO,PTTYPE,FSTYPE,LABEL,MOUNTPOINTS,MAJ:MIN,DISK-SEQ,UUID,PTUUID'
     raw = sp.check_output(['/usr/bin/lsblk', '--json', '--bytes', '--tree', '--properties-by', 'udev',
                            '--output', columns], timeout=15)
@@ -152,10 +191,10 @@ def inspect(sysfs=Path('/sys')):
     for disk in disks:
         block = sysfs / 'block' / disk['name']
         require((block / 'serial').read_text().strip() == disk['serial']
-                and int((block / 'diskseq').read_text()) == disk['disk-seq'], 'The test disks changed')
+                and int((block / 'diskseq').read_text()) == disk['disk-seq'], 'The test disks changed', ReviewIssue.CHANGED)
         stats = (block / 'stat').read_text().split()
         require(len(stats) >= 15 and all(int(stats[i]) == 0 for i in (4, 6, 11, 13)),
-                'Unexpected disk writes or discards')
+                'Unexpected disk writes or discards', ReviewIssue.WRITES)
     return disks
 
 
@@ -166,11 +205,14 @@ def draft(sample):
 
 def kiosk(sample):
     """Run the planner as install-user. Fedora's session helper owns the VT and PAM session."""
-    user = pwd.getpwnam('install-user')
+    try:
+        user = pwd.getpwnam('install-user')
+    except KeyError as error:
+        raise ReviewError(ReviewIssue.ACCOUNT, 'Missing installer user') from error
     require(user.pw_uid == user.pw_gid == 1001 and os.getresuid() == (1001,) * 3 and os.getresgid() == (1001,) * 3
-            and 0 not in os.getgroups(), 'Expected the unprivileged installer user')
+            and 0 not in os.getgroups(), 'Expected the unprivileged installer user', ReviewIssue.ACCOUNT)
     require(not any(os.environ.get(name) for name in ('WAYLAND_DISPLAY', 'DISPLAY', 'WAYLAND_SOCKET')),
-            'Start the planner from a separate installer session')
+            'Start the planner from a separate installer session', ReviewIssue.DISPLAY)
     # Use the same compositor and entry point for the isolated sample test.
     # Only the test namespace has no sysfs and a private substitute for the system bus.
     if sample:
@@ -179,14 +221,18 @@ def kiosk(sample):
         flags = ['--headless', '--virtual-monitor=1024x768']
         runtime_dir = '/tmp/runtime'
     else:
-        require(os.ttyname(0) == '/dev/tty6' and Path(__file__).resolve() == Path(PLANNER),
-                'Expected the installer ISO and virtual console 6')
+        try:
+            terminal = os.ttyname(0)
+        except OSError as error:
+            raise ReviewError(ReviewIssue.CONSOLE, 'Missing installer terminal') from error
+        require(terminal == '/dev/tty6' and Path(__file__).resolve() == Path(PLANNER),
+                'Expected the installer ISO and virtual console 6', ReviewIssue.CONSOLE)
         before = inspect()
         flags = ['--enable-vt-switch']
         runtime_dir = '/run/user/1001'
     directory = Path(runtime_dir).lstat()
     require(stat.S_ISDIR(directory.st_mode) and directory.st_uid == user.pw_uid and not directory.st_mode & 0o077,
-            'Expected a private runtime directory for install-user')
+            'Expected a private runtime directory for install-user', ReviewIssue.RUNTIME)
     with tempfile.TemporaryDirectory(prefix='kiosk-', dir=runtime_dir) as tmp:
         env = {'HOME': tmp, 'PATH': '/usr/bin:/usr/sbin', 'LC_ALL': 'C.UTF-8', 'XDG_RUNTIME_DIR': tmp,
                'XDG_CONFIG_DIRS': '/usr/share/anaconda', 'XDG_DATA_DIRS': '/usr/share/anaconda/window-manager:/usr/share',
@@ -204,11 +250,11 @@ def kiosk(sample):
     # review returns a draft. Do not send the draft to the installer journal.
     if not result.stdout:
         return None
-    require(result.stdout == json.dumps(draft(sample), sort_keys=True) + '\n', 'Unexpected planner output')
+    require(result.stdout == json.dumps(draft(sample), sort_keys=True) + '\n', 'Unexpected planner output', ReviewIssue.DRAFT)
     if sample:
         print(result.stdout, end='')
         return None
-    require(inspect() == before, 'The VM disks changed during the session')
+    require(inspect() == before, 'The VM disks changed during the session', ReviewIssue.CHANGED)
     return REVIEWED
 
 
@@ -227,9 +273,23 @@ def review(work, sample):
                   stdin=sp.DEVNULL, stdout=sys.stderr).returncode
     if code == 0:
         return None
-    require(code == REVIEWED, 'The planner closed unexpectedly')
-    require(sample or inspect() == before, 'The VM disks changed during review')
+    require(code == REVIEWED, 'The planner closed unexpectedly', ReviewIssue.WINDOW)
+    require(sample or inspect() == before, 'The VM disks changed during review', ReviewIssue.CHANGED)
     return draft(sample)
+
+
+def session_issue(error):
+    if isinstance(error, ReviewError):
+        return error.issue
+    if isinstance(error, sp.CalledProcessError):
+        # GNOME Kiosk collapses nonzero child exits to failure. The private
+        # stdout pipe can carry a fixed error tag instead of a draft. Only
+        # inspect it on failure; never relay arbitrary text or exit codes.
+        for issue in ReviewIssue:
+            if error.stdout == f'error:{issue.name}\n':
+                return issue
+        return ReviewIssue.COMPOSITOR
+    return ReviewIssue.RUNTIME
 
 
 def main():
@@ -240,12 +300,12 @@ def main():
     parser.add_argument('--kiosk', action='store_true', help='start GNOME Kiosk in the dedicated installer session')
     args = parser.parse_args()
     if os.geteuid() == 0:
-        parser.exit(1, 'Run the planner as an unprivileged user.\n')
+        parser.exit(ReviewIssue.ACCOUNT if args.lab and args.kiosk else 1, 'Run the planner as an unprivileged user.\n')
     if args.kiosk:
         try:
             return kiosk(args.sample)
         except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError) as error:
-            parser.exit(1, f'Cannot start the planner session: {error}\n')
+            parser.exit(1 if args.sample else session_issue(error), f'Cannot start the planner session: {error}\n')
     if not os.environ.get('WAYLAND_DISPLAY') or not os.environ.get('XDG_RUNTIME_DIR'):
         parser.exit(1, 'Use an unprivileged Wayland session inside the Fedora 45 installer runtime.\n')
     try:
@@ -265,6 +325,9 @@ def main():
         if result:
             print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError, rpm.error, sp.SubprocessError) as error:
+        if args.lab and os.environ.get('KORSI_CONSOLE') == '1':
+            issue = error.issue if isinstance(error, ReviewError) else ReviewIssue.PACKAGES
+            print(f'error:{issue.name}', flush=True)
         parser.exit(1, f'Cannot review the storage plan: {error}\n')
 
 

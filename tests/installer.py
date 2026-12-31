@@ -169,18 +169,38 @@ class InstallerTest(unittest.TestCase):
         body = body.replace('/dev/console', '/dev/null').replace('/proc/self/loginuid', 'loginuid')
         body = body.replace('/usr/bin/systemd-run', 'unit').replace('/usr/libexec/anaconda/run-in-new-session', 'session')
         functions = ('unit() { echo unit; shift 4; "$@"; }\n'
-                     'session() { echo session; return "$result"; }\n')
+                     'session() { echo session; [[ ! -v WAYLAND_DISPLAY && ! -v DISPLAY && ! -v XAUTHORITY ]] '
+                     '|| return 99; return "$result"; }\n')
+        # Anaconda 45.30 sets these even in text mode, before running %pre.
+        env = dict(os.environ, WAYLAND_DISPLAY='wl-sysinstall-0', DISPLAY=':1', XAUTHORITY='/root/.Xauthority')
         for uid in (4294967295, 1000):
             (self.work / 'loginuid').write_text(str(uid))
-            for status in (0, 1, 41, guest.REVIEWED, 127):
+            for status in (guest.REVIEWED, 0, 1, 41, 61, 69, 127, 255):
                 run = sp.run(['bash', '-c', f'result={status}\n' + functions + body], cwd=self.work,
-                             text=True, capture_output=True, timeout=5)
+                             env=env, text=True, capture_output=True, timeout=5)
                 lines = run.stdout.splitlines()
                 self.assertEqual('unit' in lines, uid == 1000)
                 self.assertEqual(lines.count('session'), 1)
                 self.assertEqual(run.returncode == 0, status == guest.REVIEWED)
                 self.assertEqual('KORSI_PLANNER_STOPPED' in lines, status != guest.REVIEWED)
                 self.assertEqual(installer.PLANNER_REVIEWED.decode() in lines, status == guest.REVIEWED)
+                records = [line for line in lines if line.startswith('KORSI_PLANNER_')]
+                self.assertEqual(records[1:], ['KORSI_PLANNER_REVIEWED'] if status == guest.REVIEWED else
+                                 [f'KORSI_PLANNER_EXIT={status}', 'KORSI_PLANNER_STOPPED'])
+
+    def test_planner_kickstart_removes_only_anacondas_default_display_pair(self):
+        body = (image.HERE / 'planner.ks').read_text().split('\n', 1)[1].split('%end')[0]
+        body = body.replace('/dev/console', '/dev/null').replace('$(< /proc/self/loginuid)', '4294967295')
+        body = body.replace('/usr/libexec/anaconda/run-in-new-session', 'session')
+        stub = ('session() { [[ -z ${WAYLAND_DISPLAY-}${DISPLAY-}${WAYLAND_SOCKET-} ]] || return 61; return 42; }\n')
+        for wayland, x11, socket in [('wl-sysinstall-0', ':1', ''), ('', '', ''), ('host', ':1', ''),
+                                     ('wl-sysinstall-0', ':0', ''), ('wl-sysinstall-0', ':1', '9')]:
+            env = {'PATH': os.environ['PATH'], 'WAYLAND_DISPLAY': wayland, 'DISPLAY': x11, 'WAYLAND_SOCKET': socket}
+            run = sp.run(['bash', '-c', stub + body], cwd=self.work, env=env, text=True, capture_output=True, timeout=5)
+            ok = not socket and (wayland, x11) in (('', ''), ('wl-sysinstall-0', ':1'))
+            self.assertEqual(run.returncode == 0, ok)
+            self.assertEqual('KORSI_PLANNER_EXIT=61\n' in run.stdout, not ok)
+            self.assertNotIn('host', run.stdout)
 
     def test_planner_extracts_only_known_regular_members_to_private_relative_paths(self):
         self.assertEqual(guest.destination('/usr/lib64/libQt6Core.so.6.11.2'), 'lib/libQt6Core.so.6')
@@ -275,6 +295,30 @@ class InstallerTest(unittest.TestCase):
             env = run.call_args.kwargs['env']
             self.assertEqual(env['DBUS_SYSTEM_BUS_ADDRESS'], 'private')
             self.assertNotIn('KORSI_CONSOLE', env)
+
+    def test_planner_reports_only_known_failures_and_never_promotes_a_child_exit(self):
+        issue = guest.ReviewIssue
+        self.assertFalse({0, guest.REVIEWED}.intersection(issue))
+        for kind in issue:
+            self.assertEqual(guest.session_issue(guest.ReviewError(kind, 'private text')), kind)
+            failure = sp.CalledProcessError(1, 'gnome-kiosk', output=f'error:{kind.name}\n')
+            self.assertEqual(guest.session_issue(failure), kind)
+        for text in ('', None, 'error:42\n', 'error:REVIEWED\n', 'error:ACCOUNT', 'error:ACCOUNT\nprivate text',
+                     'error:PROBE\nerror:ACCOUNT\n', json.dumps(guest.draft(False), sort_keys=True) + '\n'):
+            failure = sp.CalledProcessError(guest.REVIEWED, 'gnome-kiosk', output=text)
+            self.assertEqual(guest.session_issue(failure), issue.COMPOSITOR)
+        with self.kiosk_user() as (run, inspect, _, _), patch.object(os, 'geteuid', return_value=1001), \
+                patch('sys.argv', ['guest.py', '--lab', '--kiosk']), patch('sys.stderr', new=StringIO()), \
+                patch('sys.stdout', new=StringIO()) as out:
+            for override, expected in ((patch.dict(os.environ, DISPLAY=':1'), issue.DISPLAY),
+                                       (patch.object(os, 'ttyname', side_effect=OSError()), issue.CONSOLE),
+                                       (patch.object(os, 'getgroups', return_value=[0]), issue.ACCOUNT)):
+                with override, self.assertRaises(SystemExit) as error:
+                    guest.main()
+                self.assertEqual(error.exception.code, expected)
+            inspect.assert_not_called()
+            run.assert_not_called()
+            self.assertEqual(out.getvalue(), '')
 
     def test_console_kiosk_only_returns_reviewed_for_an_exact_unapplied_lab_plan(self):
         plan = json.dumps(guest.draft(False), sort_keys=True) + '\n'
@@ -1977,6 +2021,12 @@ systemctl() {
             with self.assertRaisesRegex(ValueError, 'cancelled or failed'):
                 run(installer.PLANNER_STOPPED, stop=False)
             self.assertEqual(actions, ['stop', 'query-blockstats', 'quit'])
+            with self.assertRaisesRegex(ValueError, 'preservation.*Both disks unchanged'):
+                run(b'KORSI_PLANNER_EXIT=67\n' + installer.PLANNER_STOPPED)
+            self.assertEqual(actions, ['stop', 'query-blockstats', 'quit'])
+            with self.assertRaisesRegex(ValueError, 'Forma'):
+                run(b'KORSI_PLANNER_EXIT=42\n' + installer.PLANNER_STOPPED)
+            self.assertEqual(actions, ['stop', 'query-blockstats', 'quit'])
             values['other']['unmap_bytes'] = 1
             with self.assertRaisesRegex(ValueError, 'writes or discards'):
                 run(installer.PLANNER_REVIEWED)
@@ -2049,6 +2099,49 @@ systemctl() {
             log.write_bytes(bad)
             with self.assertRaises(ValueError):
                 installer.installer_startup(self.work)
+
+    def test_review_diagnostic_requires_one_exit_then_stop_and_cannot_approve_a_review(self):
+        log = self.work / 'install.serial.log'
+        prefix, rest = initial_summary(True).split(installer.PLANNER_REVIEWED)
+        stop = installer.PLANNER_STOPPED + b'\r\n'
+        expected = {0: 'no-draft', 1: 'session', 255: 'session', **{i.value: i.name.lower() for i in guest.ReviewIssue}}
+        for status, reason in expected.items():
+            line = f'KORSI_PLANNER_EXIT={status}\r\n'.encode()
+            started = prefix + b'private details\r\n' + line
+            for unfinished in (started[:-1], started, started + stop[:-1]):
+                log.write_bytes(unfinished)
+                self.assertEqual(installer.installer_startup(self.work), {'phase': 'startup', 'task': 'planner'})
+            log.write_bytes(started + stop)
+            self.assertEqual(installer.installer_startup(self.work),
+                             {'phase': 'startup', 'task': 'stopped', 'reason': reason})
+            self.assertEqual(installer.check_planner_records(started + stop, installer.PLANNER_STOPPED), reason)
+            self.assertEqual(log.read_bytes(), started + stop)
+            with self.assertRaises(ValueError):
+                installer.check_initial_summary(started + installer.PLANNER_REVIEWED + rest, with_planner=True)
+            with self.assertRaises(ValueError):
+                installer.review_installation(install_summary().replace(installer.MEDIA_VERIFIED,
+                                              started + installer.PLANNER_REVIEWED), with_planner=True)
+        for value in (b'', b'-1', b'42', b'00', b'069', b'256', b'9999', b'61 private', b'private'):
+            bad = prefix + b'KORSI_PLANNER_EXIT=' + value + b'\n' + stop
+            log.write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, 'Forma'):
+                installer.check_planner_records(bad, installer.PLANNER_STOPPED)
+            with self.assertRaises(ValueError):
+                installer.installer_startup(self.work)
+        for bad in (prefix + line * 2 + stop, prefix + stop + line, line + prefix + stop,
+                    prefix + line + stop + installer.PLANNER_REVIEWED + b'\n',
+                    prefix + line[:-1] + stop, prefix + line + b'private\r' + stop,
+                    prefix.replace(installer.MEDIA_VERIFIED, b'KORSI_MEDIA_EXTRA\n' + installer.MEDIA_VERIFIED) + line + stop):
+            log.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                installer.installer_startup(self.work)
+            with self.assertRaises(ValueError):
+                installer.check_planner_records(bad, installer.PLANNER_STOPPED)
+        for outcome in (installer.PLANNER_STOPPED, installer.PLANNER_REVIEWED):
+            for end in (b'', b'\r', b'\rprivate\n'):
+                with self.assertRaisesRegex(ValueError, 'Forma'):
+                    installer.check_planner_records(prefix + outcome + end, outcome)
+        self.assertEqual(list(self.work.iterdir()), [log])
 
     def test_startup_cli_is_read_only_and_never_prints_private_log_lines(self):
         log = self.work / 'install.serial.log'
@@ -2125,6 +2218,12 @@ systemctl() {
             pause.assert_called_once()
             self.assertEqual([c.args[0] for c in command.call_args_list], list(replies))
             proc.wait.assert_called_once_with(timeout=10)
+            stopped = raw.split(installer.PLANNER_REVIEWED)[0] + b'KORSI_PLANNER_EXIT=61\n' + installer.PLANNER_STOPPED
+            log.write_bytes(stopped + b'\r')
+            with patch('time.sleep', side_effect=lambda _: log.write_bytes(stopped + b'\r\n')) as pause, \
+                    self.assertRaisesRegex(ValueError, 'display.*Both disks unchanged'):
+                run()
+            pause.assert_called_once()
             for record in (installer.MEDIA_REJECTED, installer.PLANNER_STOPPED, b'Kernel panic'):
                 log.write_bytes(record + b'\n')
                 with self.assertRaises(ValueError):

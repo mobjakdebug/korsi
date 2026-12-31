@@ -65,6 +65,32 @@ TestCase {
             verify(!view.showGuide && !part("guide").active && !part("heading").visible)
         }
     }
+    function test_stopped_review_translates_known_reasons_and_hides_unexpected_text() {
+        view.width = 380; view.height = 350
+        view.startup = true
+        const startup = part("startup").item
+        const detail = findChild(startup, "startup-detail")
+        const note = findChild(startup, "startup-console")
+        for (const fa of [false, true]) {
+            view.fa = fa
+            view.progress = {phase: "startup", task: "stopped"}
+            const legacy = detail.text
+            for (const reason of ["no-draft", "session", "account", "console", "runtime", "display", "compositor", "window",
+                                   "media", "packages", "offline", "probe", "target", "preservation", "changed", "writes", "draft"]) {
+                view.progress = {phase: "startup", task: "stopped", reason: reason}
+                verify(waitForPolish(view))
+                verify(view.warning && !part("guide").active && !part("bar").visible)
+                verify(detail.text !== legacy && !detail.truncated, reason)
+                compare(/[\u0600-\u06ff]/.test(detail.text), fa)
+                tryCompare(detail, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
+                verify(note.text.includes(fa ? "ادامه ندهید" : "Do not continue"))
+            }
+            view.progress = {phase: "startup", task: "stopped", reason: "private text"}
+            compare(detail.text, legacy)
+            view.progress = {phase: "startup", task: "summary", reason: "writes"}
+            verify(!view.warning && detail.text.includes(fa ? "حساب" : "account"))
+        }
+    }
     function test_only_installation_uses_the_bar_and_last_package_is_not_success() {
         const bar = part("bar")
         for (const phase of ["preparing", "storage", "reading"]) {

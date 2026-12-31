@@ -17,6 +17,7 @@ import termios
 import time
 import tty
 
+from guest import REVIEWED, ReviewIssue
 from image_inputs import require
 from image import ARCH, DEFAULT_CACHE, PLANNER_TITLE, RELEASE, SERIAL_TITLE, VERSION, preview_media
 from inputs import digest
@@ -339,11 +340,31 @@ def boot_report(stream):
     }
 
 
+def startup_records(raw):
+    """Allow a single diagnostic immediately before a stop, never on a successful review."""
+    # A bare CR can be a terminal redraw or the first half of CRLF.
+    lines = raw.split(b'\n')
+    pending = lines.pop()
+    require(b'KORSI_MEDIA_' not in pending and b'KORSI_PLANNER_' not in pending, 'Incomplete Forma record')
+    records = [line.removesuffix(b'\r') for line in lines if b'KORSI_MEDIA_' in line or b'KORSI_PLANNER_' in line]
+    if len(records) < 3 or not records[2].startswith(b'KORSI_PLANNER_EXIT='):
+        return records, None
+    match = re.fullmatch(rb'KORSI_PLANNER_EXIT=(0|[1-9][0-9]{0,2})', records[2])
+    require(match and records[:2] == [MEDIA_VERIFIED, PLANNER_STARTED] and records[3:] in ([], [PLANNER_STOPPED])
+            and int(match[1]) <= 255 and int(match[1]) != REVIEWED, 'Invalid Forma stop record')
+    code = int(match[1])
+    try:
+        reason = ReviewIssue(code).name.lower()
+    except ValueError:
+        reason = 'session' if code else 'no-draft'
+    return records[:2] + records[3:], reason
+
+
 def check_planner_records(raw, outcome=PLANNER_REVIEWED):
-    markers = [line.strip() for line in raw.splitlines()
-               if line.strip() == MEDIA_VERIFIED or b'KORSI_PLANNER_' in line]
-    require(MEDIA_REJECTED not in raw and markers == [MEDIA_VERIFIED, PLANNER_STARTED, outcome],
+    markers, reason = startup_records(raw)
+    require(outcome in (PLANNER_REVIEWED, PLANNER_STOPPED) and markers == [MEDIA_VERIFIED, PLANNER_STARTED, outcome],
             'Expected one Forma disk review after media verification')
+    return reason
 
 
 def planner_selected(boot):
@@ -394,9 +415,9 @@ def installer_startup(work):
     if INSTALL_ERROR.search(serial_text(start)):
         return {'phase': 'attention'}
     # Fedora's first prompt is the only event without a terminating newline.
-    complete = start.rpartition(b'\n')[0]
+    complete = start[:start.rfind(b'\n') + 1]
     lines = serial_text(complete).splitlines()
-    records = [line for line in complete.splitlines() if b'KORSI_MEDIA_' in line or b'KORSI_PLANNER_' in line]
+    records, reason = startup_records(complete)
     if b'Kernel command line: ' not in complete:
         require(not records and not prompt, 'Missing the installer kernel command line')
         return {'phase': 'startup', 'task': 'waiting'}
@@ -421,6 +442,8 @@ def installer_startup(work):
     else:
         task = 'linux'
     require(INSTALLATION_VERIFIED not in start, 'Unexpected installation result before the first summary')
+    if task == 'stopped' and reason:
+        return {'phase': 'startup', 'task': task, 'reason': reason}
     return {'phase': 'startup', 'task': task}
 
 
@@ -830,7 +853,7 @@ def stop_at_summary(work, proc, log, timeout, before, image, *, with_planner):
         if log.is_file() and log.stat().st_size != size:
             raw = log.read_bytes()
             size = len(raw)
-            if b'refresh]: ' in raw or PLANNER_STOPPED in raw or INSTALL_ERROR.search(raw):
+            if b'refresh]: ' in raw or PLANNER_STOPPED in raw.rpartition(b'\n')[0] or INSTALL_ERROR.search(raw):
                 break
         time.sleep(0.5)
     else:
@@ -838,7 +861,10 @@ def stop_at_summary(work, proc, log, timeout, before, image, *, with_planner):
     stop_before_install(work, proc, image=image)
     unchanged(work)
     require(digest(work / TARGET) == before, 'The target disk changed before installation')
-    check_initial_summary(log.read_bytes(), with_planner=with_planner)
+    raw = log.read_bytes()
+    if with_planner and PLANNER_STOPPED in raw:
+        report_stopped_review(raw)
+    check_initial_summary(raw, with_planner=with_planner)
     print('Stopped at the first Anaconda prompt. No destination or user configured. Both disks unchanged.', flush=True)
 
 
@@ -848,17 +874,26 @@ def reject(work, proc, log, timeout):
     stop_before_install(work, proc)
 
 
+def report_stopped_review(raw):
+    reason = check_planner_records(raw, PLANNER_STOPPED)
+    detail = f' ({reason})' if reason else ''
+    raise ValueError(f'Forma review cancelled or failed{detail}. Both disks unchanged.')
+
+
 def planner_review(work, proc, log, timeout, before, *, stop):
     outcome = wait_for_record(proc, log, timeout, {PLANNER_REVIEWED, PLANNER_STOPPED, MEDIA_REJECTED})
     require(outcome != MEDIA_REJECTED, 'Media rejected before Forma review')
-    check_planner_records(log.read_bytes(), outcome)
     if stop or outcome == PLANNER_STOPPED:
         stop_before_install(work, proc)
         unchanged(work)
         require(digest(work / TARGET) == before, 'The target disk changed during the Forma review')
-        require(outcome == PLANNER_REVIEWED, 'Forma review cancelled or failed. Both disks unchanged.')
+        raw = log.read_bytes()
+        if outcome == PLANNER_STOPPED:
+            report_stopped_review(raw)
+        check_planner_records(raw)
         print('Forma review passed; stopped before installation. Both disks unchanged.', flush=True)
     else:
+        check_planner_records(log.read_bytes())
         with qmp(work) as command:
             check_install_drives(command('query-block'))
             zero_writes(command)

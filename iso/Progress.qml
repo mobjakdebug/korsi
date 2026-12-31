@@ -57,6 +57,7 @@ Window {
                 sourceComponent: InstallStartup {
                     fa: root.fa; compact: root.compact
                     task: root.phase === "startup" ? root.progress.task : "error"
+                    reason: root.progress.reason || ""
                 }
             }
             Copy {

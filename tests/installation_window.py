@@ -24,6 +24,9 @@ def exercise(mode, work):
     log = work / 'install.serial.log'
     proof = work / installer.PRECONFIRMATION
     raw = install_summary().replace(b'aurora', b'lab-guest')
+    startup_prefix = initial_summary(True).split(installer.MEDIA_VERIFIED)[0]
+    review_started = installer.MEDIA_VERIFIED + b'\n' + installer.PLANNER_STARTED + b'\n'
+    review_stopped = b'KORSI_PLANNER_EXIT=69\r\n' + installer.PLANNER_STOPPED + b'\r\n'
     log.write_bytes(raw)
     probes = []
     errors = []
@@ -54,7 +57,7 @@ def exercise(mode, work):
                 assert window.findChild(QObject, 'progress-content').property('contentY') > 0
                 QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
                 return
-            if mode in ('startup', 'progress'):
+            if mode in ('startup', 'stopped', 'progress'):
                 def expect(phase):
                     if window.property('phase') != phase:
                         assert QSignalSpy(window.phaseChanged).wait(2500), window.property('phase')
@@ -64,7 +67,7 @@ def exercise(mode, work):
                     with log.open('ab') as stream:
                         stream.write(data)
 
-                if mode == 'startup':
+                if mode in ('startup', 'stopped'):
                     assert window.property('startup') and window.title() == 'Korsi · Installer startup'
                     expect('startup')
                     page = window.findChild(QObject, 'progress-startup').property('item')
@@ -74,13 +77,27 @@ def exercise(mode, work):
                     window.resize(380, 350)
                     QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
                     assert 'راه‌اندازی' in window.title()
-                    append(installer.MEDIA_VERIFIED + b'\n' + installer.PLANNER_STARTED + b'\n')
+                    append(review_started)
                     assert QSignalSpy(window.progressChanged).wait(2500)
                     assert page.property('task') == 'planner'
                     assert 'فورما' in window.findChild(QObject, 'startup-heading').property('text')
-                    append(initial_summary(True).split(installer.PLANNER_STARTED + b'\n')[1])
-                    assert QSignalSpy(window.progressChanged).wait(2500)
-                    assert page.property('task') == 'summary' and not window.property('showGuide')
+                    if mode == 'stopped':
+                        append(review_stopped[:-1])
+                        QTest.qWait(350)
+                        assert page.property('task') == 'planner' and page.property('reason') == ''
+                        assert watcher.files() == [str(log)]
+                        append(review_stopped[-1:])
+                        assert QSignalSpy(window.progressChanged).wait(2500)
+                        assert page.property('task') == 'stopped' and page.property('reason') == 'writes'
+                        detail = window.findChild(QObject, 'startup-detail')
+                        assert window.property('warning') and 'نوشتن' in detail.property('text')
+                        QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                        assert 'unexpected writes or discards' in detail.property('text')
+                    else:
+                        append(initial_summary(True).split(installer.PLANNER_STARTED + b'\n')[1])
+                        assert QSignalSpy(window.progressChanged).wait(2500)
+                        assert page.property('task') == 'summary'
+                    assert not window.property('showGuide')
                     assert not watcher.files() and not watcher.directories()
                     assert not window.findChild(QObject, 'progress-bar').isVisible()
                     QTest.keyClick(window, Qt.Key_Escape)
@@ -187,13 +204,14 @@ def exercise(mode, work):
             assert not probes and not proof.exists() and log.read_bytes() == raw
             print('Installation window: offline guide passed')
             return
-        if mode == 'startup':
-            log.write_bytes(initial_summary(True).split(installer.MEDIA_VERIFIED)[0])
+        if mode in ('startup', 'stopped'):
+            log.write_bytes(startup_prefix)
             with patch('sys.argv', ['vm_test.py', 'startup', '--forma', str(work)]):
                 installer.main()
-            assert not probes and not proof.exists() and log.read_bytes() == initial_summary(True)
+            expected = startup_prefix + review_started + review_stopped if mode == 'stopped' else initial_summary(True)
+            assert not probes and not proof.exists() and log.read_bytes() == expected
             assert not (work / 'install.passed').exists()
-            print('Installation window: startup passed')
+            print(f'Installation window: {mode} passed')
             return
         if mode == 'progress':
             record = json.dumps({'disks': counters(), 'serial_bytes': len(raw),
@@ -224,7 +242,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'progress', 'guide'):
+        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'stopped', 'progress', 'guide'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:
