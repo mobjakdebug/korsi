@@ -40,8 +40,9 @@ def extract_root(sandbox, root, locations):
     # Extract with DAC override inside the user namespace, with only the
     # disposable destination writable. No host privileges are needed.
     tools_env = {k: os.environ[k] for k in ('PATH', 'LD_LIBRARY_PATH', 'RPM_CONFIGDIR') if k in os.environ}
+    # Mount the destination last so a private /dev doesn't hide a root in /dev/shm.
     sp.run([*sandbox, '--uid', '0', '--gid', '0', '--cap-add', 'CAP_DAC_OVERRIDE',
-            '--ro-bind', '/', '/', '--bind', root, root, '--dev', '/dev', '--proc', '/proc',
+            '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--bind', root, root,
             '--chdir', root, '--', sys.executable, '-IB', HERE / 'buildenv.py', root, *locations],
            env=tools_env, check=True)
 

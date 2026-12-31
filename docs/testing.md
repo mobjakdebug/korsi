@@ -1456,7 +1456,7 @@ Both archives contain the literal symlink `lib → usr/lib`. The [revised lookup
 | Fedora package | Signed file matches in the runtime | Independent comparison with the signed source RPM |
 | --- | --- | --- |
 | `atmel-firmware-1.3-38.fc45` | 21 `.bin.xz` files, `COPYING`, `COPYRIGHT-usb` | Each decompressed binary matched one identically named file: 14 from `atmel-firmware-1.3` and seven from `at76_usb-firmware-0.1`. Both notices matched, including the renamed USB copyright file. |
-| `b43-openfwwf-5.2-49.fc45` | Three `.fw` files, `COPYING`, `LICENSE`, module configuration | Both notices matched. The spec builds the three firmware files with `make`. We have not reproduced these outputs from source. The same module configuration matched in the initramfs. |
+| `b43-openfwwf-5.2-49.fc45` | Three `.fw` files, `COPYING`, `LICENSE`, module configuration | Both notices and the [rebuilt firmware](#openfwwf-rebuild) matched. The same module configuration matched in the initramfs. |
 | `spacemit-firmware-20240829-6.fc45` | `esos.elf`, `LICENSE.spacemit_esos` | Both matched the source package contents directly. |
 
 The three signed SRPMs added 905,707 bytes. The combined source list still lacks 567 Fedora SRPMs (4,584,626,200 bytes); the payload still lacks 338. Both `--require-complete` checks returned 2. The [source locks](#possible-sources-for-the-boot-archives) stayed unchanged. See the [notice requirements](../THIRD_PARTY.md#local-installer-image).
@@ -1466,6 +1466,20 @@ We verified 480 RPMs (498,884,221 bytes) and compared all 38,303 archive entries
 Revised SHA-256: `boot.json` `e23f07ef41ef2fbe0a741e2e6cfa986bd192273bd335d09e0c704179556da061`, inventory `stage2.tsv` `2a9a738a6489c853b9de891692454828b474746e123b3fd2be56188d093d77ce`, `comparison.json` `4a0eb6e8c8272b956771f352c3d9d82d4c58387f063022a2f58c77d591eee05f`.
 
 The revised `firmware.json` pins each archive path, type, digest or link text, RPM lookup path and sorted candidate list. The host and disconnected Fedora runs produced the same 3,560,295 bytes, SHA-256 `ccdb17c5148d10462f6eda053b80a41711be0d8d5b4e070edeac71dde09314aa`. The independent reader verified both path spellings, all 5,884 records, vendor references and package sizes. The WHENCE results stayed unchanged.
+
+### OpenFWWF rebuild
+
+The [offline check](../iso/README.md#rebuild-openfwwf-offline) reproduced all three files from Fedora’s signed `b43-openfwwf-5.2-49.fc45.src.rpm`. The source tarball contained assembly, includes, both notices and a Makefile, with no `.fw` files. We followed the spec’s preparation and install commands, removing the owner and group arguments for an unprivileged build. `b43-asm` used GCC’s C++ preprocessor with `DEBUG=1`. We compared the installed files themselves because the Makefile permits install errors.
+
+| File under `b43-open/` | Bytes | Rebuilt, signed RPM and runtime SHA-256 |
+| --- | ---: | --- |
+| `b0g0bsinitvals5.fw` | 158 | `4b344f29cc2e3115e9cdf6fac5ec0584b25228eddda2dddc1674b350414f16e9` |
+| `b0g0initvals5.fw` | 976 | `e792c0263df096c82faf9568d4822c36a38fbeb861fcf5d8454db600ce730cb7` |
+| `ucode5.fw` | 9,528 | `f52545d7c6e0778674f932aef0decd7e573a14a1bf65c0e11253df31bf8bb750` |
+
+Each run verified 23 Fedora signatures, including the source and reference RPMs. One build used umask `077` and one make job, the other `022` and two jobs. We repeated the command with both host umasks. All four builds matched. The 3,375-byte JSON reports were identical, SHA-256 `1b9ce05da2192c932921089a11128b4aa4476209bea54868b7358886bb3b3009`. Replacing each of the 23 package inputs, the builder lock or the Fedora key in a temporary cache stopped the check. [Regression tests](../tests/installer.py) also cover missing outputs, symlinks, changed notices, ambiguous or incomplete records, wrong archive paths and insufficient space.
+
+We independently read the six files from the original installer SquashFS and the configuration from its initramfs. Both complete archive hashes matched the compact image readback. The firmware, `COPYING`, `LICENSE` and `openfwwf.conf` matched the binary RPM byte for byte. The RPM’s `README.openfwwf` matched the source and was absent from the runtime. This verifies those contents only. No driver ran. The package remains outside the 494 installed RPMs. The remaining [firmware inventory gaps](#firmware-outside-whence) are unchanged.
 
 ### Offline firmware options
 

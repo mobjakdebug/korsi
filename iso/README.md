@@ -383,6 +383,18 @@ python3 -B iso/boot_compare.py --cache "$cache" \
 
 Check `matches` for the firmware and `/usr/share/licenses/` entries in `stage2.tsv`. The firmware report pins both spellings and the candidate names, so its results remain stable as the set of downloaded RPMs grows. Downloading candidates only changes which contents can be compared.
 
+### Rebuild OpenFWWF offline
+
+The installer runtime contains three generated files in `/usr/lib/firmware/b43-open/`. To [check them against source](../docs/testing.md#openfwwf-rebuild), use the preceding `boot_compare.py` directory and the existing [Fedora builder cache](../packaging/README.md#offline-rpm-builds). Run as a regular user on x86-64 Linux with Python 3.12+, `rpm`, `rpmkeys`, `rpm2cpio`, `cpio`, Bubblewrap and unprivileged user namespaces. Use a temporary filesystem that allows execution and has at least 288 MiB free.
+
+```sh
+python3 -B iso/openfwwf.py --cache "$cache" build/boot-content-fw > build/openfwwf.json
+```
+
+The command needs `fedora45.asc`, `builder.lock`, [20 cached build packages](openfwwf.py) and [three pinned RPMs](inputs.json): `b43-openfwwf` source and binary, and `b43-tools`. If needed, add **`--fetch`** to allow those three downloads only (189,161 bytes in total). Run without the flag to check offline. If the comparison predates the binary RPM, repeat `boot_compare.py` with that RPM present first.
+
+The tool checks signatures, prepares a read-only Fedora root and runs two builds in separate disconnected namespaces. `files` gives sizes and SHA-256 values by RPM path. `archive_to_rpm` maps the recorded installer paths back to those names. This compares the supplied reports with the bytes in the signed package and both builds. It does not reread the ISO, install firmware or probe a device. Keep the matching source, build instructions and [notices](../THIRD_PARTY.md#local-installer-image) for distribution review.
+
 ### Include possible boot sources
 
 For a conservative source estimate, add `--boot-inventory` to the [source RPM command](#review-the-source-rpms). The combined report includes **every** candidate in the pinned archive tables, including unresolved and differing files. It keeps `boot_candidates` separate from payload `binaries` and counts each shared source once. This requires the Fedora source index or a verified `installer-and-boot-sources.lock`. The original payload lock stays separate.

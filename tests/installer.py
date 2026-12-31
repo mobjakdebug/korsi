@@ -28,6 +28,7 @@ import image_inputs
 import install_replay
 import measure
 import notices
+import openfwwf
 import preview_plan
 import review
 import source_notices
@@ -1345,6 +1346,98 @@ class InstallerTest(unittest.TestCase):
             table.write_text(prefix + change)
             with self.assertRaises(ValueError):
                 firmware.firmware_rows(table, sha)
+
+    def test_openfwwf_checks_the_archive_spelling_signed_digest_and_unique_match(self):
+        rpm = 'firmware.rpm'
+        header = 'path\ttype\tsha256_or_link\trpm_path\tmatches\tdifferent\tno_digest\tuncached\n'
+        signed = {p: ('file', hashlib.sha256(p.encode()).hexdigest()) for p in openfwwf.RUNTIME}
+        report = {'inventory': boot.PINS['inventory'], 'archives': {}}
+
+        def put(archive, rows):
+            data = header + ''.join(rows)
+            (self.work / f'{archive}.tsv').write_text(data)
+            report['archives'][archive] = {'sha256': hashlib.sha256(data.encode()).hexdigest()}
+            (self.work / 'comparison.json').write_text(json.dumps(report))
+
+        def check():
+            openfwwf.check_archives(self.work, rpm, signed)
+
+        rows = []
+        for path in sorted(signed):
+            name = '/usr' + path if path.startswith('/lib/') else path
+            rows.append(f'{name}\tfile\t{signed[path][1]}\t{path}\t{rpm}\t\t\t\n')
+        config, = (line for line in rows if 'modprobe.d/' in line)
+        put('stage2', rows)
+        put('initramfs', [config])
+        check()
+        first, *rest = rows
+        for altered in ('', first * 2, first[4:], first.replace('\t/lib/', '\t/usr/lib/'),
+                        first.replace('file', 'symlink'), first.replace(rpm, rpm + ' other.rpm'),
+                        first.replace('\t\t\t', '\t\t\tother.rpm'), first.replace(signed[first.split('\t')[3]][1], '0' * 64),
+                        first.rstrip() + '\n'):
+            put('stage2', [altered, *rest])
+            with self.assertRaises(ValueError):
+                check()
+        put('stage2', rows)
+        for records in ([], [config, first], [config, config]):
+            put('initramfs', records)
+            with self.assertRaises(ValueError):
+                check()
+        put('initramfs', [config])
+        (self.work / 'stage2.tsv').write_text(header)
+        with self.assertRaisesRegex(ValueError, 'Changed stage2'):
+            check()
+
+    def test_openfwwf_compares_installed_outputs_even_if_make_ignores_an_error(self):
+        binary = self.work / 'reference'
+        signed = {}
+        built = {}
+        for name in openfwwf.RUNTIME | {openfwwf.DOC}:
+            signed[name] = ('file', hashlib.sha256(name.encode()).hexdigest())
+            if name in openfwwf.NOTICES or name == openfwwf.DOC:
+                built[name] = self.work / 'openfwwf-5.2' / Path(name).name
+            else:
+                built[name] = self.work / 'installed' / name[1:]
+            for path in (binary / name[1:], built[name]):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+
+        def check():
+            return openfwwf.check_outputs(self.work, binary, signed)
+
+        self.assertEqual(check().keys(), signed.keys())
+        for name, path in built.items():
+            path.unlink()
+            with self.assertRaises(ValueError):
+                check()
+            path.symlink_to(binary / name[1:])
+            with self.assertRaises(ValueError):
+                check()
+            path.unlink()
+            path.write_text('changed')
+            with self.assertRaises(ValueError):
+                check()
+            path.write_text(name)
+        reference = binary / openfwwf.CONFIG[1:]
+        reference.write_text('changed')
+        with self.assertRaisesRegex(ValueError, 'content mismatch'):
+            check()
+        reference.write_text(openfwwf.CONFIG)
+        (self.work / 'installed/extra.fw').touch()
+        with self.assertRaisesRegex(ValueError, 'Unexpected OpenFWWF installation'):
+            check()
+
+    def test_openfwwf_stops_before_extraction_on_missing_input_or_space(self):
+        with patch.object(openfwwf, 'offline_sandbox', return_value=[]), \
+                patch.object(openfwwf, 'extract_root') as extract, patch.object(openfwwf, 'obtain') as obtain:
+            with patch.object(shutil, 'disk_usage', return_value=Mock(free=288 * 1024**2 - 1)), \
+                    self.assertRaisesRegex(ValueError, 'temporary space'):
+                openfwwf.review(self.work, self.work, fetch=True)
+            with patch.object(shutil, 'disk_usage', return_value=Mock(free=288 * 1024**2)), \
+                    self.assertRaisesRegex(ValueError, 'fedora45.asc'):
+                openfwwf.review(self.work, self.work)
+            obtain.assert_not_called()
+            extract.assert_not_called()
 
     def test_whence_keeps_whole_sections_and_both_spellings_without_assigning_one_license(self):
         text = ('WHENCE\n-----------\nDriver: one\nDriver: two\nFile: "chip A.bin"\n'

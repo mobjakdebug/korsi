@@ -24,6 +24,23 @@
       "stage2": "14ea62d3e2d06341fb81c2ecaddf86d15cee0c08606c7004e8afe65c33f8aac8",
       "initramfs": "50fad2aed685847960fc53abbfdad983c3deb8fa86dfb73e803fe519904bac74"
     },
+    "openfwwf": {
+      "source": {
+        "location": "Packages/b/b43-openfwwf-5.2-49.fc45.src.rpm",
+        "bytes": 67110,
+        "sha256": "09c9ca5220e5dc8b1f841545182484171777c22e5c64e5e86e696be5bb15ccf7"
+      },
+      "binary": {
+        "location": "Packages/b/b43-openfwwf-5.2-49.fc45.noarch.rpm",
+        "bytes": 22409,
+        "sha256": "6f8d2daa436c6588881bc1f822bb89e21f9b016c707f44474b82b365db122f24"
+      },
+      "assembler": {
+        "location": "Packages/b/b43-tools-020-4.fc45.x86_64.rpm",
+        "bytes": 99642,
+        "sha256": "e6a13535e0ccb67c35c72c76963bf816830399c2904196745462bcb1e4385c38"
+      }
+    },
     "cdboot": {
       "location": "Packages/g/grub2-efi-x64-cdboot-2.12-81.fc45.x86_64.rpm",
       "bytes": 2222454,
