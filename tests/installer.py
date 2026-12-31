@@ -25,6 +25,7 @@ import firmware
 import guest
 import image
 import image_inputs
+import install_replay
 import measure
 import notices
 import preview_plan
@@ -100,6 +101,25 @@ def manual_choices():
 
 def install_summary(planner=False):
     return initial_summary(planner) + manual_choices()
+
+
+def completed_install():
+    return (PROGRESS + b'Setting up the installation environment\r\n.\n\nConfiguring storage\r\n'
+            b'Creating disklabel on /dev/vda\r\nCreating ext4 on /dev/vda2\r\n'
+            b'Creating btrfs on /dev/vda3\r\nCreating btrfs on /dev/vda3\r\n'
+            b'Creating btrfs on /dev/vda3\r\nCreating btrfs on /dev/vda3\r\nCreating efi on /dev/vda1\r\n'
+            b'Running pre-installation scripts\r\nRunning pre-installation tasks\r\n'
+            b'Installing the software\r\nDownloading packages\r\n'
+            b'Preparing transaction from installation source\r\n'
+            b'Installing app.x86_64 (1/2)\x1b[K\r\nConfiguring filesystem.x86_64\r\n'
+            b'Installing base.noarch (2/2)\r\nConfiguring man-db.x86_64\r\n'
+            b'Installing boot loader\r\nPerforming post-installation setup tasks\r\n'
+            b'Importing certificates\r\nConfiguring installed system\r\nWriting network configuration\r\n'
+            b'Creating users\r\nConfiguring addons\r\n\x1b[AGenerating initramfs\x1b[K\r\n....\n'
+            b'Running post-installation scripts\r\n' + POST_LINE + b'.\n\n'
+            b'Finalizing installation\x1b[K\r\n.\nComplete!\r\nInstallation complete. Press ENTER to quit: \n'
+            b'\x1b[?25h[terminated]\r\n[  OK  ] Reached target poweroff.target - System Power Off.\r\r\r\n'
+            b'\x1b]3008;end=9707f315a2944f5c81ce4689e2b61e2f\x1b\\[ 2141.496696] reboot: Power down\r\n')
 
 
 class InstallerTest(unittest.TestCase):
@@ -1982,6 +2002,79 @@ systemctl() {
         log.write_bytes(log.read_bytes().replace(b'aurora', b'others'))
         with self.assertRaisesRegex(ValueError, 'does not match'):
             installer.replay_packages(self.work, inventory)
+
+    def complete_recording(self, planner=False):
+        inventory = self.work / 'packages.txt'
+        inventory.write_bytes(b'base.noarch 1-1\napp.x86_64 2-1\n')
+        raw = install_summary(planner)
+        proof = {'disks': counters(), 'serial_bytes': len(raw), 'serial_sha256': hashlib.sha256(raw).hexdigest()}
+        (self.work / installer.PRECONFIRMATION).write_text(json.dumps(proof))
+        (self.work / 'install.serial.log').write_bytes(raw + completed_install())
+        return inventory
+
+    def test_complete_replay_checks_both_entries_without_opening_guest_or_writing_evidence(self):
+        for planner in (False, True):
+            inventory = self.complete_recording(planner)
+            before = {p.name: p.read_bytes() for p in self.work.iterdir()}
+            with patch.object(installer, 'qmp', side_effect=AssertionError('Unexpected monitor access')), \
+                    patch.object(installer, 'console', side_effect=AssertionError('Unexpected console access')):
+                self.assertEqual(install_replay.replay_complete(self.work, inventory), {
+                    'package_records': 2, 'inventory_sha256': hashlib.sha256(inventory.read_bytes()).hexdigest()})
+            self.assertEqual({p.name: p.read_bytes() for p in self.work.iterdir()}, before)
+
+    def test_complete_replay_requires_every_stage_once_in_order(self):
+        tail = completed_install()
+        for label in (*install_replay.PREPARATION, *installer.SETUP_TASKS, installer.INSTALLATION_VERIFIED,
+                      *install_replay.FINISH, b'reboot: Power down'):
+            with self.subTest(label=label):
+                self.assertEqual(tail.count(label), 1)
+                for change in (b'', label + b'\r\n' + label, b'echo ' + label, label + b' extra'):
+                    with self.assertRaises(ValueError):
+                        install_replay.check_stages(tail.replace(label, change), 2)
+        for first, last in ((b'Downloading packages', b'Configuring storage'),
+                            (b'Installing app.x86_64 (1/2)\x1b[K', b'Preparing transaction from installation source'),
+                            (b'Installing base.noarch (2/2)', b'Installing boot loader'),
+                            (b'Generating initramfs', b'Creating users'),
+                            (b'Finalizing installation', b'Complete!'), (b'[terminated]', b'Complete!')):
+            changed = tail.replace(first, b'@').replace(last, first).replace(b'@', last)
+            with self.subTest(first=first, last=last), self.assertRaises(ValueError):
+                install_replay.check_stages(changed, 2)
+
+    def test_complete_replay_rejects_stale_refreshed_failed_and_incomplete_recordings(self):
+        inventory = self.complete_recording(True)
+        log = self.work / 'install.serial.log'
+        raw = log.read_bytes()
+        # A pre-existing host verdict must never fill gaps in the serial evidence.
+        (self.work / 'install.passed').touch()
+        for change in (raw[:-1], raw + b'late data', raw[:raw.index(b'Press ENTER')],
+                       raw.replace(b'aurora', b'others'), raw.replace(PROGRESS, b'r\r\n' + PROGRESS),
+                       raw.replace(b'/dev/vda2', b'/dev/vdb2'), raw.replace(b'Creating ext4', b'Creating xfs'),
+                       raw.replace(b'Creating users', b'Creating disklabel on /dev/vdb\r\nCreating users'),
+                       raw.replace(b'base.noarch', b'other.noarch'), raw.replace(b'2/2', b'1/2'),
+                       raw.replace(POST_LINE, POST_LINE.replace(b'23;1H', b'23;8H')),
+                       raw.replace(b'INSTALLATION_VERIFIED', b'INSTALLATION_\x1b[KVERIFIED'),
+                       raw.replace(b'Creating users\r\n', b'Creating users\r'),
+                       raw.replace(b'\nComplete!', b'\nKORSI_PLANNER_STOPPED\nComplete!'),
+                       raw.replace(b'\nComplete!', b'\nInstalling truncated.noarch\nComplete!'),
+                       raw.replace(b'\nComplete!', b'\nInstallation failed\nComplete!'),
+                       raw.replace(b'[terminated]', b'[terminated]\n[FAILED] unit')):
+            self.assertNotEqual(change, raw)
+            log.write_bytes(change)
+            with self.subTest(bytes=len(change)), self.assertRaises(ValueError):
+                install_replay.replay_complete(self.work, inventory)
+        self.assertEqual((self.work / 'install.passed').read_bytes(), b'')
+
+    def test_complete_replay_rejects_replaced_recording(self):
+        inventory = self.complete_recording()
+        replay = installer.replay_packages
+
+        def replace(*args):
+            result = replay(*args)
+            self.complete_recording(planner=True)
+            return result
+
+        with patch.object(installer, 'replay_packages', replace), self.assertRaisesRegex(ValueError, 'changed'):
+            install_replay.replay_complete(self.work, inventory)
 
     def test_records_only_verified_zero_writes(self):
         log = self.work / 'install.serial.log'

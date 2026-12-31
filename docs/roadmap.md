@@ -21,6 +21,7 @@
 - [x] **Check the installer compositor.** Exercise both languages in [Fedora’s GNOME Kiosk](testing.md#installer-compositor) using an isolated virtual monitor, without starting a VM or sharing the host display.
 - [x] **Try typing before account creation.** [Test keyboard](../iso/README.md#test-typing-in-forma) checks a fixed example in Forma with the current layout. [English](images/install-keyboard-en.webp) · [فارسی](images/install-keyboard-fa.webp) · [Wayland results](testing.md#typing-in-forma)
 - [x] **Shorten routine tests.** [Run installer checks and replay package progress](testing.md#quick-installer-checks) without a VM. Require an explicit choice before starting a full installation under software emulation.
+- [x] **Replay through poweroff.** Check [storage, packages, setup, completion and shutdown](testing.md#complete-installation-replay) from a saved recording. Keep the independent host disk checks separate.
 - [x] **Check host disk space.** Before `install` creates files, [check the work filesystem](testing.md#vm-host-space) for the chosen trial and any file-backed RAM.
 - [x] **Explain first login.** [Open the offline guide](../iso/README.md#first-login-guide) in [English](images/install-login-en.webp) or [Persian](images/install-login-fa.webp). Check the launcher, terminal and Persian typing with the [packaged desktop in isolation](testing.md#first-login-guide).
 - [x] **Rebuild the optional installer.** [Check the five-row menu](images/boot-planner.webp), both [complete image builds](testing.md#updated-planner-image), the two Kickstarts and rejection of a changed keyboard file.
@@ -32,7 +33,8 @@
 - [x] **Check both summaries.** Require the [initial prompt](testing.md#first-anaconda-summary) and the final manual choices for either boot path. Reject missing, preconfigured and late reviews before recording approval.
 - [x] **Explain the manual choices.** Open the [offline guide](../iso/README.md#full-install-guide) in [English](images/install-guide-en.webp) or [Persian](images/install-guide-fa.webp) at the first summary. Show both disk rows and where to stop for the host check.
 - [x] **Rebuild the compact planner.** Verify [two identical images](testing.md#compact-planner-image), both Kickstarts and rejection of a changed disk selector.
-- [ ] **Install after Forma.** Boot the compact planner on fresh disks, check the display, complete the manual choices and verify all 494 packages, shutdown and preservation of the second disk.
+- [x] **Confirm after Forma.** [Check the booted compact layout and manual choices](testing.md#confirming-the-compact-planner-installation). Verify both disks’ hashes and zero writes and discards before pressing **b**.
+- [ ] **Install after Forma.** Verify all 494 packages, the final inventory, shutdown and preservation of the second disk in this separate full trial.
 - [x] **Install offline.** The [text installer completed the disconnected trial](testing.md#offline-installation-result). All 494 packages matched and the second disk stayed byte-identical. The host check passed on replay after a serial parser fix.
 - [x] **Check the installed system.** After [recovering from device timeouts](testing.md#first-disk-boot), the VM passed offline serial login, inventory, filesystem and settings recovery checks with the ISO removed.
 - [x] **Launch applications from the installed desktop.** On the recovered guest, start Niri, open Foot and Lahaf Studio and switch Essentials to Persian. [Guest screenshots and warnings](testing.md#installed-desktop)

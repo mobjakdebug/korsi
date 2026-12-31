@@ -28,7 +28,7 @@ files=(
     assets/icons/{apps,lucide,papirus}/*.svg assets/icons/{lucide,papirus}/*LICENSE
     assets/wallpapers/*.webp assets/wallpapers/previews/*.webp
     {iso,storage,packaging}/README.md
-    planner.qml iso/{boot_compare.py,boot_inventory.py,firmware.py,grub.cfg,guest.py,image.py,image_inputs.py,inputs.json,kickstart.ks,measure.py,media.txt,notices.py,planner.ks,preview_plan.py,review.py,source_notices.py,sources.py,vm_test.py,*.qml}
+    planner.qml iso/{boot_compare.py,boot_inventory.py,firmware.py,grub.cfg,guest.py,image.py,image_inputs.py,inputs.json,install_replay.py,kickstart.ks,measure.py,media.txt,notices.py,planner.ks,preview_plan.py,review.py,source_notices.py,sources.py,vm_test.py,*.qml}
     iso/theme/*.{txt,jpg,pf2,png} iso/theme/icons/*.png
     packaging/fedora/{*.spec,*.desktop,*.py,*.sh,inputs.json,cloud-packages.txt}
     docs/*.md docs/images/*.webp

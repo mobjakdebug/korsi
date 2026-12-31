@@ -16,7 +16,15 @@ To reproduce the package check from a previous VM run, keep its `before-install.
 ./tools/check.sh installer --replay "$work" "$cache/installer-a/packages.txt"
 ```
 
-Replay checks the reviewed disk and account choices, counters, confirmation and numbered package records. Anaconda shows names and architectures here. Verify installed versions separately. Replay never writes `install.passed`. Use [the menu preview](#preview-the-boot-menu) for firmware changes and a [full VM test](#test-installation-on-disposable-disks) for installation and first boot. [Measured times and scope](../docs/testing.md#quick-installer-checks)
+Replay checks the reviewed disk and account choices, counters, confirmation and numbered package records. For a recording saved **after poweroff**, use the stricter check instead:
+
+```sh
+./tools/check.sh installer --replay-complete "$work" "$cache/installer-a/packages.txt"
+```
+
+This also checks the disk creation messages for the two-disk trial, the order of Fedora 45’s preparation and setup tasks, one inventory message, the Enter prompt and the final shutdown lines. The prompt alone is insufficient. [Replay results](../docs/testing.md#complete-installation-replay)
+
+Anaconda’s package records show names and architectures. Verify installed versions separately. Neither replay opens the guest disks or writes `install.passed`. Use [the menu preview](#preview-the-boot-menu) for firmware changes and a [full VM test](#test-installation-on-disposable-disks) for installation and first boot. [Measured times and scope](../docs/testing.md#quick-installer-checks)
 
 ## Preview the boot menu
 

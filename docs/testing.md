@@ -698,6 +698,16 @@ The [progress command](../iso/README.md#follow-installation-progress) checks the
 
 At 125% scale Page Up once left a 0.2-pixel offset in the compact review. Page navigation now snaps to an edge within one logical pixel. The seven review checks and four [progress checks](../tests/tst_installprogress.qml) passed in an isolated Fedora 45 root on Qt 6.11.2 at 100%, 125%, 150% and 200%. The PySide6 progress test also passed at those scales, including Persian at 380 × 350.
 
+### Complete installation replay
+
+**31 December 2026.** The [complete replay command](../iso/README.md#quick-installer-checks) accepted the 205,630-byte [original recording](#offline-installation-result) and its reconstructed review. The shorter package check already passes at the last RPM. The complete check refused the 192,819-byte recording that stopped at the prompt to press Enter.
+
+The [reader](../iso/install_replay.py) checks the same saved review, counters and explicit confirmation as the package replay. It then verifies seven preparation headings and the disk label, ext4, Btrfs and EFI lines for `vda`. Both recorded layouts had four identical Btrfs messages on `vda3`. The package records must follow transaction preparation and end before the bootloader task. All nine setup headings must appear once in order, followed by one complete inventory result, finalization, `Complete!`, the prompt, console termination, systemd’s poweroff target and the last kernel line. The systemd lines include color controls. The kernel timestamp can follow a terminal context marker.
+
+We also tested two **combined recordings** in temporary directories. We joined the third review’s initial summary to the old text installation, then separately joined the new 125,117-byte review to the old progress log. All 494 records passed in each case. Both use the same original shutdown and provide no new installation result.
+
+We rejected 100 copies with a missing, duplicated, prefixed or suffixed message and 21 copies changing the seven disk operations. Dropping the last line feed failed the CLI check. The [automated tests](../tests/installer.py) also cover swapped stages, stale or replaced inputs, interrupted verification, failure reports and an unrelated `install.passed` file. Replay leaves the evidence alone. The serial output cannot verify actual disk contents, exact installed versions, a successful QEMU exit or the next boot.
+
 ### Offline installation result
 
 **30 December 2026 · passed on recheck.** The disconnected text installer completed the [two-disk trial](#offline-installation-review). The [Kickstart](../iso/kickstart.ks) compared all installed names, architectures, epochs, versions and releases with the 494-package inventory. Only RPM key records were excluded. The inventory marker appeared once, followed by `Finalizing installation` and the prompt to press Enter. At that prompt the target had received 68,422 writes totaling 2,433,661,440 bytes. All five write and discard counters on the other disk were still zero.
@@ -907,6 +917,22 @@ We used **Page Down** to read both disk identities, selected `vda` and opened **
 Compared with the [image that returned to Anaconda](#finishing-the-review-in-the-installer-vm), only `InstallDisks.qml`, `InstallPlan.qml` and their digests in `forma.ks` and `korsi.ks` changed. The 27 planner files total 76,333 bytes. The [494-package inventory](#offline-installation-review) stayed identical. Fedora’s F45 parser accepted both Kickstarts, including locked root, US console, tty1 and the manual metadata policy. The isolated installer verification script accepted the 494 signed RPMs and rejected a changed `InstallDisks.qml` with exactly one checksum failure before checking packages.
 
 We repeated the [disconnected session test](#anaconda-display-environment) with the files recovered from this image. Finishing with four matching inspections returned 42. Cancellation, a changed preservation disk and an earlier write returned 0, 67 and 69 respectively and stopped the session. This simulation uses an isolated compositor and test devices. The earlier VM results cover the previous layout.
+
+### Confirming the compact planner installation
+
+**31 December 2026 · through confirmation.** We booted the [compact image](#compact-planner-image) with fresh disks in a disconnected UEFI VM. These lossless screenshots show the actual 640 × 480 display. The 512 MiB disk is locked in Forma. Anaconda still selected it by default.
+
+| انتخاب دیسک آزمایشی | Before returning to the serial console |
+| :---: | :---: |
+| [![فقط دیسک ۲۰ گیبی‌بایتی انتخاب شده است](images/installer-full-disk-fa.webp)](images/installer-full-disk-fa.webp) | [![Proposed FAT32, ext4 and Btrfs layout with Finish review focused](images/installer-full-finish-en.webp)](images/installer-full-finish-en.webp) |
+
+The two initial views and Persian layout matched the [isolated examples](#compact-disk-review) pixel for pixel. The English layout differed only at the keyboard focus ring on **Back**. We verified eight actions against screenshots and the same serial prefix. QEMU logged `EGL_BAD_ACCESS` warnings during the graphical trial. The cause is unresolved.
+
+The first prompt arrived with both destination and user unanswered. The 114,980-byte recording, including the trailing display controls, had SHA-256 `5c9525327224aedd103a32730fb303ade2e83d0c2101224609cbc007029dec6b`. All ten write and discard counters were zero. We deselected `vdb`, checked **1 disk selected; 20 GiB capacity; 20 GiB free**, switched from **Use All Space** to **Use Free Space** and verified **Btrfs**.
+
+**Serial handling.** A connection that did not read while Anaconda printed a long page stalled the output. One later intermediate summary contained `installl` and `createdd`. The helper stopped. We retained the bytes and checked a complete refresh before entering account details. For subsequent choices we disconnected the helper on the first reply, then checked the full page in QEMU’s log. Differences in separator wrapping were harmless. We did not treat repeated letters in a label as a match.
+
+The account page showed **Use password**, **Password set.**, **Administrator** and `wheel`. We verified the [guide’s 13 labels](#manual-installation-guide), the final summary and both original disk hashes. `check-writes` recorded all ten counters at zero and the exact 125,117-byte prefix, SHA-256 `49a7f2856268a0c2967ac284c7029cf763e0d238352600ed7aaafc06a84d6eeb`. The next input was **b**, followed immediately by the progress screen. Package installation, shutdown, disk preservation and detached boot require separate results.
 
 ### Terminal fonts
 

@@ -10,21 +10,29 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'iso'))
 import image
+import install_replay
 import vm_test
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--replay', nargs=2, type=Path, metavar=('WORK', 'PACKAGES.TXT'),
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument('--replay', nargs=2, type=Path, metavar=('WORK', 'PACKAGES.TXT'),
                         help='check a saved serial review and every numbered package record')
+    replay.add_argument('--replay-complete', nargs=2, type=Path, metavar=('WORK', 'PACKAGES.TXT'),
+                        help='also require ordered setup, inventory verification, completion and poweroff')
     parser.add_argument('--windows', action='store_true', help='also test PySide6 callbacks and file notifications')
     args = parser.parse_args()
     start = time.monotonic()
     print('Installer development checks · no VM or disk images', flush=True)
-    if args.replay:
-        result = vm_test.replay_packages(*args.replay)
+    if args.replay or args.replay_complete:
+        result = (install_replay.replay_complete(*args.replay_complete) if args.replay_complete
+                  else vm_test.replay_packages(*args.replay))
         print(f"Replay: review and {result['package_records']} package records matched; "
               f"packages.txt SHA-256 {result['inventory_sha256']}", flush=True)
+        if args.replay_complete:
+            print('Replay: ordered tasks, inventory message, completion prompt and poweroff matched. '
+                  'Disk contents were not checked.', flush=True)
     checker = shutil.which('grub2-script-check') or shutil.which('grub-script-check')
     if checker:
         for planner in (False, True):
