@@ -47,6 +47,7 @@ TestCase {
                 compare(view.warning, task === "stopped")
                 for (const label of [title, detail, consoleNote]) {
                     verify(!!label.text && !label.truncated)
+                    compare(label.Accessible.name, label.text)
                     compare(/[\u0600-\u06ff]/.test(label.text), fa)
                     tryCompare(label, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
                 }
@@ -80,6 +81,8 @@ TestCase {
                 view.progress = {phase: "startup", task: "stopped", reason: reason}
                 verify(waitForPolish(view))
                 verify(view.warning && !part("guide").active && !part("bar").visible)
+                const heading = findChild(startup, "startup-heading")
+                compare(heading.message, heading.text + " " + detail.text)
                 verify(detail.text !== legacy && !detail.truncated, reason)
                 compare(/[\u0600-\u06ff]/.test(detail.text), fa)
                 tryCompare(detail, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
@@ -90,6 +93,27 @@ TestCase {
             view.progress = {phase: "startup", task: "summary", reason: "writes"}
             verify(!view.warning && detail.text.includes(fa ? "حساب" : "account"))
         }
+    }
+    function test_accessible_stage_messages_exclude_packages_and_merge_the_instructions() {
+        const heading = part("heading")
+        const note = part("note")
+        const bar = part("bar")
+        for (const fa of [false, true]) {
+            view.fa = fa
+            for (const phase of ["reading", "installing", "configuring", "verified", "finish", "poweroff", "passed", "attention", "unavailable"]) {
+                view.progress = {phase: phase, package: "private.name", current: 1, total: 494}
+                compare(heading.Accessible.name, heading.text)
+                compare(heading.Accessible.role, Accessible.Heading)
+                compare(heading.Accessible.ignored, false)
+                compare(note.Accessible.name, note.text)
+                compare(bar.Accessible.ignored, phase !== "installing")
+                const important = phase === "finish" || phase === "attention" || phase === "unavailable"
+                compare(heading.message, heading.text + (important ? " " + note.text : ""))
+                verify(!heading.message.includes("private.name"))
+            }
+        }
+        view.startup = true
+        verify(heading.Accessible.ignored && note.Accessible.ignored && bar.Accessible.ignored)
     }
     function test_only_installation_uses_the_bar_and_last_package_is_not_success() {
         const bar = part("bar")
@@ -171,6 +195,8 @@ TestCase {
                 const detail = findChild(guide, "login-detail-" + (i + 1))
                 compare(command.text, "\u2066" + commands[i] + "\u2069")
                 compare(command.Accessible.name, commands[i])
+                compare(detail.Accessible.name, detail.text)
+                compare(detail.Accessible.role, Accessible.StaticText)
                 compare(/[\u0600-\u06ff]/.test(detail.text), fa)
                 verify(!command.truncated && !detail.truncated)
                 tryCompare(command, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
@@ -179,6 +205,7 @@ TestCase {
             verify(findChild(guide, "login-detail-3").text.includes("Ctrl+L"))
             verify(findChild(guide, "login-detail-4").text.includes("Alt+Shift+Space"))
             verify(quit.text.includes("Alt+Shift+E") && quit.text.includes("Super+Shift+E"))
+            compare(quit.Accessible.name, quit.text)
             verify(quit.text.includes("Foot") && quit.text.includes(fa ? "\u2066exit\u2069" : "Type exit"))
             verify(!quit.truncated)
             const pages = Math.ceil(pane.contentHeight / (pane.height * 0.8))

@@ -52,6 +52,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 برای دیدن [مراحل راه‌اندازی نصب‌کننده](#follow-installer-startup)، پس از ساخته شدن گزارش، روی میزبان دستور `python3 -B iso/vm_test.py startup --forma "$work"` را با پایتون مجهز به PySide6 اجرا کنید. **Ctrl+L** زبان را عوض می‌کند. پنجره تا نخستین صفحهٔ خلاصه یا توقف بازبینی، آخرین مرحلهٔ ثبت‌شده را نشان می‌دهد. بستن آن اثری بر ماشین مجازی ندارد. هنگام راه‌اندازی در کنسول سریال چیزی ننویسید.
 
+پنجره‌های راه‌اندازی و روند نصب روی میزبان، تغییر مرحله و هشدارها را به [صفحه‌خوان میزبان](../docs/testing.md#installer-accessibility) اعلام می‌کنند. شمار بسته‌ها روی نوار پیشرفت در دسترس است. نام بسته‌ها و متن کنسول در این اعلان‌ها نمی‌آیند. این قابلیت صفحه‌خوان را در ماشین مجازی فعال نمی‌کند.
+
 در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. **نخستین آزمون این گزینه پس از بررسی رسانه متوقف شد.** اگر پیام `KORSI_PLANNER_STOPPED` را دیدید، آزمایش را ادامه ندهید. در تصویر تازه، [پنجرهٔ راه‌اندازی](#follow-installer-startup) با استفاده از کد خروج، مرحلهٔ توقف را به فارسی یا انگلیسی توضیح می‌دهد. پیش از آزمون بعدی، گزارش هر دو دیسک را روی میزبان بررسی کنید. برای نصب متنی از ماشین مجازی تازه استفاده کنید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
 
 برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
@@ -410,6 +412,8 @@ python3 -B iso/vm_test.py startup "$work"
 | [![بررسی فایل‌ها و امضای بسته‌ها](../docs/images/install-startup-fa.webp)](../docs/images/install-startup-fa.webp) | [![مقصد نصب و حساب محلی هنوز مشخص نشده‌اند](../docs/images/install-summary-fa.webp)](../docs/images/install-summary-fa.webp) |
 
 **Ctrl+L** switches language. **Page Up / Down** scrolls. **Esc** closes only the window. A step can remain on screen for several minutes under software emulation. The window shows the last message it recognized, even if the VM has since stopped. It ends at the first summary, a stopped review or an installer error. Reopening it on a completed installation still shows the first summary.
+
+**Using a screen reader on the host?** Both Forma monitors send [stage changes and warnings](../docs/testing.md#installer-accessibility) to AT-SPI in the selected language. Read the progress bar for the package count. The announcements omit package names and console text. These windows leave keyboard focus in place. They do not start a screen reader in the VM.
 
 Leave the serial console untouched in short trials. For a full installation, [choose the disk and account in Anaconda and check for writes](#test-installation-on-disposable-disks). The startup view cannot approve a selection, verify disk preservation or report installation success. [Startup tests](../docs/testing.md#installer-startup)
 

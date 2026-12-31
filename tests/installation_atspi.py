@@ -1,0 +1,154 @@
+"""Observe the optional host windows on an isolated AT-SPI bus with disposable logs."""
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from accessibility import Atspi, drain, expect, launch, registry, xdo
+from installer import POST_LINE, PROGRESS, counters, initial_summary, install_summary, installer
+
+
+@contextmanager
+def window(mode, work, title, initial):
+    python = Path('.venv/bin/python')
+    with launch(str(python) if python.is_file() else sys.executable, '-B', 'iso/vm_test.py', mode,
+                '--forma', str(work)) as process:
+        win = xdo('search', '--sync', '--onlyvisible', '--name', '^Korsi · ' + title + '$').splitlines()[0]
+        xdo('windowfocus', win)
+        expect('Close', Atspi.Role.PUSH_BUTTON)
+        expect(initial, Atspi.Role.HEADING, focused=False)
+        yield
+        xdo('key', 'ctrl+w')
+        assert process.wait(timeout=6) == 0
+
+
+def check(work, events):
+    log = work / 'install.serial.log'
+
+    def append(record):
+        with log.open('ab') as out:
+            out.write(record)
+
+    def heard(heading, *, detail='', urgent=False):
+        expect(heading, Atspi.Role.HEADING, focused=False)
+        expected = (2 if urgent else 1, heading + (' ' + detail if detail else ''))
+        deadline = time.monotonic() + 4
+        while not events and time.monotonic() < deadline:
+            drain()
+            time.sleep(0.03)
+        # Include queued events from the same file update or language change.
+        time.sleep(0.25)
+        drain()
+        assert events == [expected], (expected, events)
+        events.clear()
+
+    def quiet():
+        time.sleep(0.5)
+        drain()
+        assert not events, events
+
+    log.write_bytes(initial_summary(True).split(installer.MEDIA_VERIFIED)[0])
+    with window('startup', work, 'Installer startup', 'Starting Linux'):
+        quiet()
+        expect('Serial console', Atspi.Role.LABEL, focused=False)
+        expect('Leave the serial console untouched during startup. This window cannot select a disk or start installation.',
+               Atspi.Role.LABEL, focused=False)
+        append(b'private console text\nKORSI_MEDIA_VERIFIED\n')
+        heard('Media checks finished')
+        append(b'KORSI_PLANNER_STARTED\n')
+        heard('Disk review in Forma')
+        xdo('key', 'ctrl+l')
+        heard('بازبینی دیسک‌ها در فورما')
+        append(b'KORSI_PLANNER_EXIT=69\nKORSI_PLANNER_STOPPED\r')
+        quiet()
+        append(b'\n')
+        heard('بازبینی دیسک‌ها متوقف شد', urgent=True,
+              detail='در بررسی دیسک، نوشتن یا آزادسازی غیرمنتظرهٔ بلوک‌ها دیده شد. هر دو تصویر دیسک را برای بررسی نگه دارید.')
+        xdo('key', 'ctrl+l')
+        heard('Disk review stopped', urgent=True,
+              detail='The disk check found unexpected writes or discards. Keep both disk images for inspection.')
+        append(b'private later text\nKernel panic\n')
+        quiet()
+        expect('Close', Atspi.Role.PUSH_BUTTON)
+    assert list(work.iterdir()) == [log]
+
+    summary = initial_summary(True)
+    before, rest = summary.split(installer.PLANNER_REVIEWED)
+    log.write_bytes(before)
+    with window('startup', work, 'Installer startup', 'Disk review in Forma'):
+        quiet()
+        append(installer.PLANNER_REVIEWED + b'\n')
+        heard('Disk review finished')
+        append(rest.removeprefix(b'\n'))
+        heard('Anaconda reached the first summary')
+        append(b'private account entry\nKernel panic\n')
+        quiet()
+
+    raw = install_summary().replace(b'aurora', b'private-user')
+    log.write_bytes(raw + PROGRESS)
+    proof = work / installer.PRECONFIRMATION
+    proof.write_text(json.dumps({'disks': counters(), 'serial_bytes': len(raw),
+                                 'serial_sha256': hashlib.sha256(raw).hexdigest()}))
+    with window('progress', work, 'Installation progress', 'Preparing the installation'):
+        quiet()
+        append(b'Installing first.x86_64 (1/494)\r\n')
+        heard('Installing packages')
+        for i in range(2, 495):
+            append(f'Installing package-{i}.noarch ({i}/494)\r\n'.encode())
+        expect('Package 494 of 494', Atspi.Role.PROGRESS_BAR, focused=False)
+        quiet()
+        append(b'Configuring package-494.noarch\r\n')
+        heard('Configuring the system')
+        append(b'Configuring private-package.noarch\r\n')
+        quiet()
+        append(b'Generating initramfs\r\n')
+        heard('Building the startup image')
+        xdo('key', 'ctrl+l')
+        heard('ساخت تصویر راه‌اندازی')
+        xdo('key', 'ctrl+l')
+        heard('Building the startup image')
+        append(POST_LINE)
+        heard('Package list verified')
+        append(b'Installation complete. Press ENTER to quit\n')
+        heard('Finish in Anaconda', detail='The package list matches. If Anaconda is asking you to press Enter to quit, '
+              'do so in its console. Wait for the host to check the second disk.')
+        append(b'reboot: Power down\n')
+        heard('Waiting for the disk check')
+        (work / 'install.passed').touch()
+        heard('Installation checks passed')
+        for command in ['niri-session', 'Super+D', 'korsi setup', 'korsi session']:
+            expect(command, Atspi.Role.HEADING, focused=False)
+        expect('Sign in on the VM console with your local account. Use the US keyboard layout. '
+               'Type this command and press Enter to start Niri.', Atspi.Role.LABEL, focused=False)
+        expect('Save your work. Leave Korsi with Alt+Shift+E and Enter. Close Foot. Leave Niri with Super+Shift+E and Enter. '
+               'The console stays signed in. Type exit there and press Enter to log out.', Atspi.Role.LABEL, focused=False)
+        xdo('key', 'ctrl+l')
+        heard('بررسی‌های نصب موفق بود')
+        expect('در کنسول ماشین مجازی با حساب محلی خود وارد شوید. چیدمان صفحه‌کلید آمریکایی است. '
+               'برای اجرای نیری این دستور را بنویسید و کلید ورود را بزنید.', Atspi.Role.LABEL, focused=False)
+        xdo('key', 'ctrl+l')
+        heard('Installation checks passed')
+        expect('Close', Atspi.Role.PUSH_BUTTON)
+        log.unlink()
+        heard('Progress unavailable', urgent=True,
+              detail='Check the VM and host terminal for details. This window cannot resume or stop installation.')
+
+
+if __name__ == '__main__':
+    if not __debug__ or os.environ.get('KORSI_TEST_BUS') != '1' or str(Path.home()) != os.getenv('XDG_RUNTIME_DIR'):
+        sys.exit('Use tools/services-check.sh --installer-atspi')
+    os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = os.environ['DBUS_SESSION_BUS_ADDRESS']
+    with registry(), tempfile.TemporaryDirectory(dir=Path.home()) as folder:
+        events = []
+        listener = Atspi.EventListener.new(lambda event, *_: events.append((event.detail1, event.any_data)))
+        assert listener.register('object:announcement')
+        try:
+            check(Path(folder), events)
+        finally:
+            listener.deregister('object:announcement')
+    print('Installer AT-SPI: bilingual stage changes, stop warning, package silence and host verdict passed.')

@@ -12,6 +12,7 @@ Column {
     component Copy: F.Label {
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.12; color: F.Style.muted
+        Accessible.role: Accessible.StaticText; Accessible.name: text
     }
     component Step: Row {
         id: step

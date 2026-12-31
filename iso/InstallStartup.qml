@@ -43,12 +43,12 @@ Column {
     component Copy: F.Label {
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.14; color: F.Style.muted
+        Accessible.role: Accessible.StaticText; Accessible.name: text
     }
-    Copy {
+    InstallStage {
         objectName: "startup-heading"
-        Accessible.role: Accessible.Heading
-        size: root.compact ? 22 : 27; weight: Font.DemiBold
-        color: root.stopped ? F.Style.danger : F.Style.text
+        compact: root.compact; warning: root.stopped
+        instructions: root.stopped ? detail.text : ""
         text: {
             switch (root.task) {
             case "waiting": return root.tr("Waiting for Linux", "در انتظار لینوکس")
@@ -66,6 +66,7 @@ Column {
         }
     }
     Copy {
+        id: detail
         objectName: "startup-detail"
         text: {
             switch (root.task) {

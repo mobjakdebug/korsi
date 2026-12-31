@@ -60,12 +60,11 @@ Window {
                     reason: root.progress.reason || ""
                 }
             }
-            Copy {
+            InstallStage {
                 objectName: "progress-heading"
                 visible: !root.startup
-                Accessible.role: Accessible.Heading
-                color: root.warning ? F.Style.danger : F.Style.text
-                size: root.compact ? 22 : 27; weight: Font.DemiBold
+                compact: root.compact; warning: root.warning
+                instructions: root.warning || root.phase === "finish" ? note.text : ""
                 text: {
                     switch (root.phase) {
                     case "guide": return root.tr("Start your desktop", "راه‌اندازی میزکار")
@@ -113,6 +112,7 @@ Window {
                         width: parent.width; height: 8
                         from: 0; to: root.progress.total || 1; value: root.progress.current || 0
                         Accessible.name: count.text
+                        Accessible.ignored: !visible
                         background: Rectangle { color: F.Style.raised; radius: 4 }
                         contentItem: Item {
                             Rectangle {
@@ -135,8 +135,10 @@ Window {
                 color: F.Style.text; font.family: F.Style.mono; size: 14; wrapMode: Text.WrapAnywhere
             }
             Copy {
+                id: note
                 objectName: "progress-note"
                 visible: !root.startup
+                Accessible.role: Accessible.StaticText; Accessible.name: text; Accessible.ignored: !visible
                 text: root.warning ? root.tr("Check the VM and host terminal for details. This window cannot resume or stop installation.",
                                              "جزئیات را در ماشین مجازی و پایانهٔ میزبان ببینید. از این پنجره نمی‌توان نصب را ادامه داد یا متوقف کرد.")
                     : root.standaloneGuide ? root.tr("After the checks pass and the VM shuts down, remove the ISO and boot from disk.",
@@ -171,6 +173,7 @@ Window {
             Copy {
                 anchors { left: parent.left; leftMargin: root.pad; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 size: 13
+                Accessible.role: Accessible.StaticText; Accessible.name: text
                 text: root.startup ? root.tr("Last recorded step. Closing this window leaves the VM alone.",
                                             "آخرین مرحلهٔ ثبت‌شده. بستن پنجره اثری بر ماشین مجازی ندارد.")
                     : root.showGuide ? root.tr("Page Up / Down to scroll. These steps work offline.",
