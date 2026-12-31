@@ -59,7 +59,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.24. Make the complete installation log reproducible in a quick check. Verify ordering from the first package through setup, the inventory message, the final prompt and poweroff. Keep the live disk verdict separate.
 - [x] 5g.25. Compare smaller VTE terminals against the locked Fedora package set. Check the cheapest suitable candidate with private fonts, a disposable home and the Niri launcher. Check for background processes and changes to unrelated applications before considering a package change.
 - [x] 5g.26. Check the preservation disk in the first-boot sampler. Reject an unexpected partition, a mounted filesystem and earlier writes or discards. Replay the fifth boot and exercise Fedora’s actual tools on simulated devices. Keep the host hash check after shutdown.
-- [ ] 5g.27. Explain the offline copy and package preparation in English and Persian. Verify the wording against both real transcripts, the small window and accessibility announcements. Keep the running harness and VM untouched.
+- [x] 5g.27. Explain the offline copy and package preparation in English and Persian. Verify the wording against both real transcripts, the small window and accessibility announcements. Keep the running harness and VM untouched.
+- [ ] 5g.28. Make the boot report readable in English and Persian on the host. Keep emergency mode visible after recovery. Distinguish a serial prompt from local login and check all five previous boots without showing private console text.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -443,6 +444,8 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 
 At 04:23 UTC, before the first numbered installation record, the target had received 6,059 writes totaling 685,589,504 bytes. The other disk’s five counters were still zero. The progress window still described this preparation stage as reading from the ISO.
 
+At 04:28 UTC the first 22 of 494 records matched the inventory and the sequence. The target had received 7,414 writes totaling 739,636,224 bytes. The five counters on the second disk remained zero.
+
 **Plan review.** Before acknowledging the completion prompt, check the ordered tasks, all 494 package records, the inventory result and both disks’ counters. After the VM exits, check the host verdict, hash both disks and check the target image. Only then boot without the ISO.
 
 ## 5g.19. Check the running system after login
@@ -516,3 +519,15 @@ At 04:23 UTC, before the first numbered installation record, the target had rece
 **Checked.** The [revised sampler](testing.md#unselected-disk-after-login) matched the saved observations and rejected 39 changes. The isolated Fedora tool passed three valid cases and rejected 17 altered ones with simulated property files. Its normal udev query refused missing data. Both menu checks, the original text installation replay, 141 Python tests, 30 Qt tests and nine window cases passed in 39.1 seconds.
 
 **Plan review.** Keep the installed check separate from the host’s before-and-after hashes. Run it with service checks and settings recovery when the new installation has passed and the ISO is detached. In the meantime the wait after the last local copy percentage needs a clearer explanation in the host window.
+
+## 5g.27. Explain the wait before package installation
+
+**Checked first.** GitHub `main` matched `8eaa12395d7e`. The offline Fedora root passed 141 Python tests and 30 Qt tests at each of four scales. We checked 1,403 local links, reproduced the staged source archive three times and reran the installer and window tests after extraction.
+
+**Research.** The [Parch installer](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/src/pages/install.rs#L330-L354) announces a translated phase. Its [Persian labels](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/locales/fa-IR.ftl#L259-L274) distinguish extracting the live filesystem from repository updates. Ubuntu’s [Subiquity](https://github.com/canonical/subiquity/blob/b11cdcab7dfd79b87bec90da92933d9bfb949848/subiquity/ui/views/installprogress.py#L90-L116) tracks individual start and finish events. Our [Fedora installer](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/pyanaconda/modules/payloads/payload/dnf/installation.py#L256-L281) emits the same download heading for our local file repository. The [calculation](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/pyanaconda/modules/payloads/payload/dnf/download_progress.py#L110-L126) uses bytes. It precedes a separate [RPM transaction](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/pyanaconda/modules/payloads/payload/dnf/dnf_manager.py#L783-L824). All three files matched the signed Fedora 45.30 source RPM.
+
+**Plan review.** Keep `reading` for the copy and preparation interval. Explain the English console label and the wait before package one, announce the explanation once per language and show the bar only for numbered installations. Use copies of the two reviewed logs. Keep the live console untouched.
+
+**Checked.** The [two replays](testing.md#preparing-packages-offline) each held the same message across 18 updates, then switched on the first complete package record. The first window test expected a change signal for identical state. We corrected the test to observe the file update instead. The capture helper also needed to write its own pictures outside the watched directory. The four views matched across languages’ respective runs. AT-SPI reported 25 expected announcements. Both GRUB scripts, complete replay, 142 Python tests, 31 Qt tests and nine host window cases passed in 25.6 seconds. Fedora repeated the Python checks and all four Qt scales.
+
+**Plan review.** Keep the first package and the final inventory as separate events. All five prior boots printed a serial prompt, including four that entered emergency mode. Show both observations together before the new guest’s first login. Preserve the CLI report and avoid sending raw logs to the window.

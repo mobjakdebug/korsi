@@ -78,13 +78,13 @@ Window {
                 objectName: "progress-heading"
                 visible: !root.startup && !root.showSteps
                 compact: root.compact; warning: root.warning
-                instructions: root.warning || root.phase === "finish" ? note.text : ""
+                instructions: root.warning || root.phase === "reading" || root.phase === "finish" ? note.text : ""
                 text: {
                     switch (root.phase) {
                     case "guide": return root.tr("Start your desktop", "راه‌اندازی میزکار")
                     case "preparing": return root.tr("Preparing the installation", "آماده‌سازی برای نصب")
                     case "storage": return root.tr("Setting up the disk", "آماده‌سازی دیسک")
-                    case "reading": return root.tr("Reading packages from the ISO", "خواندن بسته‌ها از فایل ایزو")
+                    case "reading": return root.tr("Preparing packages offline", "آماده‌سازی آفلاین بسته‌ها")
                     case "installing": return root.tr("Installing packages", "نصب بسته‌ها")
                     case "configuring":
                         switch (root.progress.task) {
@@ -163,6 +163,9 @@ Window {
                                                          "فهرست بسته‌ها مطابقت دارد. اگر آناکوندا برای خروج از شما خواسته است که Enter را بزنید، این کار را در پایانهٔ آن انجام دهید. منتظر بررسی دیسک دوم روی میزبان بمانید.")
                     : root.phase === "verified" || root.phase === "poweroff" ? root.tr("Wait for the VM to shut down and the host to check the second disk. Follow any prompts in Anaconda.",
                                                                                            "منتظر خاموش شدن ماشین مجازی و بررسی دیسک دوم روی میزبان بمانید. پیام‌های آناکوندا را دنبال کنید.")
+                    : root.phase === "reading" ? root.tr(
+                          "Anaconda calls the ISO copy “Downloading”. No internet is needed. The percentage tracks the copy only. The package count may take a while to appear.",
+                          "آناکوندا هنگام کپی از فایل ایزو «\u2066Downloading\u2069» می‌نویسد. اینترنت لازم نیست. درصد فقط مربوط به کپی است. نمایش شمارندهٔ بسته‌ها ممکن است کمی طول بکشد.")
                     : root.packages ? root.tr("This bar tracks packages only. System setup and the final checks follow.",
                                               "این نوار فقط روند نصب بسته‌ها را نشان می‌دهد. سپس سیستم پیکربندی و بررسی می‌شود.")
                     : root.phase === "configuring" && root.progress.task === "initramfs" ? root.tr(

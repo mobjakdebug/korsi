@@ -191,13 +191,35 @@ TestCase {
                 compare(heading.Accessible.ignored, false)
                 compare(note.Accessible.name, note.text)
                 compare(bar.Accessible.ignored, phase !== "installing")
-                const important = phase === "finish" || phase === "attention" || phase === "unavailable"
+                const important = ["reading", "finish", "attention", "unavailable"].includes(phase)
                 compare(heading.message, heading.text + (important ? " " + note.text : ""))
                 verify(!heading.message.includes("private.name"))
             }
         }
         view.startup = true
         verify(heading.Accessible.ignored && note.Accessible.ignored && bar.Accessible.ignored)
+    }
+    function test_local_copy_explains_the_wait_in_both_languages_without_a_percentage() {
+        view.width = 380; view.height = 350
+        const heading = part("heading")
+        const note = part("note")
+        const pane = part("content")
+        view.progress = {phase: "reading", current: 93, total: 100, package: "private.name"}
+        for (const fa of [false, true]) {
+            view.fa = fa
+            verify(heading.text.includes(fa ? "آفلاین" : "offline"))
+            verify(note.text.includes("Downloading"))
+            verify(note.text.includes(fa ? "اینترنت لازم نیست" : "No internet is needed"))
+            verify(note.text.includes(fa ? "شمارندهٔ بسته‌ها" : "package count"))
+            verify(!/[0-9۰-۹%٪]|private/.test(heading.message))
+            tryCompare(note, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
+            tryVerify(() => pane.contentHeight <= pane.height)
+            verify(!note.truncated && !heading.truncated && !part("bar").visible)
+            compare(part("package").text, "")
+        }
+        view.progress = {phase: "installing", current: 1, total: 494, package: "app.noarch"}
+        verify(!note.text.includes("Downloading") && part("bar").visible)
+        compare(part("bar").Accessible.name, "بستهٔ ۱ از ۴۹۴")
     }
     function test_only_installation_uses_the_bar_and_last_package_is_not_success() {
         const bar = part("bar")

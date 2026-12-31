@@ -121,8 +121,20 @@ def exercise(mode, work):
 
                 expect('preparing')
                 assert window.activeFocusItem().objectName() == 'progress-close'
+                append(b'Downloading packages\r\n')
+                expect('reading')
+                note = window.findChild(QObject, 'progress-note')
+                assert 'No internet is needed' in note.property('text')
+                # Both messages produce the same reading state. Wait for the
+                # file observation, even if Qt elides the identical assignment.
+                observed = QSignalSpy(window.findChild(QTimer).timeout)
+                append(b'Preparing transaction from installation source\r\nConfiguring xkeyboard-config.noarch\r\n')
+                assert observed.wait(2500)
+                assert window.property('phase') == 'reading' and 'Downloading' in note.property('text')
+                assert not window.findChild(QObject, 'progress-bar').isVisible()
                 append(b'Installing foo.noarch (1/3)\r\n')
                 expect('installing')
+                assert 'Downloading' not in note.property('text')
                 bar = window.findChild(QObject, 'progress-bar')
                 count = window.findChild(QObject, 'progress-count')
                 assert bar.property('value') == 1 and count.property('text') == 'Package 1 of 3'

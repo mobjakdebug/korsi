@@ -682,6 +682,18 @@ These checks observe the accessibility bus. [Orca handles announcements](https:/
 
 Opening the new manual guide initially produced no announcement. The view now announces its heading and scope on opening, repeats them once in Persian after **Ctrl+L** and announces the first summary when returning with **Esc**. The expanded test observed all 22 events. The two disk rows, selected capacity and host command were accessible as literal labels. **Close** kept focus. Appending simulated private account text after the summary produced no announcement.
 
+### Preparing packages offline
+
+Anaconda 45.30 printed `Downloading packages` on both disconnected trials. We compared its download task, progress calculation and transaction manager with the signed `anaconda-45.30-1.fc45.src.rpm`. The percentage covers bytes copied from the local file repository. The last reported value was 99% on the text path and 93% after Forma. Both then printed `Preparing transaction from installation source` and five package configuration lines before `Installing libgcc.x86_64 (1/494)`.
+
+| English · 380 × 350 | فارسی · ۳۸۰ × ۳۵۰ |
+| :---: | :---: |
+| ![Offline preparation and the local copy percentage explained](images/install-copy-en.webp) | ![توضیح کپی بسته‌ها از ایزو و انتظار برای نمایش شمارنده](images/install-copy-fa.webp) |
+
+We replayed both paths in temporary directories with the matching reviews. We disabled QEMU and serial connections in the test. The heading, all nine copy updates, transaction preparation, five configuration lines and two cuts before the first complete record kept the same `reading` phase. The bar appeared at byte 128,019 in the original log and byte 127,979 in the Forma log. We checked all four English and Persian views at 380 × 350 and 720 × 520. Each view matched pixel for pixel between the two paths and between the copy and preparation headings. Both compact explanations fit without scrolling. Closing the window left only the two input files in each directory.
+
+The [accessibility test](#installer-accessibility) now checks 25 announcements. The offline explanation was announced on entering this stage and on each language switch. The copy percentage and following configuration messages produced no announcement. The running guest’s image and VM harness were unchanged.
+
 ### Installation progress
 
 We replayed the first 165,897 bytes of the offline trial with the matching review reconstructed above. All 340 numbered installation messages were consecutive, each named a distinct package from `packages.txt`, and each reported a total of 494. The [English](images/install-progress-en.webp) and [Persian](images/install-progress-fa.webp) screenshots show that replay at `selinux-policy-targeted.noarch` on Qt 6.9.3. The original trial started with the older harness; its counters-only file stayed untouched.

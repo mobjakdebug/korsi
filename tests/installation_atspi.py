@@ -113,6 +113,19 @@ def check(work, events):
                                  'serial_sha256': hashlib.sha256(raw).hexdigest()}))
     with window('progress', work, 'Installation progress', 'Preparing the installation'):
         quiet()
+        copying = ('Anaconda calls the ISO copy “Downloading”. No internet is needed. The percentage tracks the copy only. '
+                   'The package count may take a while to appear.')
+        append(b'Downloading packages\r\n')
+        heard('Preparing packages offline', detail=copying)
+        append(b'Downloading 494 RPMs, 454.48 MiB / 487.56 MiB (93%) done.\r\n')
+        quiet()
+        xdo('key', 'ctrl+l')
+        heard('آماده‌سازی آفلاین بسته‌ها', detail='آناکوندا هنگام کپی از فایل ایزو «\u2066Downloading\u2069» می‌نویسد. اینترنت لازم نیست. '
+              'درصد فقط مربوط به کپی است. نمایش شمارندهٔ بسته‌ها ممکن است کمی طول بکشد.')
+        append(b'Preparing transaction from installation source\r\nConfiguring private-package.noarch\r\n')
+        quiet()
+        xdo('key', 'ctrl+l')
+        heard('Preparing packages offline', detail=copying)
         append(b'Installing first.x86_64 (1/494)\r\n')
         heard('Installing packages')
         for i in range(2, 495):

@@ -1895,6 +1895,16 @@ systemctl() {
                          {'phase': 'installing', 'package': 'libstdc++.x86_64', 'current': 2, 'total': 494})
         self.assertEqual(self.progress(tail + next_package + b'\r\n')['current'], 3)
 
+    def test_local_copy_and_transaction_preparation_share_one_phase_until_the_first_package(self):
+        tail = b'Downloading packages\r\nDownloading 494 RPMs, 454.48 MiB / 487.56 MiB (93%) done.\r\n'
+        first = b'Installing filesystem.x86_64 (1/494)\r\n'
+        for line in (b'', b'Preparing transaction from installation source\r\n',
+                     b'Configuring xkeyboard-config.noarch\r\n', first[:-1]):
+            tail += line
+            self.assertEqual(self.progress(tail), {'phase': 'reading'})
+        self.assertEqual(self.progress(tail + b'\n'), {'phase': 'installing', 'package': 'filesystem.x86_64',
+                                                     'current': 1, 'total': 494})
+
     def test_progress_rejects_inconsistent_counts_and_accepts_repeated_lines(self):
         tail = b'Installing libusb.x86_64 (2/3)\r\n'
         self.assertEqual(self.progress(tail * 2)['current'], 2)
