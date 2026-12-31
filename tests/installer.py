@@ -180,7 +180,8 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual([line for line in config if line.startswith('services ')],
                              ['services --enabled=getty@tty1.service --disabled=dnf-makecache.timer'])
             self.assertEqual([line for line in config if line.startswith('selinux ')], ['selinux --enforcing'])
-            self.assertEqual([line for line in config if line.startswith('firewall ')], ['firewall --enabled'])
+            self.assertEqual([line for line in config if line.startswith('firewall ')],
+                             ['firewall --enabled --remove-service=ssh'])
             self.assertIn('rootpw --lock', config)
             self.assertNotIn('autologin', variant)
         self.assertLess(forma.index('KORSI_MEDIA_VERIFIED'), forma.index('KORSI_PLANNER_STARTED'))
@@ -1705,19 +1706,29 @@ class InstallerTest(unittest.TestCase):
             self.assertIn('--erroronfail', command)
             sp.run(['bash', '-n'], input=body.split('%end', 1)[0], text=True, check=True)
 
-    def run_service_check(self, login=('enabled', 0), timer=('disabled', 1)):
+    def run_service_check(self, login=('enabled', 0), timer=('disabled', 1), firewall=('enabled', 0),
+                          config_rc=0, ssh=('no', 1)):
         post = (image.HERE / 'kickstart.ks').read_text().split('%post ', 1)[1].split('%end')[0]
-        # Run the actual post script with a matching inventory and a fake systemctl.
+        # Run the actual post script with a matching inventory and simulated target tools.
         script = post.split('\n', 1)[1].replace('/run/korsi-inventory.', './korsi-inventory.')
         script = script.replace('/run/install/repo/packages.txt', 'packages.txt').replace('/dev/console', 'console')
         (self.work / 'packages.txt').write_text('example.x86_64 1-1\n')
         functions = '''
-chroot() { cat packages.txt; }
+chroot() {
+    if [[ $1 == /mnt/sysroot && $2 == /usr/bin/rpm ]]; then cat packages.txt; return; fi
+    echo "$*" >> args
+    case "$3" in
+        --check-config) return "$config_rc" ;;
+        --query-service=ssh) echo "$ssh_state"; return "$ssh_rc" ;;
+        *) return 2 ;;
+    esac
+}
 systemctl() {
     echo "$*" >> args
     case "$3" in
         getty@tty1.service) echo "$login_state"; return "$login_rc" ;;
         dnf-makecache.timer) echo "$timer_state"; return "$timer_rc" ;;
+        firewalld.service) echo "$firewall_state"; return "$firewall_rc" ;;
         *) return 2 ;;
     esac
 }
@@ -1728,18 +1739,29 @@ systemctl() {
         args.write_text('')
         result = sp.run(['bash', '-c', functions + script], cwd=self.work, capture_output=True,
                         env=dict(os.environ, login_state=login[0], login_rc=str(login[1]),
-                                 timer_state=timer[0], timer_rc=str(timer[1])))
-        expected = ['--root=/mnt/sysroot is-enabled getty@tty1.service']
-        if login == ('enabled', 0):
-            expected.append('--root=/mnt/sysroot is-enabled dnf-makecache.timer')
-        self.assertEqual(args.read_text().splitlines(), expected)
-        if login == ('enabled', 0) and timer == ('disabled', 1):
+                                 timer_state=timer[0], timer_rc=str(timer[1]),
+                                 firewall_state=firewall[0], firewall_rc=str(firewall[1]), config_rc=str(config_rc),
+                                 ssh_state=ssh[0], ssh_rc=str(ssh[1])))
+        manager = '--root=/mnt/sysroot is-enabled '
+        offline = '/mnt/sysroot /usr/bin/firewall-offline-cmd '
+        expected = []
+        for command, passes, message in (
+            (manager + 'getty@tty1.service', login == ('enabled', 0), b'persistent local login'),
+            (manager + 'dnf-makecache.timer', timer == ('disabled', 1), b'DNF metadata timer'),
+            (manager + 'firewalld.service', firewall == ('enabled', 0), b'firewalld.service'),
+            (offline + '--check-config', config_rc == 0, b'firewall configuration'),
+            (offline + '--query-service=ssh', ssh == ('no', 1), b'SSH'),
+        ):
+            expected.append(command)
+            if not passes:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertFalse(console.exists())
+                break
+        else:
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(console.read_bytes(), installer.INSTALLATION_VERIFIED + b'\n')
-        else:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'persistent local login' if len(expected) == 1 else b'DNF metadata timer', result.stderr)
-            self.assertFalse(console.exists())
+        self.assertEqual(args.read_text().splitlines(), expected)
 
     def test_installation_marker_requires_a_persistent_login_in_the_target(self):
         for login in [('disabled', 1), ('not-found', 4), ('enabled-runtime', 0), ('static', 0), ('enabled', 1)]:
@@ -1752,6 +1774,21 @@ systemctl() {
                       ('', 1), ('disabled\nenabled', 1)]:
             with self.subTest(timer=timer):
                 self.run_service_check(timer=timer)
+
+    def test_installation_marker_requires_firewalld_and_valid_offline_configuration(self):
+        for firewall in [('disabled', 1), ('not-found', 4), ('enabled-runtime', 0), ('masked', 1),
+                         ('static', 0), ('enabled', 1), ('', 0), ('enabled\ndisabled', 0)]:
+            with self.subTest(firewall=firewall):
+                self.run_service_check(firewall=firewall)
+        for rc in (1, 2, 127):
+            with self.subTest(config_rc=rc):
+                self.run_service_check(config_rc=rc)
+
+    def test_installation_marker_requires_explicit_absence_of_ssh_in_default_zone(self):
+        for ssh in [('no', 1), ('yes', 0), ('no', 0), ('yes', 1), ('no', 2), ('', 1), ('no\nyes', 1),
+                    ('NO', 1), ('no ', 1), ('error', 1), ('no', 127)]:
+            with self.subTest(ssh=ssh):
+                self.run_service_check(ssh=ssh)
 
     def test_markers_match_complete_lines(self):
         log = self.work / 'serial.log'

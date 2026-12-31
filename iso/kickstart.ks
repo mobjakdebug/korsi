@@ -7,7 +7,9 @@ timezone Etc/UTC --utc
 timesource --ntp-disable
 rootpw --lock
 selinux --enforcing
-firewall --enabled
+# This local installation ships the SSH client. Fedora's public zone and
+# Anaconda both allow incoming SSH unless we explicitly remove the service.
+firewall --enabled --remove-service=ssh
 firstboot --disable
 # Fedora 45 presets prefer kmsconvt, which the offline package set omits.
 # Leave metered or disconnected guests on manual metadata refresh.
@@ -78,6 +80,21 @@ status=0
 state=$(systemctl --root=/mnt/sysroot is-enabled dnf-makecache.timer) || status=$?
 if [[ $status != 1 || $state != disabled ]]; then
     echo 'Expected the DNF metadata timer to be disabled.' >&2
+    exit 1
+fi
+if ! state=$(systemctl --root=/mnt/sysroot is-enabled firewalld.service) || [[ $state != enabled ]]; then
+    echo 'Expected firewalld.service to be persistently enabled.' >&2
+    exit 1
+fi
+# Inspect the installed files before booting. A failed query can also exit 1.
+if ! chroot /mnt/sysroot /usr/bin/firewall-offline-cmd --check-config; then
+    echo 'Invalid offline firewall configuration.' >&2
+    exit 1
+fi
+status=0
+state=$(chroot /mnt/sysroot /usr/bin/firewall-offline-cmd --query-service=ssh) || status=$?
+if [[ $status != 1 || $state != no ]]; then
+    echo 'Could not confirm the default zone excludes the SSH service.' >&2
     exit 1
 fi
 echo KORSI_INSTALLATION_VERIFIED | tee /dev/console

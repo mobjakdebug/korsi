@@ -98,6 +98,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در نصب‌های تازهٔ آزمایشی، دریافت دوره‌ای اطلاعات مخزن‌های DNF غیرفعال است. این تنظیم از حالت کم‌مصرف کرسی جداست. هنگام دسترسی به اینترنت، به‌روزرسانی‌های امنیتی را بررسی کنید. [روش بررسی و فعال‌سازی زمان‌بندی](#choose-when-to-refresh-metadata)
 
+در تصویرهای آزمایشی که با [تنظیمات جدید](#incoming-ssh-on-new-images) ساخته می‌شوند، دیوارهٔ آتش فعال است و مجوز ورود از راه `SSH` از ناحیهٔ پیش‌فرض حذف می‌شود. برای اتصال به دستگاه‌های دیگر، برنامهٔ کارخواه `SSH` همچنان در دسترس است. تنظیمات نصب‌های قبلی تغییر نمی‌کند.
+
 پس از ورود به سیستم نصب‌شده، در [آزمون نخستین راه‌اندازی](#measure-the-installed-guest) وضعیت SELinux هم بررسی می‌شود. خروجی `getenforce` باید `Enforcing` باشد. اگر نتیجه متفاوت بود، آزمون را متوقف کنید و گزارش راه‌اندازی را نگه دارید.
 
 </div>
@@ -623,6 +625,12 @@ env XDG_DATA_HOME=/usr/libexec/korsi/assets \
 Only that Foot process looks in Korsi’s private font directory. Its shell gets your usual data directory back. Try `printf 'iiii\nWWWW\n'` to compare the widths. Use `exit` in the new window to return. This works offline and leaves your font settings alone. **Persian display remains limited:** in our [terminal tests](../docs/testing.md#terminal-fonts) the shell received the correct word, but the letters appeared in the wrong order and did not join correctly.
 
 Check text copied from mixed-direction lines in an editor before executing commands. In [a separate selection test](../docs/testing.md#persian-terminal-selection), double-clicking `45` copied `سلام` in QTerminal. Xfce Terminal copied `45` correctly. In Bash, the previous character in a Persian word can appear to the right of the cursor. [Try the editing exercise](../docs/testing.md#editing-persian-in-bash) with sample text. Neither terminal has been added to the ISO.
+
+### Incoming SSH on new images
+
+The [two installation paths](kickstart.ks) now enable firewalld and remove the `ssh` service exception from the default zone. The offline image includes the OpenSSH client and omits the server. The client remains available for outgoing connections. The VM has no network adapter.
+
+Before reporting success, the installer checks the installed unit, validates the offline firewall configuration and requires an explicit `no` for that exception. These [offline checks](../docs/testing.md#incoming-ssh-on-fresh-installations) cover the saved default zone. The running firewall, other zones and any custom rules need separate verification. Previously built images, including the compact Forma trial, retain Fedora’s original exception. Existing installations stay unchanged.
 
 ### Choose when to refresh metadata
 
