@@ -1038,7 +1038,10 @@ The [offline command](../iso/README.md#estimate-terminal-package-sizes) uses the
 | --- | ---: | ---: | ---: |
 | Foot (already present) | 0 | 0 | 0 |
 | DejaVu Sans Mono | 1 | 480,394 | 1,283,592 |
+| Sakura | 4 | 805,058 | 2,136,557 |
+| LXTerminal | 4 | 857,583 | 2,336,769 |
 | QTerminal | 6 | 1,243,676 | 3,315,059 |
+| Sakura and DejaVu Sans Mono | 5 | 1,285,452 | 3,420,149 |
 | QTerminal and DejaVu Sans Mono | 7 | 1,724,070 | 4,598,651 |
 | Xfce Terminal (includes DejaVu Sans Mono) | 11 | 2,653,127 | 9,425,090 |
 | Alacritty | 1 | 2,655,980 | 7,792,484 |
@@ -1046,9 +1049,30 @@ The [offline command](../iso/README.md#estimate-terminal-package-sizes) uses the
 | Ptyxis | 16 | 11,789,056 | 45,173,899 |
 | Konsole | 149 | 88,795,605 | 302,820,786 |
 
-**Reproduction.** Two runs with only read-only Fedora metadata and loopback produced identical 10,835-byte JSON, SHA-256 `6450805665d19c946b2d82920bd4d71fd25d9e9728fee4f8dd39abb5b99b9132`. We checked all nine file lists and sizes against earlier dependency calculations. The combined QTerminal and font request resolved together and matched the union of their separate lists. A dropped base package, a changed lock and incompatible command options failed the [tests](../tests/installer.py). The installer and candidate locks, package inventory and input pins remained unchanged.
+**Reproduction.** Two runs with only read-only Fedora metadata and loopback produced identical 11,845-byte JSON, SHA-256 `8a27bc17225b5fd76a78c336f104cb6d441646a94075907a9298a02bd3468f39`. The nine earlier results matched the original 10,835-byte report. Sakura and LXTerminal each add the application, `simdutf`, `vte291` and `vte-profile`. We checked the twelve file lists and sizes against separate dependency calculations. The two terminal-and-font requests each matched the union of the separate lists. A dropped base package, a changed lock and incompatible command options failed the [tests](../tests/installer.py). The installer and candidate locks, package inventory and input pins remained unchanged.
 
-Separately, we checked digests and Fedora signatures for 20 comparison RPMs totaling 5,358,162 bytes, including 4,450,703 new bytes. We extracted the test applications and dependencies into temporary directories. The Fedora fixture's RPM database stayed unchanged. Adding DejaVu Sans Mono also changed the English `serif` match from Noto Sans to DejaVu Sans Mono. Check font fallback and the effect on existing applications before any package change. No other terminal in the estimates table was exercised in this test.
+Separately, we checked digests and Fedora signatures for the original 20 comparison RPMs totaling 5,358,162 bytes, including 4,450,703 new bytes. We extracted the test applications and dependencies into temporary directories. The Fedora fixture's RPM database stayed unchanged. The Sakura experiment below used the same VTE dependencies. LXTerminal remains a size estimate only.
+
+### Sakura in Niri
+
+**31 December 2026 · private Fedora 45 session.** Sakura 3.8.9 and VTE 0.84.1 could select the Persian word and the adjacent digits correctly. The font affected whether the letters joined. In `سلام`, the first three letters should connect. The break between `ا` and `م` is expected.
+
+| Font request · Persian locale | Same two lines in Sakura, enlarged 3× |
+| --- | --- |
+| Launcher default: `Ubuntu Mono,monospace 13` | ![Wide gaps between the letters of سلام](images/terminal-sakura-launcher.webp) |
+| Private JetBrains Mono and Vazirmatn, 11 pt | ![More compact letters, with gaps within the word](images/terminal-sakura-bundled.webp) |
+| Private DejaVu Sans Mono, 11 pt | ![The first three Persian letters join](images/terminal-sakura-mono.webp) |
+| DejaVu Sans Mono, double-click on the number | ![Only 45 highlighted and copied](images/terminal-sakura-digits.webp) |
+
+We used the [private Wayland display](#first-login-guide), a temporary home with Fedora’s Bash startup files, and the four Fedora RPMs checked against the metadata and signing key. We copied no files into the account or package database of the installed VM. An early fixture omitted VTE’s `/usr/libexec/vte-urlencode-cwd` helper and lost the window while opening a second tab. We repeated with the helper at the packaged path. The development root also contained unowned GVfs files that started `gvfsd` and `gvfsd-metadata`. We hid those executables, GIO modules and D-Bus activation files for this comparison. GVfs is absent from the installer lock. The process names and counts returned to their starting values after closing the terminal in the corrected fixture.
+
+**New tabs.** We used **Super+D** to launch Sakura, then tried a private data directory for the bundled fonts. Restoring `XDG_DATA_HOME` in the initial `-e` command worked only in that tab. **Ctrl+Shift+T** opened another Bash with `/usr/libexec/korsi/assets` as its data directory. Twelve of 19 `fc-match` results changed in each language. This could direct other applications’ files to a location the user cannot write.
+
+For the remaining experiments, a private `FONTCONFIG_FILE` included Fedora’s configuration and one extra font directory. A temporary `SHELL` script cleared that override and started the usual Bash on both tabs. All 19 matches returned in both shells, and the first six sample lines matched across tabs for each font and locale. The saved `Open Sans 15` preference, Niri configuration and RPM database retained their digests. This is a test setup. It assumes Bash and an initially unset `FONTCONFIG_FILE`. A custom `shell_path` or login shell needs separate handling.
+
+**Selection and editing.** We ran the [selection exercise](#persian-terminal-selection) twice in each locale with each font request. The isolated word, mixed-line word and digits matched all 36 times in a separate Qt client and again when pasted back into the waiting terminal. With the bundled fonts, selecting the word changed pixels up to two pixels beyond the last cell. The digits stayed within the two expected cells for every font. We repeated the [Bash edits](#editing-persian-in-bash) with private DejaVu Sans Mono at 121 columns × 40 rows. We verified eight inputs of 19 or 130 UTF-8 bytes, 24 copies and 96 cursor positions. The edited and reference images differed only at the cursor. The wrapped word copied as part of one logical line.
+
+We verified the signatures of the four Sakura packages and the separate DejaVu Sans Mono RPM, then checked 147 staged regular files against their digests. The pictures show a test with those font files in a private directory. Installing the font RPM system-wide has [different consequences](#terminal-font-fallback). This test had no system bus; Niri reported the absent login and locale services. It did not test an installed session, accessibility tools or other shells. Foot remains the default.
 
 ### First login guide
 

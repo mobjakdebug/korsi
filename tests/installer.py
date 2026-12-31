@@ -1542,8 +1542,9 @@ class InstallerTest(unittest.TestCase):
             parse.assert_called_once_with(image_inputs.lock_bytes([base]))
             self.assertEqual(report['basis'], 'fedora-metadata')
             self.assertEqual(report['installer_lock_sha256'], image_inputs.SETTINGS['lock'])
-            self.assertEqual(report['selections']['qterminal,dejavu-sans-mono-fonts'], expected)
-            self.assertEqual(report['selections']['xfce4-terminal'], expected)
+            for request in ('qterminal,dejavu-sans-mono-fonts', 'xfce4-terminal', 'sakura',
+                            'sakura,dejavu-sans-mono-fonts', 'lxterminal'):
+                self.assertEqual(report['selections'][request], expected)
             self.assertEqual({','.join(c.args[1]) for c in solve.call_args_list}, set(report['selections']))
             self.assertTrue(all(c.args[2] == [base] for c in solve.call_args_list))
             self.assertEqual(list(self.work.iterdir()), [])

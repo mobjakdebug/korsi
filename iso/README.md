@@ -166,6 +166,8 @@ python3 -B iso/image_inputs.py --cache "$cache" --estimate-terminals
 
 This offline comparison checks the Fedora baseline against the installer lock, then resolves each request separately with weak dependencies disabled. It reports additional RPM filenames, compressed bytes and logical installed bytes as JSON. It needs no RPMs, signing keys or ISO, downloads nothing and leaves the cache alone. The results [estimate package sizes](../docs/testing.md#terminal-package-estimates). They do not establish installed disk usage, signature validity or language support. Run separately from `--fetch`, `--packages-only` or `--compare-apps`.
 
+Compare `sakura`, `lxterminal` and `xfce4-terminal` to see the cost of three VTE applications. `sakura,dejavu-sans-mono-fonts` includes the font RPM, which can [affect other applications](../docs/testing.md#terminal-font-fallback). The current trial still uses Foot.
+
 ### Preview the storage planner
 
 | Proposed layout on the sample disk | طرح پیشنهادی روی دیسک نمونه |

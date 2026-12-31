@@ -126,6 +126,7 @@ def additions(base, selected, candidates):
 def estimate_terminals(cache):
     """Price alternatives from pinned repository metadata without fetching or verifying RPM payloads."""
     selections = [('foot',), ('dejavu-sans-mono-fonts',), ('qterminal',), ('qterminal', 'dejavu-sans-mono-fonts'),
+                  ('sakura',), ('sakura', 'dejavu-sans-mono-fonts'), ('lxterminal',),
                   ('xfce4-terminal',), ('gnome-terminal',), ('ptyxis',), ('konsole',), ('alacritty',)]
     with tempfile.TemporaryDirectory() as scratch:
         sack = package_sack(metadata(cache, False), scratch)
