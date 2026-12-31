@@ -48,8 +48,10 @@ Column {
     InstallStage {
         objectName: "startup-heading"
         compact: root.compact; warning: root.stopped
-        announceOnOpen: root.task === "summary"
-        instructions: root.stopped ? detail.text : ""
+        announceOnOpen: instructions !== ""
+        instructions: root.stopped ? detail.text + " " + consoleHint.text
+                      : root.task === "summary" ? consoleHint.text
+                      : root.task === "planner" || root.task === "reviewed" ? detail.text : ""
         text: {
             switch (root.task) {
             case "waiting": return root.tr("Waiting for Linux", "در انتظار لینوکس")
@@ -75,10 +77,10 @@ Column {
                                           "کرسی محتوای فایل‌ها و امضای بسته‌ها را در ایزوی محلی بررسی می‌کند. ممکن است مدتی پیام تازه‌ای نبینید.")
             case "media": return root.tr("The installer reported that the file and package checks passed. Disk and account choices are still ahead.",
                                          "نصب‌کننده تأیید کرد که بررسی فایل‌ها و بسته‌ها موفق بود. انتخاب دیسک و ساخت حساب در مراحل بعدی است.")
-            case "planner": return root.tr("Wait for Forma on the VM display. You can test the keyboard and review the proposed layout there.",
-                                           "منتظر بمانید تا فورما روی نمایشگر ماشین مجازی باز شود. در آنجا می‌توانید صفحه‌کلید را بیازمایید و طرح پیشنهادی را ببینید.")
-            case "reviewed": return root.tr("Forma applied no settings. A short trial may end here. For a full trial, wait for Anaconda’s first summary.",
-                                            "فورما هیچ تنظیمی را اعمال نکرد. آزمون کوتاه ممکن است همین‌جا تمام شود. برای آزمون کامل، منتظر نخستین صفحهٔ خلاصهٔ آناکوندا بمانید.")
+            case "planner": return root.tr("Wait for Forma on the VM display. After Finish review or Cancel, wait for the result here. If the screen stays the same, do not press the key again.",
+                                           "منتظر نمایش فورما در ماشین مجازی بمانید. پس از «پایان بازبینی» یا «لغو»، نتیجه را اینجا ببینید. اگر تصویر تغییر نکرد، دوباره کلید نزنید.")
+            case "reviewed": return root.tr("Forma applied no settings. A short trial may end here. For a full install, wait for Anaconda’s first summary on the serial console.",
+                                            "فورما هیچ تنظیمی را اعمال نکرد. آزمون کوتاه ممکن است همین‌جا پایان یابد. برای نصب کامل، منتظر نخستین صفحهٔ خلاصهٔ آناکوندا در کنسول سریال بمانید.")
             case "summary": return root.tr("At the first prompt, Anaconda still needed a destination and a local account. This startup view ends at that prompt.",
                                            "در نخستین صفحه، مقصد نصب و حساب محلی هنوز مشخص نشده بودند. این پنجره فقط مراحل راه‌اندازی تا همان صفحه را نشان می‌دهد.")
             case "stopped": return root.stopDetail()
@@ -101,6 +103,7 @@ Column {
                 text: root.tr("Serial console", "کنسول سریال")
             }
             Copy {
+                id: consoleHint
                 objectName: "startup-console"
                 text: root.stopped ? root.tr("Do not continue this trial.", "این آزمون را ادامه ندهید.")
                     : root.task === "summary" ? root.tr("Leave short trials untouched. For a full install, review both disks in Anaconda and check for writes on the host before confirming.",

@@ -58,6 +58,10 @@ def check(work, events):
         drain()
         assert not events, events
 
+    planner = ('Wait for Forma on the VM display. After Finish review or Cancel, wait for the result here. '
+               'If the screen stays the same, do not press the key again.')
+    reviewed = ('Forma applied no settings. A short trial may end here. For a full install, '
+                'wait for Anaconda’s first summary on the serial console.')
     log.write_bytes(initial_summary(True).split(installer.MEDIA_VERIFIED)[0])
     with window('startup', work, 'Installer startup', 'Starting Linux'):
         quiet()
@@ -67,17 +71,20 @@ def check(work, events):
         append(b'private console text\nKORSI_MEDIA_VERIFIED\n')
         heard('Media checks finished')
         append(b'KORSI_PLANNER_STARTED\n')
-        heard('Disk review in Forma')
+        heard('Disk review in Forma', detail=planner)
         xdo('key', LANGUAGE)
-        heard('بازبینی دیسک‌ها در فورما')
+        heard('بازبینی دیسک‌ها در فورما', detail='منتظر نمایش فورما در ماشین مجازی بمانید. پس از «پایان بازبینی» یا «لغو»، '
+              'نتیجه را اینجا ببینید. اگر تصویر تغییر نکرد، دوباره کلید نزنید.')
         append(b'KORSI_PLANNER_EXIT=69\nKORSI_PLANNER_STOPPED\r')
         quiet()
         append(b'\n')
         heard('بازبینی دیسک‌ها متوقف شد', urgent=True,
-              detail='در بررسی دیسک، نوشتن یا آزادسازی غیرمنتظرهٔ بلوک‌ها دیده شد. هر دو تصویر دیسک را برای بررسی نگه دارید.')
+               detail='در بررسی دیسک، نوشتن یا آزادسازی غیرمنتظرهٔ بلوک‌ها دیده شد. هر دو تصویر دیسک را برای بررسی نگه دارید. '
+               'این آزمون را ادامه ندهید.')
         xdo('key', LANGUAGE)
         heard('Disk review stopped', urgent=True,
-              detail='The disk check found unexpected writes or discards. Keep both disk images for inspection.')
+              detail='The disk check found unexpected writes or discards. Keep both disk images for inspection. '
+              'Do not continue this trial.')
         append(b'private later text\nKernel panic\n')
         quiet()
         expect('Close', Atspi.Role.PUSH_BUTTON)
@@ -87,11 +94,20 @@ def check(work, events):
     before, rest = summary.split(installer.PLANNER_REVIEWED)
     log.write_bytes(before)
     with window('startup', work, 'Installer startup', 'Disk review in Forma'):
+        heard('Disk review in Forma', detail=planner)
+        append(installer.PLANNER_REVIEWED)
         quiet()
-        append(installer.PLANNER_REVIEWED + b'\n')
-        heard('Disk review finished')
+        append(b'\n')
+        heard('Disk review finished', detail=reviewed)
+        xdo('key', LANGUAGE)
+        heard('بازبینی دیسک‌ها پایان یافت', detail='فورما هیچ تنظیمی را اعمال نکرد. آزمون کوتاه ممکن است همین‌جا پایان یابد. '
+              'برای نصب کامل، منتظر نخستین صفحهٔ خلاصهٔ آناکوندا در کنسول سریال بمانید.')
+        expect('بستن', Atspi.Role.PUSH_BUTTON)
+    with window('startup', work, 'Installer startup', 'Disk review finished'):
+        heard('Disk review finished', detail=reviewed)
         append(rest.removeprefix(b'\n'))
-        heard('Anaconda reached the first summary')
+        heard('Anaconda reached the first summary', detail='Leave short trials untouched. For a full install, '
+              'review both disks in Anaconda and check for writes on the host before confirming.')
         append(b'private account entry\nKernel panic\n')
         quiet()
         expect('Full install guide', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
@@ -107,7 +123,8 @@ def check(work, events):
         expect('بازگشت به خلاصه', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
         expect('بستن', Atspi.Role.PUSH_BUTTON)
         xdo('key', 'Escape')
-        heard('آناکوندا به نخستین صفحهٔ خلاصه رسید')
+        heard('آناکوندا به نخستین صفحهٔ خلاصه رسید', detail='در آزمون کوتاه هیچ کلیدی نزنید. برای نصب کامل، هر دو دیسک را '
+              'در آناکوندا بازبینی کنید و پیش از تأیید، روی میزبان بررسی کنید که چیزی روی دیسک‌ها نوشته نشده باشد.')
         expect('راهنمای نصب کامل', Atspi.Role.PUSH_BUTTON, 'Ctrl+G', focused=False)
         expect('بستن', Atspi.Role.PUSH_BUTTON)
     assert list(work.iterdir()) == [log]

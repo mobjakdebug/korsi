@@ -134,6 +134,7 @@ TestCase {
                 verify(!part("bar").visible && !part("guide").active && !part("heading").visible)
             }
             verify(consoleNote.text.includes(fa ? "آزمون کوتاه" : "short trials"))
+            compare(title.message, title.text + " " + consoleNote.text)
             const pages = Math.ceil(pane.contentHeight / (pane.height * 0.8))
             for (let i = 0; i < pages; ++i) pane.pageScroll(1)
             verify(consoleNote.mapToItem(pane, 0, consoleNote.height).y <= pane.height + 1)
@@ -144,6 +145,40 @@ TestCase {
             }
             view.progress = {phase: "passed"}
             verify(!view.showGuide && !part("guide").active && !part("heading").visible)
+        }
+    }
+    function test_forma_return_reveals_the_new_heading_without_rewinding_repeated_updates() {
+        view.width = 380; view.height = 350
+        view.progress = {phase: "startup", task: "planner"}
+        view.startup = true
+        const pane = part("content")
+        const title = findChild(part("startup").item, "startup-heading")
+        const detail = findChild(part("startup").item, "startup-detail")
+        for (const fa of [false, true]) {
+            view.fa = fa
+            for (const task of ["planner", "reviewed", "summary", "planner", "stopped"]) {
+                view.progress = {phase: "startup", task: task, reason: task === "stopped" ? "no-draft" : ""}
+                verify(waitForPolish(view))
+                compare(pane.contentY, 0)
+                verify(title.mapToItem(pane, 0, 0).y >= 0)
+                if (task === "planner" || task === "reviewed") {
+                    pane.pageScroll(1)
+                    const offset = pane.contentY
+                    verify(offset > 0)
+                    view.progress = {phase: "startup", task: task}
+                    verify(waitForPolish(view))
+                    compare(pane.contentY, offset)
+                }
+            }
+            for (const task of ["planner", "reviewed"]) {
+                view.progress = {phase: "startup", task: task}
+                compare(title.message, title.text + " " + detail.text)
+                verify(title.announceOnOpen)
+                const terms = task === "planner"
+                    ? (fa ? ["پایان بازبینی", "لغو", "دوباره"] : ["Finish review", "Cancel", "do not press"])
+                    : (fa ? ["هیچ تنظیمی", "کنسول سریال"] : ["no settings", "serial console"])
+                for (const term of terms) verify(detail.text.includes(term), term)
+            }
         }
     }
     function test_only_the_first_summary_can_open_the_manual_steps_during_startup() {
@@ -246,7 +281,7 @@ TestCase {
                 verify(waitForPolish(view))
                 verify(view.warning && !part("guide").active && !part("bar").visible)
                 const heading = findChild(startup, "startup-heading")
-                compare(heading.message, heading.text + " " + detail.text)
+                compare(heading.message, heading.text + " " + detail.text + " " + note.text)
                 verify(detail.text !== legacy && !detail.truncated, reason)
                 compare(/[\u0600-\u06ff]/.test(detail.text), fa)
                 tryCompare(detail, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)

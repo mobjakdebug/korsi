@@ -68,6 +68,9 @@ Window {
                     fa: root.fa; compact: root.compact
                     task: root.phase === "startup" ? root.progress.task : "error"
                     reason: root.progress.reason || ""
+                    // Reveal the next heading even after scrolling. Repeated file
+                    // notifications for the same task leave the reader in place.
+                    onTaskChanged: { pane.cancelFlick(); pane.contentY = 0 }
                 }
             }
             Loader {

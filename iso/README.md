@@ -70,6 +70,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در [پیش‌نمایش تازهٔ فورما](../docs/testing.md#compact-disk-review) هر دو دیسک و راهنمای ایمنی در نمایشگر ۶۴۰ در ۴۸۰ هم‌زمان دیده می‌شوند. فقط `/dev/vda` را انتخاب کنید. دیسک `/dev/vdb` با برچسب `KORSI_KEEP` باید دست‌نخورده بماند. پیش از **پایان بازبینی**، [طرح پیشنهادی](../docs/images/installer-compact-layout-fa.webp) را بخوانید.
 
+پس از **پایان بازبینی** یا **لغو**، اگر تصویر عوض نشد، **دوباره کلید نزنید**. نتیجه را در [پنجرهٔ راه‌اندازی روی میزبان](#after-finish-review-or-cancel) ببینید. در آزمون کامل، منتظر نخستین صفحهٔ خلاصهٔ آناکوندا در کنسول سریال بمانید. انتخاب دیسک در فورما به آناکوندا منتقل نمی‌شود.
+
 اگر پیام `KORSI_PLANNER_STOPPED` را دیدید، آزمایش را ادامه ندهید. [پنجرهٔ راه‌اندازی](#follow-installer-startup) با استفاده از کد خروج، مرحلهٔ توقف را به فارسی یا انگلیسی توضیح می‌دهد. پیش از آزمون بعدی، گزارش هر دو دیسک را روی میزبان بررسی کنید. برای نصب متنی از ماشین مجازی تازه استفاده کنید. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
 
 برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
@@ -236,7 +238,7 @@ python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
 ```
 
 1. The harness selects the extra row only after seeing it gain focus. [Follow startup](#follow-installer-startup) or wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. The second message means the script requested a session on virtual console 6 as `install-user`. The display can go black while loading. Wait for the actual Forma window. **Ctrl+L** changes language. On a small display use **Page Down** to see the whole second disk and **Page Up** to return.
-2. Select the 20 GiB test disk, choose **View layout** and review the excluded disk. **Finish review** asks the planner to check the disks again. It sends no storage settings or account details to Anaconda. **Cancel** or closing the window ends the trial. `KORSI_PLANNER_STOPPED` can also mean that the session failed.
+2. Select the 20 GiB test disk, choose **View layout** and review the excluded disk. **Finish review** asks the planner to check the disks again. It sends no storage settings or account details to Anaconda. **Cancel** or closing the window ends the trial. [Wait for the result on the host](#after-finish-review-or-cancel). `KORSI_PLANNER_STOPPED` can also mean that the session failed.
 3. With `--stop-after-review`, the harness stops QEMU on the review result, checks ten write and discard counters and compares both disk hashes. Only a completed review can pass. Cancellation or failure exits unsuccessfully. This command never produces `install.passed`.
 
 **If the review stops**, run `python3 -B iso/vm_test.py startup build/korsi-disk-review` or open the same report with `startup --forma`. New images write one `KORSI_PLANNER_EXIT` number before `STOPPED`. The [startup window](#follow-installer-startup) explains the result in either language. `no-draft` includes cancellation and closing the window. `session` means the status did not identify a more specific check. `writes` means the guest’s disk check reported unexpected activity. Keep both disk images and verify the host’s independent disk report. Never continue a stopped trial. The [display fix and diagnostic tests](../docs/testing.md#anaconda-display-environment) cover the optional entry only.
@@ -484,6 +486,20 @@ python3 -B iso/vm_test.py startup "$work"
 **Using a screen reader on the host?** Both Forma monitors send [stage changes and warnings](../docs/testing.md#installer-accessibility) to AT-SPI in the selected language. Read the progress bar for the package count. The announcements omit package names and console text. These windows leave keyboard focus in place. They do not start a screen reader in the VM.
 
 Leave the serial console untouched in short trials. For a full installation, [choose the disk and account in Anaconda and check for writes](#test-installation-on-disposable-disks). The startup view cannot approve a selection, verify disk preservation or report installation success. [Startup tests](../docs/testing.md#installer-startup)
+
+#### After Finish review or Cancel
+
+If the VM display stays on the last frame, **do not press the key again**. Follow the host window or run `python3 -B iso/vm_test.py startup "$work"`. The [graphics log](../docs/testing.md#graphics-errors-as-forma-closes) looked similar on cancellation and success. The startup window uses the serial log.
+
+| Waiting for the result · در انتظار نتیجه | Review finished · پایان بازبینی |
+| :---: | :---: |
+| [![Wait after choosing Finish review or Cancel](../docs/images/install-planner-en.webp)](../docs/images/install-planner-en.webp) | [![For a full install, wait for the first summary on the serial console](../docs/images/install-reviewed-en.webp)](../docs/images/install-reviewed-en.webp) |
+| [![اگر تصویر تغییر نکرد، دوباره کلید نزنید](../docs/images/install-planner-fa.webp)](../docs/images/install-planner-fa.webp) | [![فورما هیچ تنظیمی را اعمال نکرد. منتظر خلاصهٔ آناکوندا بمانید.](../docs/images/install-reviewed-fa.webp)](../docs/images/install-reviewed-fa.webp) |
+
+- `planner`: Forma was requested. The serial log has no complete result yet.
+- `stopped` or an error: stop the trial. Keep both disk images for inspection.
+- `reviewed`: Forma finished. `--stop-after-review` ends here. Otherwise wait for `summary`.
+- `summary`: the first Anaconda prompt appeared. `--stop-at-summary` ends here. Only in a full trial, check the **current** serial prompt before following the [manual steps](#full-install-guide).
 
 ### Full install guide
 

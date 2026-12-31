@@ -129,23 +129,46 @@ def exercise(mode, work):
                     assert page.property('task') == 'planner'
                     QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
                     assert not window.property('showSteps')
-                    assert 'فورما' in window.findChild(QObject, 'startup-heading').property('text')
+                    title = window.findChild(QObject, 'startup-heading')
+                    pane = window.findChild(QObject, 'progress-content')
+                    assert 'فورما' in title.property('text')
+                    # Finish the translated layout before measuring the scroll position.
+                    assert not window.grabWindow().isNull()
+                    QTest.keyClick(window, Qt.Key_PageDown)
+                    offset = pane.property('contentY')
+                    assert offset > 0
                     if mode == 'stopped':
                         append(review_stopped[:-1])
                         QTest.qWait(350)
                         assert page.property('task') == 'planner' and page.property('reason') == ''
+                        assert abs(pane.property('contentY') - offset) < 1
                         assert watcher.files() == [str(log)]
                         append(review_stopped[-1:])
                         assert QSignalSpy(window.progressChanged).wait(2500)
                         assert page.property('task') == 'stopped' and page.property('reason') == 'writes'
+                        assert pane.property('contentY') == 0
                         detail = window.findChild(QObject, 'startup-detail')
                         assert window.property('warning') and 'نوشتن' in detail.property('text')
                         QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
                         assert 'unexpected writes or discards' in detail.property('text')
                     else:
-                        append(initial_summary(True).split(installer.PLANNER_STARTED + b'\n')[1])
+                        rest = initial_summary(True).removeprefix(startup_prefix + review_started)
+                        prompt, summary = rest.split(installer.PLANNER_REVIEWED + b'\n')
+                        append(prompt + installer.PLANNER_REVIEWED)
+                        QTest.qWait(350)
+                        assert page.property('task') == 'planner' and abs(pane.property('contentY') - offset) < 1
+                        append(b'\n')
                         assert QSignalSpy(window.progressChanged).wait(2500)
-                        assert page.property('task') == 'summary'
+                        assert page.property('task') == 'reviewed' and 'کنسول سریال' in title.property('message')
+                        assert pane.property('contentY') == 0 and watcher.files() == [str(log)]
+                        assert window.activeFocusItem().objectName() == 'progress-close'
+                        QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
+                        assert not window.property('showSteps')
+                        QTest.keyClick(window, Qt.Key_PageDown)
+                        assert pane.property('contentY') > 0
+                        append(summary)
+                        assert QSignalSpy(window.progressChanged).wait(2500)
+                        assert page.property('task') == 'summary' and pane.property('contentY') == 0
                         old = log.read_bytes()
                         QTest.keyClick(window, Qt.Key_G, Qt.ControlModifier)
                         assert window.property('showSteps') and 'راهنمای نصب کامل' in window.title()
