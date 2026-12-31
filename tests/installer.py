@@ -2489,6 +2489,48 @@ systemctl() {
             with self.assertRaisesRegex(ValueError, 'regular file'):
                 installer.qemu_command(None, 2304, 'boot.log', 'none', with_sampler=True)
 
+    def test_host_space_uses_work_filesystem_and_counts_file_backed_ram_once(self):
+        work = self.work / 'new' / 'guest'
+        mib = 1024**2
+        for full, ram, needed in [(True, 0, 2560), (True, 2304, 4864), (False, 0, 64), (False, 1024, 1088)]:
+            with self.subTest(full=full, ram=ram), patch.object(shutil, 'disk_usage') as usage:
+                usage.side_effect = [FileNotFoundError(), usage.return_value, FileNotFoundError(), usage.return_value]
+                usage.return_value.free = needed * mib - 1
+                with self.assertRaisesRegex(ValueError, f'{needed} MiB'):
+                    installer.check_install_space(work, full=full, file_ram_mib=ram)
+                self.assertEqual([args.args[0] for args in usage.call_args_list], [work.parent, self.work])
+                usage.return_value.free += 1
+                installer.check_install_space(work, full=full, file_ram_mib=ram)
+        self.assertFalse(work.parent.exists())
+        with self.assertRaisesRegex(ValueError, 'negative'):
+            installer.check_install_space(work, full=True, file_ram_mib=-1)
+
+    def test_low_host_space_stops_before_install_or_review_creates_files(self):
+        image = self.work / 'lab.iso'
+        image.touch()
+        work = self.work / 'other' / 'new'
+        with patch.object(installer.os, 'geteuid', return_value=1000), patch.object(shutil, 'disk_usage') as usage, \
+                patch.object(installer, 'create_disk_files') as create, patch.object(installer, 'guest') as start:
+            for mode, ram, expected in [([], [], 2560), (['--with-planner'], [], 2560),
+                                        (['--with-planner', '--stop-after-review'], [], 64),
+                                        (['--stop-at-summary'], [], 64),
+                                        (['--stop-at-summary'], ['--file-ram', '--memory', '1600'], 1664),
+                                        ([], ['--file-ram'], 4864)]:
+                usage.return_value.free = expected * 1024**2 - 1
+                argv = ['vm_test.py', '--icount', '--display', 'gtk', *ram, 'install', *mode, str(image), str(work)]
+                with patch('sys.argv', argv), patch('sys.stderr', new=StringIO()) as err, self.assertRaises(SystemExit) as e:
+                    installer.main()
+                self.assertEqual(e.exception.code, 2)
+                self.assertIn(f'{expected} MiB', err.getvalue())
+                self.assertIn('host', err.getvalue())
+            usage.side_effect = OSError('cannot read host filesystem')
+            with patch('sys.argv', argv), patch('sys.stderr', new=StringIO()) as err, self.assertRaises(SystemExit):
+                installer.main()
+            self.assertIn('cannot read host filesystem', err.getvalue())
+            create.assert_not_called()
+            start.assert_not_called()
+        self.assertFalse(work.parent.exists())
+
     def test_install_and_reject_stop_before_creating_disks_without_kvm(self):
         image = self.work / 'lab.iso'
         image.touch()

@@ -626,6 +626,12 @@ With the same signed inputs as the [installation trial](#offline-installation-re
 
 To leave space for the running guest, the lab used a read-only copy of the pinned image’s `images/` directory via `xorriso -graft-points` and streamed the output. A control build with the old menu reproduced the trial ISO byte for byte. For each themed build we saved a local VCDIFF against the retained dev.3 build and reconstructed the entire stream, checking its length and digest. A separate readback used `xorriso` to locate the files, then checked all 541 file contents, including the 494 signed RPMs, the 504 Kickstart checksums and all ten Fedora boot inputs. The GPT EFI partition and El Torito entry pointed to the same FAT image. All 25 files on that partition matched their ISO copies. The firmware tests above used the EFI preview; the running installation used the older menu.
 
+### VM host space
+
+The [first full installation](#offline-installation-result) allocated 2,145,165,312 bytes for its sparse target at shutdown. A [short review](#first-live-forma-trial) allocated 200,704 bytes for the target, 17,076,224 for the preservation image and 540,672 for UEFI variables. We set the [host check](../iso/README.md#test-installation-on-disposable-disks) at 2,560 MiB for a full trial and 64 MiB for either short trial, plus any file-backed RAM. These include room for the fixture and logs. QEMU 8.2.2 reported 21,478,375,424 bytes for a **fully allocated** target with `qemu-img measure --output=json -O qcow2 --size 20G`. Actual allocation depends on writes and the filesystem. The minimum cannot guarantee completion.
+
+The regression first reached disk creation with too little space. We then checked the exact minimum and one byte below for both modes, with and without file-backed RAM, including a missing parent directory and an unreadable filesystem. With 1,925 MiB available on the actual work filesystem and no QEMU tools in `PATH`, both full commands and both short commands with 4,096 MiB of file-backed RAM returned status 2. No new work path appeared. The same filesystem passed the short check without file-backed RAM.
+
 ### Offline installation review
 
 The first 0.7 installation trial used a separate, locally signed **0.6.0-dev.3** image, with the previous text boot menu. It contained 492 Fedora RPMs and two Korsi RPMs (511,248,545 compressed bytes). The 1,769,181,184-byte ISO had SHA-256 `e2bda4135a4296dd9f2e9c7d191b1cd547bca2d099a373b3c0ad04b983c6cb35`. Its 494-line inventory matched the earlier dev.3 rebuild (`da5047afb899502ad034f75f193d66563137f79c36889de2c826c309e23f6896`). The disposable signature changes with each new test key.
@@ -738,7 +744,7 @@ Fedora’s F45 parser read both Kickstart files from the reconstructed stream. I
 
 We also ran the extra script in a disconnected simulation using the ISO’s planner, a temporary QML driver and the installer’s Python, `lsblk`, `findmnt`, session helper argument parser and headless GNOME Kiosk. We substituted a test mount table, simulated sysfs and device properties, private D-Bus instances and an unprivileged process in place of the PAM login and console switch. Only **Finish review** with four matching disk checks produced `KORSI_PLANNER_REVIEWED`. Cancelling, changing the preservation disk identity during the review or reporting a prior write all produced `KORSI_PLANNER_STOPPED`. A prior write blocked the window from opening. Every run removed its private runtime files.
 
-**Still unverified:** the booted VM’s PAM session, switching virtual consoles, actual disk properties and counters inside the guest, and continuing from the graphical review to a completed installation. The earlier text trial uses a separate image.
+The [second booted trial](#cancelling-in-the-installer-vm) later exercised the session, VT6 and the disk checks before the window opened. A completed installation through the optional path remains unverified. The earlier text trial used a separate image.
 
 ### Updated planner image
 
@@ -798,6 +804,54 @@ We repeated the [isolated Anaconda test](#anaconda-display-environment) with the
 **Serial boundaries.** A bare carriage return previously separated two markers, and the summary trial could stop between CR and LF. Both tests failed before the fix. We appended 18 representative exit codes and a stop to the original prefix, with LF and CRLF endings. Across 1,654 cut points, the startup view stayed at the planner until the final newline and the final check rejected every incomplete stop. The original failed log and text installation still gave the expected results. In a real Qt window the partial message kept the watcher active, and the complete stop removed both watches. Two captures of the [simulated prior-write warning](../iso/README.md#review-disks-inside-the-guest) in each language matched pixel for pixel at 720 × 520.
 
 **Failure reports.** In 17 disconnected sessions with injected failures we observed all 15 expected codes (60–74). These included a missing account, an inherited display, a wrong console, a changed disk at the fourth inspection, package and window errors and an invalid draft. We checked the numeric console record and the corresponding host explanation for each. The test used simulated PAM and virtual console setup.
+
+### Cancelling in the installer VM
+
+**31 December 2026 · cancellation passed.** The [display fix image](#display-fix-image) booted on a fresh pair of disposable disks with `--with-planner --stop-after-review`. We used 2,304 MiB, two vCPUs on one instruction-counted TCG worker, GTK and VirGL, UEFI and no network adapter. These are host times in UTC under software emulation:
+
+| Time | Observation |
+| --- | --- |
+| 00:22:54 | Verified the entire read-only ISO projection and started the trial |
+| 00:24:46 | Linux selected `/forma.ks` with strict checking, text mode and the manual summary |
+| 00:51:52 | Anaconda started the pre-installation scripts |
+| 00:53:34 / 00:53:39 | Media verified, then `KORSI_PLANNER_STARTED` |
+| 00:53:58 / 00:54:33 | The display still showed startup messages, then a black screen |
+| 00:57:01 | First detected Forma frame on the VM’s display |
+| 01:01:51 | Pressed Space with [Cancel focused and the target checked](images/installer-vm-cancel-en.webp) |
+| 01:02:11 / 01:02:14 | Received `KORSI_PLANNER_EXIT=0` and `KORSI_PLANNER_STOPPED`, then the host exited with status 1 |
+
+We used the VM keyboard only. The [disk screen](../iso/README.md#review-disks-inside-the-guest) opened with no target selected. **Ctrl+L** changed the language, **Page Down** showed the locked 512 MiB `KORSI_KEEP` disk and **Ctrl+K** opened the keyboard exercise. We typed the fixed Latin example under Persian instructions, then switched back to English. The match remained. **Backspace** reset it. **Esc** returned to the unselected target. **Space**, **Tab**, **Space** selected the 20 GiB disk, focused Cancel and activated it.
+
+| Before switching back to English | Same match after Ctrl+L |
+| :---: | :---: |
+| [![تأیید نمونهٔ لاتین در ماشین مجازی با راهنمای فارسی](images/installer-vm-match-fa.webp)](images/installer-vm-match-fa.webp) | [![The same Aa1! match in English](images/installer-vm-match-en.webp)](images/installer-vm-match-en.webp) |
+
+All ten input actions used an unchanged, freshly checked display and the same 112,639-byte serial prefix. The five published 640 × 480 images match independent captures pixel for pixel. Reaching this window exercised Fedora’s session helper and the unprivileged VT6, read-only media and lab-disk checks before review. This trial did not type Persian in the guest or request the final draft checks.
+
+**Independent result.** The host reported `stopped` with reason `no-draft`. The explicit Cancel action distinguishes this case from another close without a draft. All ten write and discard counters were zero at preflight, session start, during input and at shutdown. After QEMU exited we reacquired the lock, checked the final log and both hashes, verified the `Keep` partition, and checked the target with `qemu-img check` and `map`. It contained one unallocated 20 GiB extent. No `REVIEWED` record, summary, `before-install.json` or `install.passed` appeared. The first review, original installation, UEFI variables, disks and all five boot logs still matched their saved hashes.
+
+| Record | SHA-256 |
+| --- | --- |
+| Serial through the start marker, 112,563 bytes | `66b068a10c032e3d3a5eb72769c0f8b5e57fe3e67093a24000da131bdfc81294` |
+| Complete serial log, 112,769 bytes | `299cbf0c99e2f202cbc67b347b683a84c1ee8f98463251d0935d70774fb5f4fa` |
+| Empty target image | `693313d3d5af9d7c4b7f145b141bb3342d439bfa1a445b5ffd1f1cdef5716476` |
+| Preservation disk | `241c1366f473a0ddb810b3831f28ffc1c444f62c87ec928b439905adc2528755` |
+
+### Terminal fonts
+
+The [installed guest](#installed-desktop) warned about proportional text. We checked `config.c:4197` from the pinned Foot 1.28.0 source RPM. It compares the advances of `a`, `i`, `l`, `M` and `W`. An empty `fc-list :spacing=100` alone is inconclusive: Fedora Fontconfig classified the bundled JetBrains Mono as spacing 90. Our earlier [test with a font link](#application-menus) checked `sans-serif`. Extending the comparison showed that `serif` also changed, from Noto Sans to JetBrains Mono in English.
+
+The [documented command](../iso/README.md#a-fixed-width-font-for-foot) sets `XDG_DATA_HOME` for a single Foot process, requests both font families and passes the original data directory or its usual default to the new shell. We used the command directly from this README in a private Wayland session. The disconnected Fedora fixture used the same Foot binary and both font files from the signed trial packages. Its temporary Niri configuration enabled US and Persian input for this test.
+
+| Scenario | Ordinary Foot, before and after | One window |
+| --- | --- | --- |
+| English, default data directory | Noto Sans spacing warning | No spacing warning |
+| Persian, data path containing a space | Noto Sans Arabic spacing warning | No spacing warning |
+| English, explicit `foot.ini` | Open Sans spacing warning | No spacing warning |
+
+In all nine windows `sghl` on the Persian layout produced exactly `سلام`. We checked the shell’s effective data directory, and the user’s `foot.ini` remained byte-identical. Fontconfig matched JetBrains Mono and found Vazirmatn for all six tested Persian characters, including `ی` and `ک`. After closing each window the original 13 queries per scenario matched again. The test made no account font links.
+
+**Display limitation.** The two 1280 × 800 captures with the private fonts matched pixel for pixel across locales. They show the Persian letters from left to right with incorrect joining. The ordinary English window had the same problem. Correct input bytes and matching font coverage do not establish correct rendering. Foot’s `render.c:950–974` draws individual graphemes or characters. We still need to compare a terminal with bidirectional line rendering and repeat the test in the installed VM.
 
 ### First login guide
 

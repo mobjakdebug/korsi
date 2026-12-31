@@ -42,6 +42,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 این نسخه فقط برای آزمایش در ماشین مجازی است. بسته‌های میان‌افزار بسیاری از کارت‌های وای‌فای و گرافیک در سیستم نصب‌شده وجود ندارند. ممکن است دستگاهی که در محیط نصب کار می‌کند، پس از راه‌اندازی دوباره کار نکند. [بررسی میان‌افزار](#check-installer-firmware)
 
+پیش از ساخت دیسک‌ها، دستور `install` فضای آزاد میزبان را در مسیری که برای ماشین مجازی انتخاب کرده‌اید بررسی می‌کند. برای آزمون کامل دست‌کم ۲۵۶۰ مِبی‌بایت و برای توقف پس از بازبینی یا در نخستین صفحهٔ خلاصه ۶۴ مِبی‌بایت لازم است. با `--file-ram` اندازهٔ حافظهٔ ماشین مجازی را هم به این مقدار اضافه کنید. فضایی رزرو نمی‌شود و ممکن است بعداً به فضای بیشتری نیاز داشته باشید. [جزئیات آزمون](#test-installation-on-disposable-disks)
+
 در منوی آغازین، گزینهٔ **Before you install** راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
 
 برای [تمرین بازبینی نصب](#review-the-disks-in-forma) با داده‌های نمونه، روی میزبان دستور `python3 -IB iso/review.py` را با پایتون مجهز به PySide6 اجرا کنید. با **Ctrl+L** زبان را تغییر دهید. این پیش‌نمایش به دیسک‌های واقعی یا ماشین مجازی دسترسی ندارد.
@@ -54,7 +56,9 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 پنجره‌های راه‌اندازی و روند نصب روی میزبان، تغییر مرحله و هشدارها را به [صفحه‌خوان میزبان](../docs/testing.md#installer-accessibility) اعلام می‌کنند. شمار بسته‌ها روی نوار پیشرفت در دسترس است. نام بسته‌ها و متن کنسول در این اعلان‌ها نمی‌آیند. این قابلیت صفحه‌خوان را در ماشین مجازی فعال نمی‌کند.
 
-در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. **نخستین آزمون این گزینه پس از بررسی رسانه متوقف شد.** اگر پیام `KORSI_PLANNER_STOPPED` را دیدید، آزمایش را ادامه ندهید. در تصویر تازه، [پنجرهٔ راه‌اندازی](#follow-installer-startup) با استفاده از کد خروج، مرحلهٔ توقف را به فارسی یا انگلیسی توضیح می‌دهد. پیش از آزمون بعدی، گزارش هر دو دیسک را روی میزبان بررسی کنید. برای نصب متنی از ماشین مجازی تازه استفاده کنید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
+در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. ممکن است پیش از باز شدن پنجره، صفحه مدتی سیاه بماند. در نمایشگر کوچک با **Page Down** مشخصات دیسک دوم را ببینید. در [آزمون دوم](../docs/testing.md#cancelling-in-the-installer-vm)، پس از انتخاب دیسک آزمایشی **لغو** را زدیم. هر دو دیسک بدون تغییر ماندند.
+
+اگر پیام `KORSI_PLANNER_STOPPED` را دیدید، آزمایش را ادامه ندهید. [پنجرهٔ راه‌اندازی](#follow-installer-startup) با استفاده از کد خروج، مرحلهٔ توقف را به فارسی یا انگلیسی توضیح می‌دهد. پیش از آزمون بعدی، گزارش هر دو دیسک را روی میزبان بررسی کنید. برای نصب متنی از ماشین مجازی تازه استفاده کنید. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
 
 برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
 
@@ -65,6 +69,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 برای باز کردن [راهنمای نخستین ورود](#first-login-guide) روی میزبان، دستور `.venv/bin/python -IB iso/review.py --first-login` را اجرا کنید. در کنسول ماشین مجازی با حساب محلی خود و چیدمان آمریکایی وارد شوید. با `niri-session` میزکار نیری را اجرا کنید. با **Super+D** برنامهٔ **Foot** را پیدا کنید و باز کنید. در پایانه با `korsi setup` زبان ابزارها و نرم‌افزارهای کرسی یا حالت کم‌مصرف را انتخاب کنید. پنجره را ببندید و `korsi session` را اجرا کنید. در پنجرهٔ کرسی با **Alt+Shift+Space** بین تایپ فارسی و انگلیسی جابه‌جا شوید. بسته‌ها همان نسخه‌های روی ایزو هستند. زمان بررسی به‌روزرسانی را خودتان انتخاب می‌کنید.
 
 پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
+
+اگر حروف لاتین در **Foot** هم‌عرض نیستند، می‌توانید [پنجرهٔ تازه‌ای با قلم‌های همراه کرسی](#a-fixed-width-font-for-foot) باز کنید. فرمان را در پایانهٔ ماشین مجازی اجرا کنید. قلم متن لاتین جت‌برینز مونو و قلم جایگزین فارسی وزیرمتن است. این تغییر فقط برای همان پنجره است. برای بازگشت، در پنجرهٔ تازه `exit` را اجرا کنید. در آزمون ما ورودی فارسی درست بود ولی ترتیب و اتصال حروف روی صفحه همچنان مشکل داشت.
 
 در نصب‌های تازهٔ آزمایشی، دریافت دوره‌ای اطلاعات مخزن‌های DNF غیرفعال است. این تنظیم از حالت کم‌مصرف کرسی جداست. هنگام دسترسی به اینترنت، به‌روزرسانی‌های امنیتی را بررسی کنید. [روش بررسی و فعال‌سازی زمان‌بندی](#choose-when-to-refresh-metadata)
 
@@ -172,7 +178,11 @@ This checks only what the Forma window receives. **Ctrl+L** switches the instruc
 
 ### Review disks inside the guest
 
-**Experimental, for the two disposable VM disks only.** The [first booted trial](../docs/testing.md#first-live-forma-trial) stopped after media verification, before we could interact with Forma. Use the standard serial entry on new disks for the text installation.
+**Experimental, for the two disposable VM disks only.** The [first trial](../docs/testing.md#first-live-forma-trial) stopped before the window appeared. The [second trial](../docs/testing.md#cancelling-in-the-installer-vm) opened Forma and verified cancellation with both disks unchanged. The standard serial entry remains available on new disks.
+
+| Installer VM · no disk selected | ماشین مجازی · پس از پیمایش به پایین |
+| :---: | :---: |
+| [![The unselected 20 GiB target and disabled View layout button](../docs/images/installer-vm-disk-en.webp)](../docs/images/installer-vm-disk-en.webp) | [![دیسک دوم قفل است و در طرح نیست](../docs/images/installer-vm-preserved-fa.webp)](../docs/images/installer-vm-preserved-fa.webp) |
 
 To test the review, add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
 
@@ -187,7 +197,7 @@ python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
   --stop-after-review "$media" build/korsi-disk-review
 ```
 
-1. The harness selects the extra row only after seeing it gain focus. [Follow startup](#follow-installer-startup) or wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. The second message means the script requested a session on virtual console 6 as `install-user`. Wait for the actual Forma window on the VM display. **Ctrl+L** changes language.
+1. The harness selects the extra row only after seeing it gain focus. [Follow startup](#follow-installer-startup) or wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. The second message means the script requested a session on virtual console 6 as `install-user`. The display can go black while loading. Wait for the actual Forma window. **Ctrl+L** changes language. On a small display use **Page Down** to see the whole second disk and **Page Up** to return.
 2. Select the 20 GiB test disk, choose **View layout** and review the excluded disk. **Finish review** asks the planner to check the disks again. It sends no storage settings or account details to Anaconda. **Cancel** or closing the window ends the trial. `KORSI_PLANNER_STOPPED` can also mean that the session failed.
 3. With `--stop-after-review`, the harness stops QEMU on the review result, checks ten write and discard counters and compares both disk hashes. Only a completed review can pass. Cancellation or failure exits unsuccessfully. This command never produces `install.passed`.
 
@@ -360,6 +370,8 @@ The JSON lists each selection's extra RPMs, compressed bytes (`rpm_bytes`) and l
 
 Install QEMU, `qemu-img`, x86-64 OVMF, `sfdisk` and `mke2fs`. Set `OVMF_CODE` and `OVMF_VARS` together if the firmware is installed outside the usual paths. The [VM harness](vm_test.py) gives the guest two new disks and no network adapter. Use short, new work paths for the local sockets. The 20 GiB target is sparse; the second disk contains a filesystem and a preservation marker.
 
+**Check host space.** Before creating any directories or disks, `install` checks the filesystem that will hold `work`. It requires **2,560 MiB free** for a full run or **64 MiB** with `--stop-after-review` or `--stop-at-summary`. If you use `--file-ram`, add the guest RAM in MiB (default 2,304). These are [minimums for this trial](../docs/testing.md#vm-host-space). The check reserves no space. Leave room for further writes and keep other downloads and builds off the same disk during installation.
+
 **Use KVM for full trials.** On x86-64 hosts with read/write access to `/dev/kvm`, `install`, `reject` and `boot` select KVM and the host CPU. If that device is unavailable, `install` and `reject` stop before creating disks. `boot` can still start an existing installation under software emulation (TCG). The short `menu` and `preview` commands default to TCG. To require hardware acceleration for any guest, put `--accel kvm` before the command. QEMU errors if it cannot start KVM.
 
 For a short boot check, stop at GRUB without choosing an installer entry:
@@ -497,6 +509,18 @@ The host [progress window](#follow-installation-progress) shows the guide after 
 5. Save your work. Leave Korsi with **Alt+Shift+E** and **Enter**. Exit Foot, then quit Niri with **Super+Shift+E** and **Enter**. **The console is still signed in**, including after a [Niri crash](https://niri-wm.github.io/niri/Getting-Started.html). At the console prompt, type `exit` and press **Enter**. Check that the login prompt returns. Log out of any separate serial session too, or shut down the VM with `systemctl poweroff` before leaving it.
 
 To capture the display from the host, run `python3 -B iso/vm_test.py screenshot "$work" "$work/screen.ppm"`. With GTK and VirGL, QEMU can report `no surface` after the GPU driver loads. Use a screenshot of the guest window in that case. Keep console and account details private.
+
+### A fixed-width font for Foot
+
+The 494-package trial can show a spacing warning in Foot. Run `fc-match monospace` in the installed VM. If it reports proportional Noto Sans, try a new terminal with Korsi’s JetBrains Mono for Latin text and Vazirmatn as the Persian fallback. In Foot, run:
+
+```sh
+env XDG_DATA_HOME=/usr/libexec/korsi/assets \
+    foot --font='JetBrains Mono:size=10,Vazirmatn:size=10' \
+    env XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}" "$SHELL"
+```
+
+Only that Foot process looks in Korsi’s private font directory. Its shell gets your usual data directory back. Try `printf 'iiii\nWWWW\n'` to compare the widths. Use `exit` in the new window to return. This works offline and leaves your font settings alone. **Persian display remains limited:** in our [terminal tests](../docs/testing.md#terminal-fonts) the shell received the correct word, but the letters appeared in the wrong order and did not join correctly.
 
 ### Choose when to refresh metadata
 

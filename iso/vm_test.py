@@ -78,6 +78,27 @@ def accelerator(action, requested, icount):
     return 'tcg'
 
 
+def check_install_space(work, *, full, file_ram_mib):
+    """Check the host filesystem before creating any part of the VM work directory."""
+    # The first 494-package trial allocated just under 2 GiB of qcow2 data.
+    # A short review only allocates metadata, the preservation fixture and logs.
+    # These are minimums for this test, not reservations or guest disk sizes.
+    require(file_ram_mib >= 0, 'File-backed RAM cannot be negative')
+    needed = (2560 if full else 64) + file_ram_mib
+    directory = work.parent
+    while True:
+        try:
+            available = shutil.disk_usage(directory).free
+            break
+        except FileNotFoundError:
+            if directory == directory.parent:
+                raise
+            directory = directory.parent
+    require(available >= needed * 1024**2,
+            f'Need at least {needed} MiB free on the host for this trial; '
+            f'{available // 1024**2} MiB available at {directory}. Choose another work directory or free space.')
+
+
 def create_disk_files(work):
     work.mkdir(parents=True, mode=0o700)
     _, vars_ = locate_firmware()
@@ -1002,6 +1023,12 @@ def main():
     before = None
     if image:
         require(image.is_file(), 'Use a local ISO file')
+        if args.action == 'install':
+            try:
+                check_install_space(work, full=not (summary_trial or args.stop_after_review),
+                                    file_ram_mib=args.memory if args.file_ram else 0)
+            except (OSError, ValueError) as error:
+                parser.error(str(error))
         create_disk_files(work)
         before = digest(work / TARGET)
     else:
