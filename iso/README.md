@@ -58,6 +58,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. ممکن است پیش از باز شدن پنجره، صفحه مدتی سیاه بماند. در نمایشگر کوچک با **Page Down** مشخصات دیسک دوم را ببینید. در [آزمون دوم](../docs/testing.md#cancelling-in-the-installer-vm)، پس از انتخاب دیسک آزمایشی **لغو** را زدیم. هر دو دیسک بدون تغییر ماندند.
 
+در [پیش‌نمایش تازهٔ فورما](../docs/testing.md#compact-disk-review) هر دو دیسک و راهنمای ایمنی در نمایشگر ۶۴۰ در ۴۸۰ هم‌زمان دیده می‌شوند. فقط `/dev/vda` را انتخاب کنید. دیسک `/dev/vdb` با برچسب `KORSI_KEEP` باید دست‌نخورده بماند. پیش از **پایان بازبینی**، [طرح پیشنهادی](../docs/images/installer-compact-layout-fa.webp) را بخوانید.
+
 اگر پیام `KORSI_PLANNER_STOPPED` را دیدید، آزمایش را ادامه ندهید. [پنجرهٔ راه‌اندازی](#follow-installer-startup) با استفاده از کد خروج، مرحلهٔ توقف را به فارسی یا انگلیسی توضیح می‌دهد. پیش از آزمون بعدی، گزارش هر دو دیسک را روی میزبان بررسی کنید. برای نصب متنی از ماشین مجازی تازه استفاده کنید. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
 
 برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
@@ -71,6 +73,8 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 پس از ذخیرهٔ کارتان، با **Alt+Shift+E** و کلید ورود از کرسی خارج شوید. پایانهٔ **Foot** را ببندید. با **Super+Shift+E** و کلید ورود از نیری خارج شوید. حساب شما در کنسول هنوز باز است. در کنسول `exit` را بنویسید و کلید ورود را بزنید. پیش از ترک دستگاه مطمئن شوید که صفحهٔ ورود را می‌بینید.
 
 اگر حروف لاتین در **Foot** هم‌عرض نیستند، می‌توانید [پنجرهٔ تازه‌ای با قلم‌های همراه کرسی](#a-fixed-width-font-for-foot) باز کنید. فرمان را در پایانهٔ ماشین مجازی اجرا کنید. قلم متن لاتین جت‌برینز مونو و قلم جایگزین فارسی وزیرمتن است. این تغییر فقط برای همان پنجره است. برای بازگشت، در پنجرهٔ تازه `exit` را اجرا کنید. در آزمون ما ورودی فارسی درست بود ولی ترتیب و اتصال حروف روی صفحه همچنان مشکل داشت.
+
+پیش از اجرای فرمانی که از یک سطر دوزبانه کپی کرده‌اید، متن را در ویرایشگر بررسی کنید. در [آزمون انتخاب متن](../docs/testing.md#persian-terminal-selection)، با دوبار کلیک روی `45` در QTerminal، واژهٔ `سلام` کپی شد. در همان آزمون Xfce Terminal عدد `45` را کپی کرد. هیچ‌یک از این دو پایانه به ایزو اضافه نشده است.
 
 در نصب‌های تازهٔ آزمایشی، دریافت دوره‌ای اطلاعات مخزن‌های DNF غیرفعال است. این تنظیم از حالت کم‌مصرف کرسی جداست. هنگام دسترسی به اینترنت، به‌روزرسانی‌های امنیتی را بررسی کنید. [روش بررسی و فعال‌سازی زمان‌بندی](#choose-when-to-refresh-metadata)
 
@@ -138,6 +142,16 @@ done
 
 See the [testing record](../docs/testing.md#fedora-45-rpm-and-installer-validation) for the pinned digests and validation scope.
 
+### Estimate terminal package sizes
+
+With the Fedora release metadata in the same cache, run this as a regular user:
+
+```sh
+python3 -B iso/image_inputs.py --cache "$cache" --estimate-terminals
+```
+
+This offline comparison checks the Fedora baseline against the installer lock, then resolves each request separately with weak dependencies disabled. It reports additional RPM filenames, compressed bytes and logical installed bytes as JSON. It needs no RPMs, signing keys or ISO, downloads nothing and leaves the cache alone. The results [estimate package sizes](../docs/testing.md#terminal-package-estimates). They do not establish installed disk usage, signature validity or language support. Run separately from `--fetch`, `--packages-only` or `--compare-apps`.
+
 ### Preview the storage planner
 
 | Proposed layout on the sample disk | طرح پیشنهادی روی دیسک نمونه |
@@ -183,6 +197,8 @@ This checks only what the Forma window receives. **Ctrl+L** switches the instruc
 | Installer VM · no disk selected | ماشین مجازی · پس از پیمایش به پایین |
 | :---: | :---: |
 | [![The unselected 20 GiB target and disabled View layout button](../docs/images/installer-vm-disk-en.webp)](../docs/images/installer-vm-disk-en.webp) | [![دیسک دوم قفل است و در طرح نیست](../docs/images/installer-vm-preserved-fa.webp)](../docs/images/installer-vm-preserved-fa.webp) |
+
+The [revised 640 × 480 preview](../docs/testing.md#compact-disk-review) shows both disks without scrolling. Check the device names as well as the sizes. Only `/dev/vda` is selectable. The locked `/dev/vdb` carries `KORSI_KEEP`. The screenshots above are from the earlier booted image.
 
 To test the review, add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
 
@@ -521,6 +537,8 @@ env XDG_DATA_HOME=/usr/libexec/korsi/assets \
 ```
 
 Only that Foot process looks in Korsi’s private font directory. Its shell gets your usual data directory back. Try `printf 'iiii\nWWWW\n'` to compare the widths. Use `exit` in the new window to return. This works offline and leaves your font settings alone. **Persian display remains limited:** in our [terminal tests](../docs/testing.md#terminal-fonts) the shell received the correct word, but the letters appeared in the wrong order and did not join correctly.
+
+Check text copied from mixed-direction lines in an editor before executing commands. In [a separate selection test](../docs/testing.md#persian-terminal-selection), double-clicking `45` copied `سلام` in QTerminal. Xfce Terminal copied `45` correctly. Neither application has been added to the ISO.
 
 ### Choose when to refresh metadata
 

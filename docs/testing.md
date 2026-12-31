@@ -837,6 +837,21 @@ All ten input actions used an unchanged, freshly checked display and the same 11
 | Empty target image | `693313d3d5af9d7c4b7f145b141bb3342d439bfa1a445b5ffd1f1cdef5716476` |
 | Preservation disk | `241c1366f473a0ddb810b3831f28ffc1c444f62c87ec928b439905adc2528755` |
 
+### Compact disk review
+
+**31 December 2026 · revised source in the isolated installer environment.** On the [earlier booted image](#cancelling-in-the-installer-vm), a 640 × 480 screen required scrolling to check the second disk. The [new planner](../iso/InstallPlan.qml) fits both identities, the warning about unpartitioned disks and the controls on the first screen. This change applies to the guest planner. The host confirmation window keeps its existing spacing.
+
+| English | فارسی |
+| :---: | :---: |
+| [![Both disks visible with no selection and View layout disabled](images/installer-compact-disk-en.webp)](images/installer-compact-disk-en.webp) | [![هر دو دیسک پیش از انتخاب، با مشخصات کامل و نماد قفل دیسک دوم](images/installer-compact-disk-fa.webp)](images/installer-compact-disk-fa.webp) |
+| [![All mount points and the instructions for Anaconda above the footer](images/installer-compact-layout-en.webp)](images/installer-compact-layout-en.webp) | [![طرح پیشنهادی و روش انتخاب دیسک و فضای آزاد در آناکوندا](images/installer-compact-layout-fa.webp)](images/installer-compact-layout-fa.webp) |
+
+**Regression.** Before the fix the protected disk extended 21 pixels below the visible area in English and 69 in Persian in [Qt Quick Test](../tests/tst_installplan.qml). Reducing padding exposed a second issue: the Persian layout still needed almost 13 pixels of scrolling in GNOME Kiosk. We adjusted compact line spacing and split the Persian instructions between disk selection and partitioning. The tests now check the whole page, including the keyboard exercise, both languages, focus on return and zero scroll range at 640 × 480. The 380 × 370 test still checks both page keys.
+
+**Fedora check.** We staged 27 planner files against the [display fix image](#display-fix-image). Only `InstallPlan.qml` and `InstallDisks.qml` differed. We used the same disconnected Anaconda environment, simulated disks, PAM session and console, and a headless GNOME Kiosk monitor. The center pane offered 346 pixels. The tallest content measured 327 pixels on the Persian layout page. All ten views, including returning to the selected disk and matching a programmatically entered `سلام`, reproduced pixel for pixel. The four published images are lossless. At 1024 × 768 nine of ten views matched the previous image exactly. Only the two lines of revised Persian instructions changed.
+
+**Decisions still held.** Cancellation stopped with no draft. A completed review passed all four simulated disk checks. Changing the preservation disk and simulating a prior write stopped with statuses 67 and 69. Both GRUB menus, 129 Python tests, 28 Qt checks, all eight host window cases and the 494-package replay passed in 23.3 seconds. A concurrent low-priority run had hit the 60-second limit before the last window. The repeat kept the same limit. The host accessibility check passed. Disconnected Fedora repeated the Python tests and all 28 Qt checks at four scales from 100% to 200%. The booted handoff trial used the previous spacing.
+
 ### Terminal fonts
 
 The [installed guest](#installed-desktop) warned about proportional text. We checked `config.c:4197` from the pinned Foot 1.28.0 source RPM. It compares the advances of `a`, `i`, `l`, `M` and `W`. An empty `fc-list :spacing=100` alone is inconclusive: Fedora Fontconfig classified the bundled JetBrains Mono as spacing 90. Our earlier [test with a font link](#application-menus) checked `sans-serif`. Extending the comparison showed that `serif` also changed, from Noto Sans to JetBrains Mono in English.
@@ -851,7 +866,57 @@ The [documented command](../iso/README.md#a-fixed-width-font-for-foot) sets `XDG
 
 In all nine windows `sghl` on the Persian layout produced exactly `سلام`. We checked the shell’s effective data directory, and the user’s `foot.ini` remained byte-identical. Fontconfig matched JetBrains Mono and found Vazirmatn for all six tested Persian characters, including `ی` and `ک`. After closing each window the original 13 queries per scenario matched again. The test made no account font links.
 
-**Display limitation.** The two 1280 × 800 captures with the private fonts matched pixel for pixel across locales. They show the Persian letters from left to right with incorrect joining. The ordinary English window had the same problem. Correct input bytes and matching font coverage do not establish correct rendering. Foot’s `render.c:950–974` draws individual graphemes or characters. We still need to compare a terminal with bidirectional line rendering and repeat the test in the installed VM.
+**Display limitation.** The two 1280 × 800 captures with the private fonts matched pixel for pixel across locales. They show the Persian letters from left to right with incorrect joining. The ordinary English window had the same problem. Correct input bytes and matching font coverage do not establish correct rendering. Foot’s `render.c:950–974` draws individual graphemes or characters. We tested alternatives below. The installed VM still needs a separate check.
+
+### Persian terminal selection
+
+**31 December 2026 · isolated Fedora 45 Wayland session.** In the same mixed line, double-clicking the visible **45** copied `45` in Xfce Terminal and Foot, and `سلام` in QTerminal. Foot displayed the Persian letters in the wrong order. Xfce Terminal with VTE gave the best result of these three for this example. The ISO still contains Foot.
+
+| With DejaVu Sans Mono | Before clicking | After double-clicking the visible 45 |
+| --- | --- | --- |
+| Xfce Terminal 1.2.0 | ![The number appears to the left of the Persian word](images/terminal-xfce-before.webp) | ![Only 45 is highlighted](images/terminal-xfce-after.webp) |
+| QTerminal 2.4.0 | ![The number appears to the left of the Persian word](images/terminal-qterminal-before.webp) | ![The Persian word is highlighted and has moved left of the number](images/terminal-qterminal-after.webp) |
+| Foot 1.28.0 | ![The Persian letters appear separately and in the wrong order](images/terminal-foot-before.webp) | ![Only 45 is highlighted, with the Persian rendering unchanged](images/terminal-foot-after.webp) |
+
+**Repeat the check.** Use a disposable session and a blank document for pasting. Print these five lines and wait for `read`. Switch to the Persian keyboard and type `سلام` (the physical US keys `sghl`) on the sixth line. Press Enter and return to the US layout. Start each selection from an unselected screen. Use **Ctrl+Shift+C** in the terminal and **Ctrl+V** in the document. Inspect the pasted text before using it anywhere else.
+
+```sh
+printf '%s\n' 'سلام' 'Korsi | سلام | 45' 'پرونده /home/aurora/ 123' 'کرسی ۱۲۳ | Linux | فارسی' 'نسخه 0.7 (Fedora 45)'
+IFS= read -r example
+```
+
+We used the [private Niri fixture](#first-login-guide) with a temporary home, US and Persian input, a private clipboard and a test program that recorded its own input bytes. Each terminal received `سلام` exactly. For each target we started a fresh terminal, checked the pixels at the click location against the original capture, double-clicked, and pasted into a [separate Qt client](../tests/clipboard_client.py). We also pasted back into the waiting test program using **Ctrl+Shift+V**. Both recipients agreed. The six English screenshots above are crops enlarged 2× with nearest-neighbor scaling. Each crop also matched a separate run with successive selections.
+
+| Terminal and font set | Locale | Double-click `سلام` on line 2 | Double-click `45` on line 2 |
+| --- | --- | --- | --- |
+| Xfce Terminal, DejaVu Sans Mono | `en_US`, `fa_IR` | `سلام` | `45` |
+| QTerminal, original fonts | `en_US` | Vertical bar | `سلام` |
+| QTerminal, DejaVu Sans Mono | `en_US`, `fa_IR` | One space | `سلام` |
+| Foot, DejaVu Sans Mono | `en_US` | `سلام` | `45` |
+
+All four English configurations copied the isolated word on line 1 correctly. Xfce Terminal’s **Select All** copied all six lines in logical order, including blank rows around them. Some runs logged an `xfconfd` warning when its private bus closed. QTerminal's Persian-locale text started 14 pixels lower. Reusing the English coordinates selected a newline; those results were discarded. The table uses coordinates checked against the visible text in each locale. Both selections in Xfce Terminal were also repeated without **Select All** first.
+
+**Rendering controls.** We toggled bidirectional rendering and Arabic shaping independently in VTE 0.76.0 on the host under Xvfb and 0.84.1 on Fedora under Wayland. Each of the four combinations produced a distinct display on each system. The default rendering repeated exactly. The selection and clipboard matched the same 124 UTF-8 bytes including the final newline in all ten trials. VTE [maps visual columns to logical cells](https://github.com/GNOME/vte/blob/0.84.1/src/vte.cc#L6055-L6070) and [deliberately skips Arabic ligatures](https://github.com/GNOME/vte/blob/0.84.1/src/bidi.cc#L19-L56). QTermWidget 2.4.0 uses Qt to [draw bidirectional text](https://github.com/lxqt/qtermwidget/blob/2.4.0/lib/TerminalDisplay.cpp#L861-L882) and [derives a selection column from horizontal position](https://github.com/lxqt/qtermwidget/blob/2.4.0/lib/TerminalDisplay.cpp#L2588-L2673). These observations cover this line, font set and versions. Cursor motion, editing, wrapped lines and other scripts need separate checks.
+
+### Terminal package estimates
+
+The [offline command](../iso/README.md#estimate-terminal-package-sizes) uses the same 492 Fedora packages for each comparison. The two local Korsi RPMs stay fixed. The counts below include required dependencies. Logical sizes come from metadata; they exclude filesystem and repository overhead.
+
+| Additional request | New RPMs | Compressed bytes | Logical installed bytes |
+| --- | ---: | ---: | ---: |
+| Foot (already present) | 0 | 0 | 0 |
+| DejaVu Sans Mono | 1 | 480,394 | 1,283,592 |
+| QTerminal | 6 | 1,243,676 | 3,315,059 |
+| QTerminal and DejaVu Sans Mono | 7 | 1,724,070 | 4,598,651 |
+| Xfce Terminal (includes DejaVu Sans Mono) | 11 | 2,653,127 | 9,425,090 |
+| Alacritty | 1 | 2,655,980 | 7,792,484 |
+| GNOME Terminal | 5 | 2,733,803 | 12,273,070 |
+| Ptyxis | 16 | 11,789,056 | 45,173,899 |
+| Konsole | 149 | 88,795,605 | 302,820,786 |
+
+**Reproduction.** Two runs with only read-only Fedora metadata and loopback produced identical 10,835-byte JSON, SHA-256 `6450805665d19c946b2d82920bd4d71fd25d9e9728fee4f8dd39abb5b99b9132`. We checked all nine file lists and sizes against earlier dependency calculations. The combined QTerminal and font request resolved together and matched the union of their separate lists. A dropped base package, a changed lock and incompatible command options failed the [tests](../tests/installer.py). The installer and candidate locks, package inventory and input pins remained unchanged.
+
+Separately, we checked digests and Fedora signatures for 20 comparison RPMs totaling 5,358,162 bytes, including 4,450,703 new bytes. We extracted the test applications and dependencies into temporary directories. The Fedora fixture's RPM database stayed unchanged. Adding DejaVu Sans Mono also changed the English `serif` match from Noto Sans to DejaVu Sans Mono. Check font fallback and the effect on existing applications before any package change. No other terminal in the estimates table was exercised in this test.
 
 ### First login guide
 

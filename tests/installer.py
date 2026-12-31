@@ -1502,6 +1502,53 @@ class InstallerTest(unittest.TestCase):
                 changed = {**candidates, 'viewer.rpm': {**candidates['viewer.rpm'], field: value}}
                 image_inputs.additions([base], selected, changed)
 
+    def test_terminal_estimates_use_only_pinned_metadata_and_keep_the_baseline(self):
+        base = Mock(location='Packages/b/base.rpm', downloadsize=500, chksum=(0, b'base'))
+        font = Mock(location='Packages/f/font.rpm', downloadsize=20, installsize=60)
+        term = Mock(location='Packages/t/term.rpm', downloadsize=40, installsize=110)
+        expected = {'count': 2, 'files': ['font.rpm', 'term.rpm'], 'rpm_bytes': 60, 'logical_bytes': 170}
+        with patch.object(image_inputs, 'metadata', return_value={}) as metadata, \
+                patch.object(image_inputs, 'package_sack', return_value='sack'), \
+                patch.object(image_inputs, 'base_packages', return_value=[base]), \
+                patch.object(image_inputs, 'parse_lock') as parse, \
+                patch.object(image_inputs, 'solve', return_value=[term, base, font, font]) as solve, \
+                patch.object(image_inputs, 'obtain', side_effect=AssertionError('unexpected RPM access')):
+            report = image_inputs.estimate_terminals(self.work)
+            metadata.assert_called_once_with(self.work, False)
+            parse.assert_called_once_with(image_inputs.lock_bytes([base]))
+            self.assertEqual(report['basis'], 'fedora-metadata')
+            self.assertEqual(report['installer_lock_sha256'], image_inputs.SETTINGS['lock'])
+            self.assertEqual(report['selections']['qterminal,dejavu-sans-mono-fonts'], expected)
+            self.assertEqual(report['selections']['xfce4-terminal'], expected)
+            self.assertEqual({','.join(c.args[1]) for c in solve.call_args_list}, set(report['selections']))
+            self.assertTrue(all(c.args[2] == [base] for c in solve.call_args_list))
+            self.assertEqual(list(self.work.iterdir()), [])
+            solve.return_value = [term]
+            with self.assertRaisesRegex(ValueError, 'dropped an installer package'):
+                image_inputs.estimate_terminals(self.work)
+            solve.reset_mock()
+            parse.side_effect = ValueError('unexpected baseline')
+            with self.assertRaisesRegex(ValueError, 'unexpected baseline'):
+                image_inputs.estimate_terminals(self.work)
+            solve.assert_not_called()
+
+    def test_terminal_estimate_cli_cannot_download_or_prepare_packages(self):
+        cache = self.work / 'missing'
+        args = ['image_inputs.py', '--cache', str(cache), '--estimate-terminals']
+        with patch.object(os, 'geteuid', return_value=1000), \
+                patch.object(image_inputs, 'prepare', side_effect=AssertionError('unexpected preparation')), \
+                patch.object(image_inputs, 'estimate_terminals', return_value={'test': 1}) as estimate:
+            with patch.object(sys, 'argv', args), patch.object(sys, 'stdout', new_callable=StringIO) as out:
+                image_inputs.main()
+                self.assertEqual(json.loads(out.getvalue()), {'test': 1})
+            for flag in ('--fetch', '--compare-apps', '--packages-only'):
+                with self.subTest(flag=flag), patch.object(sys, 'argv', [*args, flag]), \
+                        patch.object(sys, 'stderr', new_callable=StringIO), self.assertRaises(SystemExit) as error:
+                    image_inputs.main()
+                self.assertEqual(error.exception.code, 2)
+            estimate.assert_called_once_with(cache.resolve())
+            self.assertFalse(cache.exists())
+
     def test_both_grub_entries_leave_destination_and_confirmation_to_the_user(self):
         grub = (image.HERE / 'grub.cfg').read_text()
         kernels = [line.split() for line in grub.splitlines() if line.lstrip().startswith('linux ')]

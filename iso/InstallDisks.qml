@@ -7,6 +7,7 @@ Column {
     id: root
     required property bool fa
     property bool planning: false
+    property bool compact: false
     property bool chosen: false
     readonly property alias control: target
     function tr(en: string, persian: string): string { return fa ? persian : en }
@@ -19,7 +20,7 @@ Column {
         id: target
         objectName: "review-target"
         focus: true
-        width: parent.width; height: description.height + 36
+        width: parent.width; height: description.height + (root.compact ? 16 : 36)
         text: root.planning ? root.tr("Test disk · 20 GiB", "دیسک آزمایشی · ۲۰ گیبی‌بایت")
                             : root.tr("Empty disk · 20 GiB", "دیسک خالی · ۲۰ گیبی‌بایت")
         idle: F.Style.surface; corners: 12; active: root.chosen; checked: root.chosen
@@ -41,7 +42,7 @@ Column {
         Column {
             id: description
             anchors { left: parent.left; leftMargin: 54; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
-            spacing: 6
+            spacing: root.compact ? 3 : 6
             Copy { text: target.text; weight: Font.DemiBold; color: F.Style.text; size: 17 }
             Copy {
                 id: free
@@ -52,7 +53,7 @@ Column {
     }
     Rectangle {
         objectName: "review-preserved"
-        width: parent.width; height: keep.height + 36
+        width: parent.width; height: keep.height + (root.compact ? 16 : 36)
         color: F.Style.panel; radius: 12; border.color: F.Style.border
         F.Icon {
             anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
@@ -61,7 +62,7 @@ Column {
         Column {
             id: keep
             anchors { left: parent.left; leftMargin: 54; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
-            spacing: 6
+            spacing: root.compact ? 3 : 6
             Copy { text: root.tr("Keep unchanged · 512 MiB", "بدون تغییر · ۵۱۲ مِبی‌بایت"); weight: Font.DemiBold; color: F.Style.text; size: 17 }
             Copy {
                 text: root.planning ? root.tr("/dev/vdb  ·  KORSI_KEEP  ·  Excluded from the plan", "\u2066/dev/vdb  ·  KORSI_KEEP\u2069  ·  خارج از طرح")

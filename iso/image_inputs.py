@@ -97,21 +97,43 @@ def cached_packages(cache):
     return files
 
 
-def additions(base, selected, candidates):
-    """Count only new RPMs, rejecting replacements and unpinned dependencies."""
+def extra_packages(base, selected):
+    """Keep the pinned installer intact and count shared dependencies once."""
     extra = set(selected)
     require(extra.issuperset(base), 'Resolution dropped an installer package')
     extra.difference_update(base)
-    files = []
+    return extra
+
+
+def package_cost(extra):
+    files = sorted(Path(pkg.location).name for pkg in extra)
+    return {'count': len(files), 'files': files,
+            'rpm_bytes': sum(pkg.downloadsize for pkg in extra),
+            'logical_bytes': sum(pkg.installsize for pkg in extra)}
+
+
+def additions(base, selected, candidates):
+    """Reject dependencies outside the file and image viewer lock."""
+    extra = extra_packages(base, selected)
     for pkg in extra:
         name = Path(pkg.location).name
         require(candidates.get(name) == {'location': pkg.location, 'bytes': pkg.downloadsize,
                                          'sha256': pkg.chksum[1].hex()},
                 f'Package not in candidate lock: {name}')
-        files.append(name)
-    return {'count': len(files), 'files': sorted(files),
-            'rpm_bytes': sum(pkg.downloadsize for pkg in extra),
-            'logical_bytes': sum(pkg.installsize for pkg in extra)}
+    return package_cost(extra)
+
+
+def estimate_terminals(cache):
+    """Price alternatives from pinned repository metadata without fetching or verifying RPM payloads."""
+    selections = [('foot',), ('dejavu-sans-mono-fonts',), ('qterminal',), ('qterminal', 'dejavu-sans-mono-fonts'),
+                  ('xfce4-terminal',), ('gnome-terminal',), ('ptyxis',), ('konsole',), ('alacritty',)]
+    with tempfile.TemporaryDirectory() as scratch:
+        sack = package_sack(metadata(cache, False), scratch)
+        base = base_packages(sack)
+        parse_lock(lock_bytes(base))
+        costs = {','.join(names): package_cost(extra_packages(base, solve(sack, names, base)))
+                 for names in selections}
+    return {'basis': 'fedora-metadata', 'installer_lock_sha256': SETTINGS['lock'], 'selections': costs}
 
 
 def compare_apps(cache):
@@ -162,13 +184,16 @@ def main():
     mode.add_argument('--fetch', action='store_true', help='download missing inputs over HTTPS')
     mode.add_argument('--compare-apps', action='store_true',
                       help='report optional file and image viewer package costs offline, as JSON')
+    mode.add_argument('--estimate-terminals', action='store_true',
+                      help='estimate extra terminal RPM sizes from pinned offline metadata, as JSON')
     args = parser.parse_args()
     require(os.geteuid() != 0, 'Run the input checks as a regular user')
     cache = args.cache.resolve()
-    if args.compare_apps:
+    if args.compare_apps or args.estimate_terminals:
         if args.packages_only:
-            parser.error('--compare-apps and --packages-only cannot be combined')
-        print(json.dumps(compare_apps(cache), indent=2, sort_keys=True))
+            parser.error('--packages-only cannot be combined with a comparison')
+        report = compare_apps(cache) if args.compare_apps else estimate_terminals(cache)
+        print(json.dumps(report, indent=2, sort_keys=True))
         return
     cache.mkdir(parents=True, exist_ok=True)
     prepare(cache, args.fetch, args.packages_only)

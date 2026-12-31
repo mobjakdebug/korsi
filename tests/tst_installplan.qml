@@ -132,6 +132,43 @@ Item {
             keyClick(Qt.Key_Tab); verify(next.activeFocus)
             keyClick(Qt.Key_Space); compare(printed.count, 1); compare(closed.count, 0)
         }
+        function test_console_at_640_by_480_data() {
+            return [{tag: "English", fa: false}, {tag: "Persian", fa: true}]
+        }
+        function test_console_at_640_by_480(data) {
+            host.width = 640; host.height = 480
+            view.sample = false; view.consoleSession = true; view.fa = data.fa
+            const pane = part("plan-content")
+            function fullyVisible(name) {
+                const item = part(name)
+                const top = item.mapToItem(pane, 0, 0).y
+                verify(item.visible && top >= 0 && top + item.height <= pane.height + 1,
+                       name + " extends to " + (top + item.height) + " of " + pane.height)
+            }
+            function page(items) {
+                waitForPolish(pane.body)
+                compare(pane.contentY, 0)
+                for (const name of ["plan-heading", "plan-note", ...items, "plan-safety"])
+                    fullyVisible(name)
+                verify(pane.contentHeight <= pane.height, "Scroll range: " + (pane.contentHeight - pane.height))
+            }
+            const disks = ["review-target", "review-preserved"]
+            page(disks)
+            verify(!part("review-target").checked && !part("plan-next").enabled)
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            page(["keyboard-exercise"])
+            keyClick(Qt.Key_Escape)
+            openLayout()
+            page(["plan-layout"])
+            verify(part("plan-safety").text.includes("Use Free Space"))
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            page(["plan-layout"])
+            verify(part("plan-safety").text.includes("Use Free Space"))
+            keyClick(Qt.Key_Escape)
+            page(disks)
+            verify(part("review-target").activeFocus && part("review-target").checked)
+            compare(printed.count, 0); compare(closed.count, 0)
+        }
         function test_persian_compact_plan_needs_a_second_action() {
             host.width = 380; host.height = 370
             keyClick(Qt.Key_L, Qt.ControlModifier)

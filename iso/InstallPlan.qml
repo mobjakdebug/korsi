@@ -10,7 +10,8 @@ FocusScope {
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
     property bool layout: false
     property bool testingKeys: false
-    readonly property bool compact: width < 560 || height < 480
+    // The installer VM can start at 640 × 480. Show the excluded disk before selection.
+    readonly property bool compact: width < 560 || height < 600
     readonly property int pad: compact ? 16 : 30
     signal printPlan()
     signal dismiss()
@@ -45,7 +46,7 @@ FocusScope {
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
     component Copy: F.Label {
-        width: parent.width; color: F.Style.muted; lineHeight: 1.14
+        width: parent.width; color: F.Style.muted; lineHeight: root.compact ? 1 : 1.14
         wrapMode: Text.Wrap; elide: Text.ElideNone; horizontalAlignment: Text.AlignLeft
     }
     component Partition: Row {
@@ -62,7 +63,7 @@ FocusScope {
             }
         }
         Column {
-            width: parent.width - 82; spacing: 4
+            width: parent.width - 82; spacing: root.compact ? 2 : 4
             Copy { text: "\u2066" + partition.mount + "\u2069"; font.family: F.Style.mono; color: F.Style.text }
             Copy { text: partition.purpose; size: 13 }
         }
@@ -79,7 +80,7 @@ FocusScope {
         id: pane
         objectName: "plan-content"
         anchors { top: banner.bottom; left: parent.left; right: parent.right; bottom: footer.top }
-        inset: root.pad; bottomInset: 12; spacing: root.compact ? 12 : 16
+        inset: root.pad; bottomInset: 12; spacing: root.compact ? 8 : 16
         function revealTarget() {
             if (disks.control.activeFocus) reveal(disks.control)
             if (exercise.activeFocus) reveal(exercise)
@@ -89,7 +90,7 @@ FocusScope {
             function onPositioningComplete() { Qt.callLater(pane.revealTarget) }
         }
         Column {
-            width: parent.width; spacing: 8
+            width: parent.width; spacing: root.compact ? 4 : 8
             Item {
                 width: parent.width; height: Math.max(heading.height, keyboard.visible ? keyboard.height : 0)
                 Copy {
@@ -126,17 +127,18 @@ FocusScope {
         }
         InstallDisks {
             id: disks
-            width: parent.width; visible: !root.layout && !root.testingKeys; spacing: pane.spacing; fa: root.fa; planning: true
+            width: parent.width; visible: !root.layout && !root.testingKeys; spacing: pane.spacing
+            fa: root.fa; planning: true; compact: root.compact
         }
         InstallKeyboard { id: exercise; width: parent.width; visible: root.testingKeys; fa: root.fa }
         Rectangle {
             objectName: "plan-layout"
-            width: parent.width; height: rows.height + 32; visible: root.layout
+            width: parent.width; height: rows.height + (root.compact ? 20 : 32); visible: root.layout
             color: F.Style.panel; radius: 12; border.color: F.Style.border
             Column {
                 id: rows
                 anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter }
-                spacing: 12
+                spacing: root.compact ? 6 : 12
                 Partition {
                     filesystem: "FAT32"; mount: "/boot/efi"
                     purpose: root.tr("UEFI boot files", "فایل‌های راه‌اندازی UEFI")
@@ -158,7 +160,7 @@ FocusScope {
             text: root.testingKeys ? root.tr("Use your current layout. Ctrl+L changes the language of the instructions. Backspace resets the test. Nothing you type is saved.",
                                              "با چیدمان فعلی تایپ کنید. با \u2066Ctrl+L\u2069 زبان راهنما را تغییر دهید و با \u2066Backspace\u2069 از نو شروع کنید. آنچه می‌نویسید ذخیره نمی‌شود.")
                 : root.layout && root.consoleSession ? root.tr("Continue on the serial console. In Anaconda, select only /dev/vda, uncheck /dev/vdb and choose Use Free Space and Btrfs. This review changes no settings.",
-                                                               "در کنسول سریال ادامه دهید. در آناکوندا فقط \u2066/dev/vda\u2069 را انتخاب کنید. علامت \u2066/dev/vdb\u2069 را بردارید و \u2066Use Free Space\u2069 و \u2066Btrfs\u2069 را برگزینید. این بازبینی تنظیمات را تغییر نمی‌دهد.")
+                                                               "در آناکوندا روی کنسول سریال فقط \u2066/dev/vda\u2069 را انتخاب کنید و علامت \u2066/dev/vdb\u2069 را بردارید.\nگزینه‌های \u2066Use Free Space\u2069 و \u2066Btrfs\u2069 را برگزینید. این بازبینی تنظیمات را تغییر نمی‌دهد.")
                 : root.consoleSession ? root.tr("Finish the review to open the text installer on the serial console. Cancel stops this test before installation.",
                                                 "با پایان بازبینی، نصب‌کنندهٔ متنی در کنسول سریال باز می‌شود. لغو، این آزمایش را پیش از نصب متوقف می‌کند.")
                 : root.layout ? root.tr("The plan excludes /dev/vdb. Print it to the terminal for review. Nothing is sent to Anaconda.",
