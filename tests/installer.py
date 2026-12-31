@@ -3289,6 +3289,82 @@ systemctl() {
             packages.assert_not_called()
             storage.assert_not_called()
 
+    @staticmethod
+    def timing_blocks():
+        # Active entry times from the fourth guest (the disk nodes, not UUID aliases).
+        times = {'systemd-udevd.service': 149907638, 'dev-vda1.device': 174035874,
+                 'dev-vda2.device': 175450968, 'dev-vda3.device': 183170856}
+        return {name: f'Id={name}\nLoadState=loaded\nActiveState={"active" if name in times else "inactive"}\n'
+                      f'InactiveExitTimestampMonotonic=0\nActiveEnterTimestampMonotonic={times.get(name, 0)}'
+                for name in measure.BOOT_UNITS}
+
+    def test_boot_timing_reports_only_the_last_transitions_and_preserves_signed_differences(self):
+        rows = self.timing_blocks()
+        rows['home.mount'] = rows['home.mount'].replace('loaded', 'not-found')
+        rows['emergency.target'] = rows['emergency.target'].replace('ActiveEnterTimestampMonotonic=0',
+                                                                   'ActiveEnterTimestampMonotonic=165341780')
+        udev = 'systemd-udevd.service'
+        rows[udev] = rows[udev].replace('Monotonic=0', 'Monotonic=141331437')
+        raw = '\n\n'.join(reversed(rows.values())) + '\n'
+        with patch.object(measure.sp, 'check_output', return_value=raw) as show, \
+                patch.object(measure.time, 'monotonic_ns', return_value=300_000_000_000):
+            result = measure.boot_timing()
+            self.assertEqual(show.call_args.args[0], ['/usr/bin/systemctl', '--system', '--no-pager', 'show', '--all',
+                             '--property=Id,LoadState,ActiveState,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic',
+                             *measure.BOOT_UNITS])
+            self.assertEqual(show.call_args.kwargs['env'], {'LC_ALL': 'C'})
+            self.assertGreater(show.call_args.kwargs['timeout'], 0)
+            self.assertEqual(result['clock'], 'CLOCK_MONOTONIC')
+            self.assertEqual(tuple(result['units']), measure.BOOT_UNITS)
+            self.assertEqual(result['units'][udev]['last_inactive_exit_us'], 141331437)
+            self.assertEqual(result['units']['emergency.target']['last_active_enter_us'], 165341780)
+            self.assertEqual(result['units']['home.mount']['load'], 'not-found')
+            self.assertIsNone(result['units']['home.mount']['last_active_enter_us'])
+            self.assertEqual(result['device_minus_udevd_us'], {'dev-vda1.device': 24128236, 'dev-vda2.device': 25543330,
+                                                              'dev-vda3.device': 33263218, 'dev-zram0.device': None})
+            show.return_value = raw.replace('149907638', '200000000')
+            self.assertEqual(measure.boot_timing()['device_minus_udevd_us']['dev-vda1.device'], -25964126)
+            for changed in (rows[udev].replace('=active', '=failed'), rows[udev].replace('149907638', '0')):
+                show.return_value = raw.replace(rows[udev], changed)
+                self.assertEqual(measure.boot_timing()['device_minus_udevd_us'], dict.fromkeys(measure.BOOT_DEVICES))
+
+    def test_boot_timing_rejects_incomplete_or_malformed_systemctl_replies(self):
+        rows = self.timing_blocks()
+        raw = '\n\n'.join(rows.values()) + '\n'
+        device = rows['dev-vda1.device']
+        with patch.object(measure.sp, 'check_output') as show, \
+                patch.object(measure.time, 'monotonic_ns', return_value=200_000_000_000):
+            for altered in ('', device, raw.replace(device + '\n\n', ''), raw + '\n' + device,
+                            raw.replace('dev-vda1.device', 'dev-vda2.device'), raw.replace('dev-vda1.device', 'private'),
+                            raw.replace('=loaded', '=private'), raw.replace('=active', '=private'),
+                            raw.replace('=loaded', '=loaded\nLoadState=loaded'), raw.replace('LoadState=loaded\n', ''),
+                            raw.replace('=active', '=active\nDescription=private'),
+                            *(raw.replace('174035874', value) for value in ('', '-1', '1s', '1.0', '200000001'))):
+                show.return_value = altered
+                with self.assertRaises(ValueError) as error:
+                    measure.boot_timing()
+                self.assertNotIn('private', str(error.exception))
+            show.side_effect = sp.CalledProcessError(1, 'systemctl', output=raw)
+            with self.assertRaises(sp.CalledProcessError):
+                measure.boot_timing()
+
+    def test_boot_timing_is_separate_from_first_boot_storage_and_sampling(self):
+        with patch.object(measure, 'boot_timing', return_value={'units': {}}) as timing, \
+                patch.object(measure, 'first_boot') as first, patch.object(measure, 'recovery') as recovery, \
+                patch('sys.stdout', new=StringIO()) as out, patch('sys.stderr', new=StringIO()):
+            cmd = ['measure.py', '--boot-timing']
+            for extra in (['--first-boot', 'pin'], ['--check-recovery'], ['--check-services'], ['--storage'],
+                          ['--pid', '1'], ['--samples', '2'], ['--interval', '1']):
+                with patch('sys.argv', cmd + extra), self.assertRaises(SystemExit):
+                    measure.main()
+            timing.assert_not_called()
+            with patch('sys.argv', cmd):
+                measure.main()
+            timing.assert_called_once_with()
+            self.assertEqual(json.loads(out.getvalue()), {'units': {}})
+            first.assert_not_called()
+            recovery.assert_not_called()
+
     def test_new_install_requires_persistent_tty1_and_inactive_disabled_timer(self):
         tty = 'Id=getty@tty1.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled'
         timer = 'Id=dnf-makecache.timer\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=disabled'

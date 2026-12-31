@@ -566,7 +566,7 @@ The JSON reports observed mount messages, device timeouts, dependency failures, 
 
 `failed_units` counts console `[FAILED]` lines. `audit_start_failures` counts complete failed service starts reported by systemd in kernel audit records. Keep the counts separate: one incident may appear in both, and a later restart can succeed. The [fifth boot](../docs/testing.md#fifth-disk-boot) had one failed start visible only in audit on serial. Neither field includes service names or console input.
 
-If a slow TCG guest times out waiting for devices, keep the log. Check the [local screen](../docs/images/guest-tty1.webp) as well as serial. After clean shutdown and a successful host disk check, compare one setting at a time. Use the same RAM, display and CPU limits. Wait for the harness to finish before reusing the guest directory.
+If a slow TCG guest times out waiting for devices, keep the log. Check the [local screen](../docs/images/guest-tty1.webp) as well as serial. When signed in, [record the unit times](#compare-device-startup) before restarting anything. After clean shutdown and a successful host disk check, compare one setting at a time. Use the same RAM, display and CPU limits. Wait for the harness to finish before reusing the guest directory.
 
 | Installed boot | Host command | Threads running the two virtual CPUs | Guest clock |
 | --- | --- | ---: | --- |
@@ -655,6 +655,20 @@ python3 -IB "$lab/measure.py" --first-boot "$inventory" --check-services
 This reads the system manager after the first-boot checks. It requires a persistently enabled and running `getty@tty1.service` and a disabled, inactive `dnf-makecache.timer`. It changes neither. The [original guest](../docs/testing.md#checking-services-after-login) still uses Fedora’s enabled timer. Omit this option when checking that installation or after opting into scheduled refresh. Verify the actual login prompt and [startup log](#check-a-boot-log) separately.
 
 **Optional recovery test.** Add `--check-recovery` to either `--first-boot` command above. After all requested read-only checks succeed, the installed Korsi tools create a sample design, a named copy and a dock pin in a separate temporary home. The test simulates three truncated files there, restores all three and compares the results and backups before removing the temporary home. It leaves your own settings alone. This checks application settings; system or bootloader recovery needs separate testing.
+
+#### Compare device startup
+
+After login, use the [verified sampler](#measure-the-installed-guest) in the guest, without `sudo`. Run this command separately, before restarting any services:
+
+```sh
+python3 -IB "$lab/measure.py" --boot-timing
+```
+
+The snapshot reads 18 fixed systemd units. For each it shows the load state, current activity and the last times it left inactive and entered active, in guest monotonic microseconds. `null` means no timestamp was available. `device_minus_udevd_us` subtracts the udev service’s active timestamp from each device’s. For example, `24128236` means systemd recorded the device as active about 24.13 seconds after udev. A restart can make this difference negative. The difference is `null` unless both units are loaded, active and have timestamps.
+
+These are [device node times](../docs/testing.md#device-startup-after-switching-root). The kernel can see a disk earlier, and a mount can complete much later. The report omits filesystem UUIDs, account names and the journal. Keep the [host log report](#check-a-boot-log) for earlier failures: a unit can be active after a timeout and manual recovery. Verify the actual mounts and services with `--first-boot` and `--check-services`. Guest times under `--icount` are unsuitable for performance comparisons.
+
+#### Storage and idle measurements
 
 After first login, record the installed filesystems and startup phases. Count each distinct filesystem once; Fedora's Btrfs `/` and `/home` can share the same storage. Keep these numbers separate from [ISO and RPM sizes](../docs/testing.md#image-and-package-measurements).
 

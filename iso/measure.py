@@ -1,4 +1,4 @@
-"""Check the offline installation, measure filesystems or sample Linux idle memory and CPU."""
+"""Check the offline installation, inspect startup, measure filesystems or sample Linux idle memory and CPU."""
 import argparse
 from datetime import datetime, timezone
 import grp
@@ -20,6 +20,11 @@ MEMORY_FIELDS = ('MemTotal', 'MemAvailable', 'SwapTotal', 'SwapFree')
 # Device, filesystem type and filesystem root recorded on the installed Fedora VM.
 LAB_LAYOUT = {'/': ('/dev/vda3', 'btrfs', '/root'), '/home': ('/dev/vda3', 'btrfs', '/home'),
               '/boot': ('/dev/vda2', 'ext4', '/'), '/boot/efi': ('/dev/vda1', 'vfat', '/')}
+BOOT_DEVICES = ('dev-vda1.device', 'dev-vda2.device', 'dev-vda3.device', 'dev-zram0.device')
+BOOT_UNITS = ('systemd-hwdb-update.service', 'systemd-sysusers.service', 'systemd-tmpfiles-setup-dev.service',
+              'systemd-udev-trigger.service', 'systemd-udevd.service', *BOOT_DEVICES, 'dev-zram0.swap',
+              'boot.mount', 'boot-efi.mount', 'home.mount', 'emergency.target', 'systemd-resolved.service',
+              'getty@tty1.service', 'serial-getty@ttyS0.service', 'multi-user.target')
 
 
 def inventory(expected, *, kernel):
@@ -165,6 +170,56 @@ def check_services():
     if len(records) != len(expected):
         raise ValueError('Unexpected extra systemd unit')
     return {name: ', '.join(state) for name, state in expected.items()}
+
+
+def boot_timing():
+    """Last system manager transitions, even on an incomplete or recovered boot."""
+    fields = ('Id', 'LoadState', 'ActiveState', 'InactiveExitTimestampMonotonic', 'ActiveEnterTimestampMonotonic')
+    raw = sp.check_output(['/usr/bin/systemctl', '--system', '--no-pager', 'show', '--all',
+                           '--property=' + ','.join(fields), *BOOT_UNITS],
+                          env={'LC_ALL': 'C'}, text=True, timeout=60)
+    now = time.monotonic_ns() // 1000
+
+    def timestamp(value):
+        if not re.fullmatch(r'[0-9]{1,20}', value) or int(value) > now:
+            raise ValueError('Invalid monotonic boot timestamp')
+        # Zero means the manager has no timestamp for this transition.
+        return int(value) or None
+
+    units = {}
+    for block in raw.removesuffix('\n').split('\n\n'):
+        lines = block.splitlines()
+        row = dict(line.split('=', 1) for line in lines)
+        if len(lines) != len(fields) or row.keys() != set(fields):
+            raise ValueError('Incomplete systemd timing record')
+        name, load, state = row['Id'], row['LoadState'], row['ActiveState']
+        if name not in BOOT_UNITS or name in units:
+            raise ValueError('Unexpected systemd timing unit')
+        if (load not in ('stub', 'loaded', 'not-found', 'bad-setting', 'error', 'merged', 'masked')
+                or state not in ('active', 'reloading', 'inactive', 'failed', 'activating', 'deactivating',
+                                 'maintenance', 'refreshing')):
+            raise ValueError('Unexpected systemd unit state')
+        units[name] = {'load': load, 'state': state,
+                       'last_inactive_exit_us': timestamp(row['InactiveExitTimestampMonotonic']),
+                       'last_active_enter_us': timestamp(row['ActiveEnterTimestampMonotonic'])}
+    if units.keys() != set(BOOT_UNITS):
+        raise ValueError('Missing systemd timing unit')
+
+    def active(name):
+        row = units[name]
+        if row['load'] == 'loaded' and row['state'] == 'active':
+            return row['last_active_enter_us']
+        return None
+
+    # A restarted udevd can be newer than the devices. Keep the sign. Neither
+    # transition is the dispatch time of a /dev/disk/by-uuid job.
+    udev = active('systemd-udevd.service')
+    differences = {}
+    for name in BOOT_DEVICES:
+        stamp = active(name)
+        differences[name] = stamp - udev if stamp and udev else None
+    return {'clock': 'CLOCK_MONOTONIC', 'units': {name: units[name] for name in BOOT_UNITS},
+            'device_minus_udevd_us': differences}
 
 
 def recovery():
@@ -340,6 +395,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--storage', action='store_true', help='report the lab UEFI filesystems and exit')
+    mode.add_argument('--boot-timing', action='store_true', help='show the last systemd transitions for lab boot units')
     mode.add_argument('--first-boot', metavar='SHA256', help='check the lab guest against the host packages.txt digest')
     parser.add_argument('--check-services', action='store_true',
                         help='after --first-boot, require a running tty1 login and disabled DNF metadata timer')
@@ -353,8 +409,9 @@ def main():
         parser.error('--check-services requires --first-boot')
     if args.check_recovery and args.first_boot is None:
         parser.error('--check-recovery requires --first-boot')
-    if (args.storage or args.first_boot is not None) and (args.pid or args.samples is not None or args.interval is not None):
-        parser.error('use --storage or --first-boot separately from idle sampling options')
+    if ((args.storage or args.boot_timing or args.first_boot is not None)
+            and (args.pid or args.samples is not None or args.interval is not None)):
+        parser.error('use --storage, --boot-timing or --first-boot separately from idle sampling options')
     if len(set(args.pid)) != len(args.pid) or any(pid <= 0 for pid in args.pid):
         parser.error('use distinct positive PIDs')
     count = 31 if args.samples is None else args.samples
@@ -362,7 +419,9 @@ def main():
     if count < 2 or not math.isfinite(interval) or interval <= 0:
         parser.error('use at least two samples and a finite positive interval')
     try:
-        if args.first_boot is not None:
+        if args.boot_timing:
+            result = boot_timing()
+        elif args.first_boot is not None:
             result = first_boot(args.first_boot)
             if args.check_services:
                 result['services'] = check_services()

@@ -1259,6 +1259,29 @@ The final pre-shutdown check recorded 3,357 target writes totaling 30,672,384 by
 | First login prompt | 104,166 | `78a9cc960e496a0846cdb73ad068d2e117c43e298f45edac2112eb993f740a79` |
 | Complete | 144,353 | `157bae56a0615c2bf95aff946174210daa8dc82018c360026c8ccffcab85aa58` |
 
+### Device startup after switching root
+
+**31 December 2026 · five recorded boots of the original guest.** Linux saw `vda1`, `vda2` and `vda3` and mounted Btrfs before switching root on all five starts. On four of them, systemd later timed out waiting for devices on that same drive. We verified the five full log digests, matched eight saved excerpts to the logs and checked the order of kernel, systemd and journal messages. Times below are seconds on each guest’s monotonic clock.
+
+| Boot | Kernel lists partitions | First Btrfs mount | `initrd-switch-root.service` stopped | Installed udev started | First device timeout | Emergency target | Disk units active | Swap added |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1](#first-disk-boot) | 7.126 | 106.821 | 139.142 | 293.615 | 184.807 | 187.987 | unrecorded | 303.550 |
+| [2](#repeat-disk-boot) | 4.564 | 84.107 | 120.362 | 151.700 | 166.005 | 167.243 | 179.648–186.231 | 161.060 |
+| [3 · instruction-counted](#instruction-counted-disk-boot) | 1.491 | 9.685 | 14.041 | 16.855 | none | none | 18.419–18.925 | 17.704 |
+| [4](#fourth-disk-boot) | 6.664 | 87.725 | 118.411 | 149.909 | 164.008 | 165.342 | 174.036–183.170 | 158.629 |
+| [5 · one TCG worker](#fifth-disk-boot) | 7.726 | 128.623 | 166.803 | 250.366 | 212.508 | 215.473 | 328.639–343.298 | 324.095 |
+
+The switch column is the serial **stopped** message, later than the journal’s **Switching root**. The next three columns come from the journal; we distinguished the earlier udev in the initramfs from the installed service. The ranges use `ActiveEnterTimestampMonotonic` for the three UUID units on boots 2, 4 and 5, and the three `dev-vda*.device` units on boot 3. On boots 4 and 5 we compared both sets: the largest difference was 3,946 µs. See the individual boot records for the later mount and login times. Boot 3 used a different clock and tests only functionality.
+
+**Where the wait occurred.** The first timeout followed the stopped message by 45.597–45.705 seconds. All five guests reported a 45-second default. Systemd [times the running job](https://github.com/systemd/systemd/blob/v262/src/core/job.c#L1152-L1165); the console message does not give its start time. The [installed system can reprocess devices](https://github.com/systemd/systemd/blob/v262/src/core/device.c#L285-L309) that worked in the initramfs.
+
+- On boots 1 and 5 the first timeout preceded the installed udev start by 108.808 and 37.858 seconds. On boot 1 the emergency target was reached before the console reported completion of static device nodes and the hardware database. The udev service started after manual intervention. Boots 2, 4 and 5 explicitly skipped the database rebuild under `ConditionNeedsUpdate=/etc` and still failed.
+- On boots 2 and 4 udev started 14.305 and 14.100 seconds **before** the first timeout. Swap became available in that interval. All three UUID units became active too late. On boot 4, the underlying disk units entered active 24.128, 25.543 and 33.263 seconds after udev, respectively.
+
+**Ordering.** We checked the signed Fedora `systemd` and `systemd-udev` 262-3 RPMs against the isolated root, including `systemctl`, eight service files and the trigger drop-in. `systemd-udevd` follows sysusers, hardware database update and static device node preparation. The [trigger service](https://github.com/systemd/systemd/blob/v262/units/systemd-udev-trigger.service#L13-L25) orders itself after the sockets and already prioritizes block devices. It can finish before udev is ready. On boots 4 and 5 it finished at 147.950 and 246.155 seconds. This sequence alone cannot tell how long a particular rule or worker took.
+
+**Reproduction.** The new [guest timing command](../iso/README.md#compare-device-startup) queries five properties in one `systemctl show` invocation. Unit transitions can change during collection. It omits journal content and additional unit properties. We checked the real host manager (systemd 255), then used Fedora’s `systemctl` 262 with a simulated manager on a private D-Bus in an isolated Fedora root. Each case read all 18 units. Recorded node times from boots 3, 4 and 5, a simulated restart and an absent device produced the expected signed differences or `null`. An unexpected unit and a future timestamp each gave exit 1 and empty stdout. The root’s package database stayed unchanged. The new command still needs a live guest test.
+
 ### Boot report in Forma
 
 Both examples show a serial login prompt. The [third boot](#instruction-counted-disk-boot) reached it without input. The [fifth](#fifth-disk-boot) required recovery. The [host window](../iso/README.md#check-a-boot-log) keeps the earlier interruption in the heading. The dracut warning appeared on every boot. Check the VM display for a local login prompt separately.
