@@ -42,29 +42,39 @@ def show(account, record):
     return app.exec() == 0 and (recorded or record is None)
 
 
-def follow(work, read):
+def follow(work, read, *, startup=False):
     """Observe file changes only. The installer keeps running when this window closes."""
     from PySide6.QtCore import QFileSystemWatcher, QTimer
 
-    app, engine, window = open_window('Progress.qml', {'progress': read()})
+    app, engine, window = open_window('Progress.qml', {'progress': read(), 'startup': startup})
     watcher = QFileSystemWatcher(window)
-    paths = [str(work), str(work / 'install.serial.log'), str(work / 'before-install.json')]
+    paths = [str(work), str(work / 'install.serial.log')]
+    if not startup:
+        paths.append(str(work / 'before-install.json'))
     if watcher.addPaths(paths):
-        raise RuntimeError('Could not watch the reviewed installation')
+        raise RuntimeError('Could not watch the installer files')
     timer = QTimer(window)
     timer.setSingleShot(True)
     timer.setInterval(150)
+    finished = False
 
     def update():
+        nonlocal finished
         try:
             if set(watcher.files()) != set(paths[1:]) or watcher.directories() != paths[:1]:
-                raise ValueError('The reviewed log or evidence was removed')
-            window.setProperty('progress', read())
+                raise ValueError('An installer file was removed')
+            state = read()
         except (OSError, ValueError):
-            window.setProperty('progress', {'phase': 'unavailable'})
+            state = {'phase': 'unavailable'}
+        # Account entry and the later installation have their own review and
+        # monitoring requirements. Stop observing at the first summary.
+        if startup and (state.get('task') in ('summary', 'stopped') or state['phase'] == 'attention'):
+            finished = True
+            watcher.removePaths(paths)
+        window.setProperty('progress', state)
 
     def schedule():
-        if not timer.isActive():
+        if not finished and not timer.isActive():
             timer.start()
 
     timer.timeout.connect(update)

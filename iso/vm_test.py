@@ -338,22 +338,27 @@ def check_planner_records(raw, outcome=PLANNER_REVIEWED):
             'Expected one Forma disk review after media verification')
 
 
+def planner_selected(boot):
+    commands = [line.split() for line in serial_text(boot).splitlines() if b'Kernel command line: ' in line]
+    require(len(commands) == 1 and {b'inst.ksstrict', b'inst.text', b'inst.pauseatsummary'} <= set(commands[0]),
+            'Expected the Fedora text installer with a manual summary')
+    paths = [arg for arg in commands[0] if arg.startswith(b'inst.ks=')]
+    prefix = b'inst.ks=hd:LABEL=KORSI-45-X86_64:/'
+    require(paths in ([prefix + b'korsi.ks'], [prefix + b'forma.ks']), 'Unexpected Kickstart for the installer')
+    return paths[0] == prefix + b'forma.ks'
+
+
 def check_initial_summary(raw, *, with_planner):
     """Require the first unanswered page of the pinned Fedora 45 text installer."""
     boot, verified, output = raw.partition(MEDIA_VERIFIED)
-    require(verified and boot.endswith(b'\n') and output.startswith((b'\n', b'\r\n')) and MEDIA_VERIFIED not in output
+    require(verified and boot.endswith(b'\n') and output.startswith((b'\n', b'\r\n')) and raw.count(b'KORSI_MEDIA_') == 1
             and not INSTALL_ERROR.search(serial_text(raw)) and INSTALLATION_VERIFIED not in raw,
             'Expected successful media verification before the first summary')
     if with_planner:
         check_planner_records(raw)
     else:
         require(b'KORSI_PLANNER_' not in raw, 'Unexpected Forma review')
-    ks = b'forma.ks' if with_planner else b'korsi.ks'
-    commands = [line.split() for line in serial_text(boot).splitlines() if b'Kernel command line: ' in line]
-    require(len(commands) == 1 and {b'inst.ksstrict', b'inst.text', b'inst.pauseatsummary'} <= set(commands[0]),
-            'Expected the Fedora text installer with a manual summary')
-    require([arg for arg in commands[0] if arg.startswith(b'inst.ks=')] == [b'inst.ks=hd:LABEL=KORSI-45-X86_64:/' + ks],
-            'Unexpected Kickstart for the summary trial')
+    require(planner_selected(boot) == with_planner, 'Unexpected Kickstart for the summary trial')
     # Cursor movement can put the title and first numbered item next to each other.
     # Require the entire page, including its position after the review, so a later
     # refresh or a partially configured installation cannot substitute for it.
@@ -370,6 +375,45 @@ def check_initial_summary(raw, *, with_planner):
                 b'(No user will be created) Please make a selection from the above '
                 b"['b' to begin installation, 'q' to quit, 'r' to refresh]:")
     require(page == expected, 'Expected the unanswered offline summary with no destination or user configured')
+
+
+def installer_startup(work):
+    """Report only named events up to the first prompt, without interpreting later console input."""
+    limit = 1024 * 1024
+    with (work / 'install.serial.log').open('rb') as log:
+        start, prompt, _ = log.read(limit + 1).partition(b'refresh]: ')
+    require(len(start) + len(prompt) <= limit, 'No initial summary within the startup log limit')
+    if INSTALL_ERROR.search(serial_text(start)):
+        return {'phase': 'attention'}
+    # Fedora's first prompt is the only event without a terminating newline.
+    complete = start.rpartition(b'\n')[0]
+    lines = serial_text(complete).splitlines()
+    records = [line for line in complete.splitlines() if b'KORSI_MEDIA_' in line or b'KORSI_PLANNER_' in line]
+    if b'Kernel command line: ' not in complete:
+        require(not records and not prompt, 'Missing the installer kernel command line')
+        return {'phase': 'startup', 'task': 'waiting'}
+    planner = planner_selected(complete)
+    if prompt:
+        check_initial_summary(start + prompt, with_planner=planner)
+        task = 'summary'
+    elif records:
+        stages = {(MEDIA_VERIFIED,): 'media'}
+        if planner:
+            stages.update({(MEDIA_VERIFIED, PLANNER_STARTED): 'planner',
+                           (MEDIA_VERIFIED, PLANNER_STARTED, PLANNER_REVIEWED): 'reviewed',
+                           (MEDIA_VERIFIED, PLANNER_STARTED, PLANNER_STOPPED): 'stopped'})
+        require(tuple(records) in stages, 'Unexpected installer startup messages')
+        task = stages[tuple(records)]
+    elif any(re.fullmatch(rb'\d\d:\d\d:\d\d Running pre-installation scripts', line) for line in lines):
+        task = 'checks'
+    elif b'anaconda 45.30-1.fc45 for Fedora 45 started.' in lines:
+        task = 'anaconda'
+    elif b'Welcome to Fedora Linux 45 (Forty Five)!' in lines:
+        task = 'fedora'
+    else:
+        task = 'linux'
+    require(INSTALLATION_VERIFIED not in start, 'Unexpected installation result before the first summary')
+    return {'phase': 'startup', 'task': task}
 
 
 def review_installation(raw, *, with_planner=False):
@@ -855,9 +899,11 @@ def main():
     report.add_argument('log', type=Path, help='the boot serial log printed by the harness')
     review = actions.add_parser('check-writes', help='check writes before confirming installation')
     review.add_argument('--forma', action='store_true', help='review the VM plan in a bilingual Qt window')
+    startup = actions.add_parser('startup', help='read installer startup through the first Anaconda prompt')
+    startup.add_argument('--forma', action='store_true', help='follow startup in a read-only Qt window')
     progress = actions.add_parser('progress', help='read the latest stage of a confirmed installation')
     progress.add_argument('--forma', action='store_true', help='follow progress in a read-only Qt window')
-    for action in (install, altered, menu, demo, shot, boot, review, progress,
+    for action in (install, altered, menu, demo, shot, boot, review, startup, progress,
                    actions.add_parser('attach', help='open the serial port of the running test guest')):
         action.add_argument('work', type=Path)
     args = parser.parse_args()
@@ -887,15 +933,17 @@ def main():
         return attach(work)
     if args.action == 'screenshot':
         return screenshot(work, args.file)
-    if args.action == 'progress':
+    if args.action in ('startup', 'progress'):
+        starting = args.action == 'startup'
+        reader = installer_startup if starting else installation_progress
         try:
             if args.forma:
                 from review import follow
-                return follow(work, lambda: installation_progress(work))
-            print(json.dumps(installation_progress(work), sort_keys=True))
+                return follow(work, lambda: reader(work), startup=starting)
+            print(json.dumps(reader(work), sort_keys=True))
             return
         except (OSError, ValueError, ImportError, RuntimeError) as error:
-            parser.exit(1, f'Cannot read installation progress: {error}\n')
+            parser.exit(1, f'Cannot read installation {args.action}: {error}\n')
     if args.action == 'check-writes':
         try:
             return check_before_confirmation(work, forma=args.forma)

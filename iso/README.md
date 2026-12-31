@@ -50,7 +50,9 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در صفحهٔ انتخاب دیسک، برای [آزمایش صفحه‌کلید](#test-typing-in-forma) کلیدهای **Ctrl+K** را بزنید. با چیدمان فعلی، `سلام` یا `Aa1!` را در کادر بنویسید. **هرگز گذرواژه وارد نکنید.** این آزمایش فقط ورودی همین پنجره را بررسی می‌کند. **Ctrl+L** زبان راهنما را عوض می‌کند و چیدمان صفحه‌کلید و ورودی کنسول سریال را تغییر نمی‌دهد. با **Backspace** از نو شروع کنید یا با **Esc** به دیسک‌ها برگردید.
 
-در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. با **Ctrl+L** زبان را تغییر دهید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
+برای دیدن [مراحل راه‌اندازی نصب‌کننده](#follow-installer-startup)، پس از ساخته شدن گزارش، روی میزبان دستور `python3 -B iso/vm_test.py startup --forma "$work"` را با پایتون مجهز به PySide6 اجرا کنید. **Ctrl+L** زبان را عوض می‌کند. پنجره تا نخستین صفحهٔ خلاصه یا توقف بازبینی، آخرین مرحلهٔ ثبت‌شده را نشان می‌دهد. بستن آن اثری بر ماشین مجازی ندارد. هنگام راه‌اندازی در کنسول سریال چیزی ننویسید.
+
+در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. **نخستین آزمون این گزینه پس از بررسی رسانه متوقف شد.** اگر پنجره باز نشد و پیام `KORSI_PLANNER_STOPPED` را دیدید، آزمایش را ادامه ندهید. برای نصب متنی از ماشین مجازی تازه استفاده کنید. **لغو** آزمایش را متوقف می‌کند. با **پایان بازبینی** هیچ تنظیمی اعمال نمی‌شود. با گزینهٔ `--stop-after-review` ماشین مجازی در همین مرحله متوقف می‌شود.
 
 برای [آزمون بازگشت به آناکوندا](#stop-at-the-first-summary)، به‌جای آن از `--stop-at-summary` استفاده کنید. **در کنسول سریال هیچ کلیدی نزنید.** آزمون در نخستین صفحهٔ خلاصه، پیش از انتخاب مقصد و ساخت حساب، متوقف می‌شود و میزبان هر دو دیسک را بررسی می‌کند. برای نصب کامل، آزمایش تازه‌ای را بدون این دو گزینه آغاز کنید و انتخاب دیسک و ساخت حساب را در آناکوندا انجام دهید.
 
@@ -168,7 +170,9 @@ This checks only what the Forma window receives. **Ctrl+L** switches the instruc
 
 ### Review disks inside the guest
 
-**Experimental, for the two disposable VM disks only.** This path still needs a booted guest test. Add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
+**Experimental, for the two disposable VM disks only.** The [first booted trial](../docs/testing.md#first-live-forma-trial) stopped after media verification, before we could interact with Forma. Use the standard serial entry on new disks for the text installation.
+
+To test the review, add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
 
 [![The optional Forma entry selected on the UEFI menu](../docs/images/boot-planner.webp)](../docs/images/boot-planner.webp)
 
@@ -181,7 +185,7 @@ python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
   --stop-after-review "$media" build/korsi-disk-review
 ```
 
-1. The harness selects the extra row only after seeing it gain focus. Wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. Fedora’s session helper starts GNOME Kiosk on virtual console 6 as `install-user`. Use the VM display for this step. **Ctrl+L** changes language.
+1. The harness selects the extra row only after seeing it gain focus. [Follow startup](#follow-installer-startup) or wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. The second message means the script requested a session on virtual console 6 as `install-user`. Wait for the actual Forma window on the VM display. **Ctrl+L** changes language.
 2. Select the 20 GiB test disk, choose **View layout** and review the excluded disk. **Finish review** asks the planner to check the disks again. It sends no storage settings or account details to Anaconda. **Cancel** or closing the window ends the trial. `KORSI_PLANNER_STOPPED` can also mean that the session failed. Check the serial output and the guest journal if available.
 3. With `--stop-after-review`, the harness stops QEMU on the review result, checks ten write and discard counters and compares both disk hashes. Only a completed review can pass. Cancellation or failure exits unsuccessfully. This command never produces `install.passed`.
 
@@ -370,7 +374,7 @@ work=build/korsi-install
 python3 -B iso/vm_test.py install "$media" "$work"
 ```
 
-In a second local terminal, attach to the serial console once the harness prints the socket instructions. Press **Ctrl+]** to detach. The serial log keeps the output from before you attached.
+In a second local terminal, attach to the serial console once the harness prints the socket instructions. Press **Ctrl+]** to detach. The serial log keeps the output from before you attached. You can also [follow startup on the host](#follow-installer-startup) while waiting for the first summary.
 
 ```sh
 python3 -B iso/vm_test.py attach "$work"
@@ -384,6 +388,24 @@ python3 -B iso/vm_test.py attach "$work"
 `check-writes` checks the last disk, space, scheme and user choices in the pinned English text installer. It compares the administrator name with the summary, checks the local source, the two disk images and read-only ISO, and records ten zero write and discard counters plus the serial log length and SHA-256 in `before-install.json`. After shutdown, the harness matches that part of the log and requires **b** followed by installation progress. Changing the summary invalidates the test. A different language or terminal layout can also fail the check.
 
 This check only validates the lab run. It cannot prevent someone at the console from pressing **b**. Use disposable virtual disks and a temporary password. Keep the work directory and logs private.
+
+### Follow installer startup
+
+Once `install.serial.log` exists, use the work directory of the running trial in a separate host terminal. The first command prints the latest startup step as JSON. The second opens a read-only [PySide6](../README.md#run-the-preview) window. Neither connects to the guest or needs a disk review file.
+
+```sh
+python3 -B iso/vm_test.py startup "$work"
+.venv/bin/python -B iso/vm_test.py startup --forma "$work"
+```
+
+| Checking the ISO · بررسی رسانه | First summary · نخستین صفحهٔ خلاصه |
+| :---: | :---: |
+| [![Checking local files and RPM signatures](../docs/images/install-startup-en.webp)](../docs/images/install-startup-en.webp) | [![The first prompt still needs a disk and an account](../docs/images/install-summary-en.webp)](../docs/images/install-summary-en.webp) |
+| [![بررسی فایل‌ها و امضای بسته‌ها](../docs/images/install-startup-fa.webp)](../docs/images/install-startup-fa.webp) | [![مقصد نصب و حساب محلی هنوز مشخص نشده‌اند](../docs/images/install-summary-fa.webp)](../docs/images/install-summary-fa.webp) |
+
+**Ctrl+L** switches language. **Page Up / Down** scrolls. **Esc** closes only the window. A step can remain on screen for several minutes under software emulation. The window shows the last message it recognized, even if the VM has since stopped. It ends at the first summary, a stopped review or an installer error. Reopening it on a completed installation still shows the first summary.
+
+Leave the serial console untouched in short trials. For a full installation, [choose the disk and account in Anaconda and check for writes](#test-installation-on-disposable-disks). The startup view cannot approve a selection, verify disk preservation or report installation success. [Startup tests](../docs/testing.md#installer-startup)
 
 ### Follow installation progress
 

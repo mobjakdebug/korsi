@@ -26,6 +26,45 @@ TestCase {
         verify(!!item, name)
         return item
     }
+    function test_startup_explains_the_wait_and_never_shows_an_installation_verdict() {
+        view.width = 380; view.height = 350
+        view.progress = {phase: "startup", task: "waiting"}
+        view.startup = true
+        const startup = part("startup").item
+        const title = findChild(startup, "startup-heading")
+        const detail = findChild(startup, "startup-detail")
+        const consoleNote = findChild(startup, "startup-console")
+        const pane = part("content")
+        verify(startup && title && detail && consoleNote)
+        for (const fa of [false, true]) {
+            view.fa = fa
+            const headings = []
+            for (const task of ["waiting", "linux", "fedora", "anaconda", "checks", "media", "planner", "reviewed", "stopped", "summary"]) {
+                view.progress = {phase: "startup", task: task}
+                verify(waitForPolish(view))
+                verify(!headings.includes(title.text), title.text)
+                headings.push(title.text)
+                compare(view.warning, task === "stopped")
+                for (const label of [title, detail, consoleNote]) {
+                    verify(!!label.text && !label.truncated)
+                    compare(/[\u0600-\u06ff]/.test(label.text), fa)
+                    tryCompare(label, "effectiveHorizontalAlignment", fa ? Text.AlignRight : Text.AlignLeft)
+                }
+                verify(!part("bar").visible && !part("guide").active && !part("heading").visible)
+            }
+            verify(consoleNote.text.includes(fa ? "آزمون کوتاه" : "short trials"))
+            const pages = Math.ceil(pane.contentHeight / (pane.height * 0.8))
+            for (let i = 0; i < pages; ++i) pane.pageScroll(1)
+            verify(consoleNote.mapToItem(pane, 0, consoleNote.height).y <= pane.height + 1)
+            for (let i = 0; i < pages; ++i) pane.pageScroll(-1)
+            for (const phase of ["attention", "unavailable"]) {
+                view.progress = {phase: phase}
+                verify(view.warning && !headings.includes(title.text))
+            }
+            view.progress = {phase: "passed"}
+            verify(!view.showGuide && !part("guide").active && !part("heading").visible)
+        }
+    }
     function test_only_installation_uses_the_bar_and_last_package_is_not_success() {
         const bar = part("bar")
         for (const phase of ["preparing", "storage", "reading"]) {

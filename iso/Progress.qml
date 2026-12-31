@@ -7,17 +7,19 @@ Window {
     id: root
     required property var progress
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
+    property bool startup: false
     readonly property string phase: progress.phase || "unavailable"
-    readonly property bool standaloneGuide: phase === "guide"
-    readonly property bool showGuide: standaloneGuide || phase === "passed"
+    readonly property bool standaloneGuide: !startup && phase === "guide"
+    readonly property bool showGuide: standaloneGuide || (!startup && phase === "passed")
     readonly property bool compact: width < 560 || height < 480
     readonly property int pad: compact ? 16 : 30
-    readonly property bool warning: phase === "unavailable" || phase === "attention"
-    readonly property bool packages: phase === "installing" && progress.total > 0
+    readonly property bool warning: phase === "unavailable" || phase === "attention" || (startup && progress.task === "stopped")
+    readonly property bool packages: !startup && phase === "installing" && progress.total > 0
     function tr(en: string, persian: string): string { return fa ? persian : en }
     function number(n: int): string { return n.toLocaleString(Qt.locale(fa ? "fa_IR" : "en_US"), "f", 0) }
-    title: standaloneGuide ? tr("Korsi · First login", "کرسی · نخستین ورود")
-                           : tr("Korsi · Installation progress", "کرسی · روند نصب")
+    title: startup ? tr("Korsi · Installer startup", "کرسی · راه‌اندازی نصب‌کننده")
+        : standaloneGuide ? tr("Korsi · First login", "کرسی · نخستین ورود")
+                          : tr("Korsi · Installation progress", "کرسی · روند نصب")
     color: F.Style.bg
     minimumWidth: 380; minimumHeight: 350
     width: Math.max(minimumWidth, Math.min(720, Screen.width - 48))
@@ -49,8 +51,17 @@ Window {
             objectName: "progress-content"
             anchors { left: parent.left; right: parent.right; top: banner.bottom; bottom: footer.top }
             inset: root.pad; bottomInset: 12; spacing: root.compact || root.showGuide ? 12 : 18
+            Loader {
+                objectName: "progress-startup"
+                width: parent.width; active: root.startup; visible: active
+                sourceComponent: InstallStartup {
+                    fa: root.fa; compact: root.compact
+                    task: root.phase === "startup" ? root.progress.task : "error"
+                }
+            }
             Copy {
                 objectName: "progress-heading"
+                visible: !root.startup
                 Accessible.role: Accessible.Heading
                 color: root.warning ? F.Style.danger : F.Style.text
                 size: root.compact ? 22 : 27; weight: Font.DemiBold
@@ -118,12 +129,13 @@ Window {
             }
             Copy {
                 objectName: "progress-configuring"
-                visible: root.phase === "configuring" && !!root.progress.package
+                visible: !root.startup && root.phase === "configuring" && !!root.progress.package
                 text: visible ? "\u2066" + root.progress.package + "\u2069" : ""
                 color: F.Style.text; font.family: F.Style.mono; size: 14; wrapMode: Text.WrapAnywhere
             }
             Copy {
                 objectName: "progress-note"
+                visible: !root.startup
                 text: root.warning ? root.tr("Check the VM and host terminal for details. This window cannot resume or stop installation.",
                                              "جزئیات را در ماشین مجازی و پایانهٔ میزبان ببینید. از این پنجره نمی‌توان نصب را ادامه داد یا متوقف کرد.")
                     : root.standaloneGuide ? root.tr("After the checks pass and the VM shuts down, remove the ISO and boot from disk.",
@@ -158,7 +170,9 @@ Window {
             Copy {
                 anchors { left: parent.left; leftMargin: root.pad; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 size: 13
-                text: root.showGuide ? root.tr("Page Up / Down to scroll. These steps work offline.",
+                text: root.startup ? root.tr("Last recorded step. Closing this window leaves the VM alone.",
+                                            "آخرین مرحلهٔ ثبت‌شده. بستن پنجره اثری بر ماشین مجازی ندارد.")
+                    : root.showGuide ? root.tr("Page Up / Down to scroll. These steps work offline.",
                                                "با \u2066Page Up / Down\u2069 پیمایش کنید. این مراحل آفلاین‌اند.")
                                      : root.tr("Closing this window does not stop the VM.", "بستن این پنجره اثری بر ماشین مجازی ندارد.")
             }

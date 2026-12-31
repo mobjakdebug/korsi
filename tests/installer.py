@@ -1990,6 +1990,77 @@ systemctl() {
         self.assertFalse((self.work / 'install.passed').exists())
         self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
 
+    def test_startup_only_reports_observed_steps_through_the_first_summary(self):
+        log = self.work / 'install.serial.log'
+        for planner in (False, True):
+            boot, rest = initial_summary(planner).split(installer.MEDIA_VERIFIED)
+            start = b'anaconda 45.30-1.fc45 for Fedora 45 started.\r\n'
+            scripts = b'15:52:39 Running pre-installation scripts\r\n'
+            raw = b'firmware\r\n'
+
+            def expect(task):
+                log.write_bytes(raw)
+                self.assertEqual(installer.installer_startup(self.work), {'phase': 'startup', 'task': task})
+
+            expect('waiting')
+            raw += boot
+            expect('linux')
+            raw += b'Welcome to \x1b[0;34mFedora Linux 45 (Forty Five)\x1b[0m!\r\r\n'
+            expect('fedora')
+            raw += start[:-1]
+            expect('fedora')
+            raw += b'\nprivate details\n' + scripts
+            expect('checks')
+            raw += installer.MEDIA_VERIFIED
+            expect('checks')
+            raw += b'\n'
+            expect('media')
+            if planner:
+                raw += installer.PLANNER_STARTED + b'\n'
+                expect('planner')
+                raw += installer.PLANNER_REVIEWED + b'\n'
+                expect('reviewed')
+            raw += rest[rest.index(PAGE):].split(b'refresh]: ')[0] + b'refresh]:'
+            expect('reviewed' if planner else 'media')
+            raw += b' '
+            expect('summary')
+            raw += b'5\r\n' + install_summary() + PROGRESS + POST_LINE + b'private data\n'
+            (self.work / 'install.passed').touch()
+            expect('summary')
+            self.assertFalse((self.work / installer.PRECONFIRMATION).exists())
+
+    def test_startup_stops_on_errors_and_rejects_unexpected_records(self):
+        log = self.work / 'install.serial.log'
+        raw = initial_summary(True)
+        boot = raw.partition(installer.MEDIA_VERIFIED)[0]
+        for failure in [installer.MEDIA_REJECTED, b'Kernel panic', b'Traceback (most recent call last)']:
+            log.write_bytes(boot + failure + b' private log\r\n')
+            self.assertEqual(installer.installer_startup(self.work), {'phase': 'attention'})
+        log.write_bytes(raw.split(installer.PLANNER_REVIEWED)[0] + installer.PLANNER_STOPPED + b'\r\n')
+        self.assertEqual(installer.installer_startup(self.work), {'phase': 'startup', 'task': 'stopped'})
+        for bad in [raw.replace(b'/forma.ks', b'/unknown.ks'), raw.replace(b'/forma.ks', b'/korsi.ks'),
+                    raw.replace(installer.PLANNER_STARTED + b'\n', b''), raw.replace(b'Kickstart insufficient', b'X'),
+                    raw.replace(installer.MEDIA_VERIFIED, b'KORSI_MEDIA_UNKNOWN\n' + installer.MEDIA_VERIFIED),
+                    raw.replace(installer.PLANNER_REVIEWED, installer.PLANNER_STOPPED),
+                    boot + installer.MEDIA_VERIFIED + b'\n' + installer.MEDIA_VERIFIED + b'\n',
+                    boot + installer.PLANNER_STARTED + b'\n', boot + b'KORSI_MEDIA_VERIFIED_extra\n',
+                    raw.split(installer.PLANNER_REVIEWED)[0] + b'KORSI_PLANNER_UNKNOWN\n',
+                    boot + b'x' * (1024 * 1024), boot + POST_LINE]:
+            log.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                installer.installer_startup(self.work)
+
+    def test_startup_cli_is_read_only_and_never_prints_private_log_lines(self):
+        log = self.work / 'install.serial.log'
+        raw = initial_summary(False).split(installer.MEDIA_VERIFIED)[0] + b'private user name\r\n'
+        log.write_bytes(raw + b'anaconda 45.30-1.fc45 for Fedora 45 started.\r\n')
+        with patch('sys.argv', ['vm_test.py', 'startup', str(self.work)]), patch('sys.stdout', new=StringIO()) as out, \
+                patch.object(installer, 'console', side_effect=AssertionError('Unexpected VM connection')):
+            installer.main()
+        self.assertEqual(json.loads(out.getvalue()), {'phase': 'startup', 'task': 'anaconda'})
+        self.assertEqual(list(self.work.iterdir()), [log])
+        self.assertTrue(log.read_bytes().startswith(raw))
+
     def test_initial_summary_requires_one_unanswered_offline_page_after_the_expected_review(self):
         for planner in (False, True):
             raw = initial_summary(planner)
@@ -1999,7 +2070,8 @@ systemctl() {
                 installer.check_initial_summary(raw, with_planner=not planner)
             for old, new in [(b'inst.ks=', b'inst.ks=other inst.ks='), (b'Kernel command line:', b'Output:'),
                              (b'inst.pauseatsummary', b''), (b'inst.text', b'inst.cmdline'), (b'inst.ksstrict', b''),
-                             (b'KORSI_MEDIA_VERIFIED', b'KORSI_MEDIA_VERIFIED_extra'),
+                              (b'KORSI_MEDIA_VERIFIED', b'KORSI_MEDIA_VERIFIED_extra'),
+                              (b'KORSI_MEDIA_VERIFIED', b'KORSI_MEDIA_UNKNOWN\nKORSI_MEDIA_VERIFIED'),
                              (b'file:///run/install/repo', b'https://example.org'),
                              (b'Korsi on Fedora 45', b'Pending'), (b'[!] Installation', b'[x] Installation'),
                              (b'Kickstart insufficient', b'Automatic partitioning selected'),

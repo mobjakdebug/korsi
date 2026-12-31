@@ -644,6 +644,14 @@ The [summary trial](../iso/README.md#stop-at-the-first-summary) checks the first
 
 **Forma simulation.** We combined the [new image’s](#updated-planner-image) actual kernel command line with the planner script’s success messages and the original text screen. The combined record passed. Replacing the result with cancellation or moving the review after the summary failed. Tests with simulated QEMU replies covered split output, timeout, late input during shutdown, an unexpected ISO, writes and changes to either disk. This validates the host checks. It leaves the live handoff open.
 
+### Installer startup
+
+The [startup window](../iso/README.md#follow-installer-startup) follows the pinned English serial installer. We replayed the untouched installation log one event at a time. The Linux command line, Fedora banner, Anaconda start, pre-installation scripts and media verification first appeared as complete messages at bytes 13,638, 67,919, 114,447, 114,850 and 114,871. Withholding each newline kept the previous stage. The [first prompt](#first-anaconda-summary) became visible at byte 116,015, including the trailing space. Later account entry, package installation and shutdown left that result unchanged.
+
+The [first live Forma trial](#first-live-forma-trial) supplied a different trace. The last four transitions were `checks`, `media`, `planner` and `stopped` at bytes 113,465, 113,486, 113,508 and 113,606. We checked the incomplete and complete records. A successful review was simulated. The observer checks the Kickstart path and expected order of review messages. Unknown paths, unexpected review records, a malformed summary or a missing first prompt beyond the 1 MiB limit fail. Errors such as a rejected ISO produce `attention`. Output contains no raw log lines.
+
+We appended all six text trial events to a temporary log twice. The Qt window followed the file, then removed the file and directory watches at the summary. Neither run connected to the VM, recorded a review or created a pass file. All four 720 × 520 captures of the media checks and summary repeated exactly, including the lossless WebP files. Tests also exercised the 380 × 350 window, scrolling and mirrored text. Disconnected Fedora ran all three Qt suites at 100%, 125%, 150% and 200% scale.
+
 ### Installation progress
 
 We replayed the first 165,897 bytes of the offline trial with the matching review reconstructed above. All 340 numbered installation messages were consecutive, each named a distinct package from `packages.txt`, and each reported a total of 494. The [English](images/install-progress-en.webp) and [Persian](images/install-progress-fa.webp) screenshots show that replay at `selinux-policy-targeted.noarch` on Qt 6.9.3. The original trial started with the older harness; its counters-only file stayed untouched.
@@ -731,6 +739,31 @@ The complete builds with umasks `077` and `022` added [keyboard testing](#typing
 From that stream we recovered both Kickstarts, the planner, keys, repository metadata, package list and `rpmkeys`. The disconnected F45 parser found a locked root, US console, enabled tty1, disabled `dnf-makecache.timer` and no preset user or storage choices in either file. All scripts passed `bash -n`. As in the previous [runtime check](#installer-runtime-planner), we ran the verification section with the matching RPMs in a temporary read-only directory. All 494 RPMs passed. Adding a newline to `InstallKeyboard.qml` in a separate test caused exactly one checksum failure before any RPM checks. This test omits the initial ISO mount check, real login session and installation.
 
 **Booting with limited host space.** The lab reused matching extents from the retained read-only dev.3 image. The first comparison detected different bytes in the two locally signed Korsi packages. We stored those separately with the other changed regions. The extra files and mapping totaled 34,184,890 bytes. We read the entire image through a private read-only QEMU storage daemon export, checked its size and SHA-256 against both builds and confirmed the EFI boot entry and 569 files with `xorriso`. QEMU attached it as a read-only CD with fresh disposable disks. All ten disk counters were zero at the first check. The new entry reached Linux with `/forma.ks`, `inst.ksstrict`, `inst.text` and `inst.pauseatsummary` on the kernel command line.
+
+### First live Forma trial
+
+**30 December 2026 · launch failed.** The [revised ISO](#updated-planner-image) ran on two new virtual disks with no network, 2,304 MiB of guest RAM, GTK, VirGL and two virtual CPUs sharing one instruction-counted TCG worker. The harness selected the Forma entry and requested `--stop-after-review`. Host times in UTC:
+
+| Time | Observed event |
+| --- | --- |
+| 23:24:10 | Started the trial after reading back the ISO |
+| 23:26:04 | Linux command line selected `forma.ks` |
+| 23:32:56 | Fedora banner |
+| 23:50:46 | Anaconda started its pre-installation scripts |
+| 23:52:17 | `KORSI_MEDIA_VERIFIED` |
+| 23:52:22 | `KORSI_PLANNER_STARTED` |
+| 23:53:11 | Host finished after `KORSI_PLANNER_STOPPED` |
+
+We sent no input after the boot menu. Both 640 × 480 captures after the start marker showed the same startup messages. No interactive review was observed. The serial log contains no cause, successful review or Anaconda summary. The script prints `STARTED` before running Fedora’s session helper. Its child output goes to the guest journal, which was lost when the trial ended. The cause remains open. This run cannot count as a cancellation or a test of the graphical handoff.
+
+**Disk checks passed.** Both sets of five QEMU counters were zero at preflight, at the start marker and when the trial stopped. After QEMU exited we reacquired the lock. Both SHA-256 values matched preflight. `qemu-img check` found no errors and `qemu-img map` showed one unallocated, zero-filled extent covering the entire 20 GiB target. Neither `before-install.json` nor `install.passed` existed. The host returned failure as required.
+
+| Record | SHA-256 |
+| --- | --- |
+| Serial through the start marker, 113,508 bytes | `96708ff69049acbd14d77bedbaa49ea2222a596af7b58a849302bbc3d5ec1c66` |
+| Complete serial log, 113,693 bytes | `de27848fc66bc749e503c6a0f3a8e9e8129608952a725aaf44bb1f58c0c29a25` |
+| Empty target image | `693313d3d5af9d7c4b7f145b141bb3342d439bfa1a445b5ffd1f1cdef5716476` |
+| Preservation disk | `de43087e867c1aecb36bff4868ee56e7e45adc27335b78cdb53089862bc8a759` |
 
 ### First login guide
 

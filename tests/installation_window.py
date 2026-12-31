@@ -10,13 +10,13 @@ import tempfile
 from unittest.mock import patch
 
 os.environ.update(QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', LC_ALL='C.UTF-8')
-from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtCore import QFileSystemWatcher, QObject, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from installer import PROGRESS, counters, install_drives, install_summary, installer, qemu_stats
+from installer import PROGRESS, counters, initial_summary, install_drives, install_summary, installer, qemu_stats
 import review
 
 
@@ -54,7 +54,7 @@ def exercise(mode, work):
                 assert window.findChild(QObject, 'progress-content').property('contentY') > 0
                 QTest.keyClick(window, Qt.Key_W, Qt.ControlModifier)
                 return
-            if mode == 'progress':
+            if mode in ('startup', 'progress'):
                 def expect(phase):
                     if window.property('phase') != phase:
                         assert QSignalSpy(window.phaseChanged).wait(2500), window.property('phase')
@@ -63,6 +63,28 @@ def exercise(mode, work):
                 def append(data):
                     with log.open('ab') as stream:
                         stream.write(data)
+
+                if mode == 'startup':
+                    assert window.property('startup') and window.title() == 'Korsi · Installer startup'
+                    expect('startup')
+                    page = window.findChild(QObject, 'progress-startup').property('item')
+                    assert page.property('task') == 'linux' and not proof.exists()
+                    watcher = window.findChild(QFileSystemWatcher)
+                    assert watcher.files() == [str(log)]
+                    window.resize(380, 350)
+                    QTest.keyClick(window, Qt.Key_L, Qt.ControlModifier)
+                    assert 'راه‌اندازی' in window.title()
+                    append(installer.MEDIA_VERIFIED + b'\n' + installer.PLANNER_STARTED + b'\n')
+                    assert QSignalSpy(window.progressChanged).wait(2500)
+                    assert page.property('task') == 'planner'
+                    assert 'فورما' in window.findChild(QObject, 'startup-heading').property('text')
+                    append(initial_summary(True).split(installer.PLANNER_STARTED + b'\n')[1])
+                    assert QSignalSpy(window.progressChanged).wait(2500)
+                    assert page.property('task') == 'summary' and not window.property('showGuide')
+                    assert not watcher.files() and not watcher.directories()
+                    assert not window.findChild(QObject, 'progress-bar').isVisible()
+                    QTest.keyClick(window, Qt.Key_Escape)
+                    return
 
                 expect('preparing')
                 assert window.activeFocusItem().objectName() == 'progress-close'
@@ -165,6 +187,14 @@ def exercise(mode, work):
             assert not probes and not proof.exists() and log.read_bytes() == raw
             print('Installation window: offline guide passed')
             return
+        if mode == 'startup':
+            log.write_bytes(initial_summary(True).split(installer.MEDIA_VERIFIED)[0])
+            with patch('sys.argv', ['vm_test.py', 'startup', '--forma', str(work)]):
+                installer.main()
+            assert not probes and not proof.exists() and log.read_bytes() == initial_summary(True)
+            assert not (work / 'install.passed').exists()
+            print('Installation window: startup passed')
+            return
         if mode == 'progress':
             record = json.dumps({'disks': counters(), 'serial_bytes': len(raw),
                                  'serial_sha256': hashlib.sha256(raw).hexdigest()})
@@ -194,7 +224,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept', 'progress', 'guide'):
+        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'progress', 'guide'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

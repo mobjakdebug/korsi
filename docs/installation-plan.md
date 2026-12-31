@@ -34,6 +34,8 @@ After each step, record the check, its limits and what it changes in the plan. K
 - [x] 5g.3. Add a read-only check for the running tty1 service and DNF timer. Keep it optional for the original VM. Reject mismatched services. Test the new policy after a fresh installation in 5g.
 - [x] 5g.4. Require the measured `/home` mount and Btrfs subvolumes during first-boot verification. Test a missing mount, a wrong subvolume and the installed layout. Keep the standalone storage measurement flexible.
 - [x] 5g.5. Add a trial that stops at the first Anaconda summary. Check the original serial capture and simulate Forma outcomes, disk counters and both hashes before the live handoff.
+- [x] 5g.6. Explain the wait before disk selection. Follow the Fedora startup log through the first summary in English and Persian, including the optional Forma step. Show only known stages. Keep this read-only view separate from approval, installation progress and disk checks.
+- [ ] 5g.7. Diagnose the failed live review. Check the real virtual disk properties, keep a small failure report before the guest exits, and repeat the relevant checks without sending private logs to the console.
 - [ ] 5g. Repeat installation from newly built media. Confirm that the local console and desktop work without starting services manually. Verify the DNF timer stays disabled. Check the optional Forma path separately.
 - [ ] 6. Run the relevant suites, check illustrated documentation and verify the published source commit. Revisit the remaining release conditions.
 
@@ -264,3 +266,19 @@ The newer Parch [keyboard UI](https://github.com/parchlinux/parch-installer/blob
 **Checked.** GitHub `main` matched `7d2c0c772f9f`. Its 584-entry source archive reproduced three times, and the wider checks passed (170 Python, 38 Rust, 165 Qt). The [new boot control](testing.md#checking-tcg-threads) changed one QEMU argument. Reports from all four earlier boots stayed identical. Both menus, 118 Python tests, 23 Qt checks, six windows and the full package replay passed in 19 seconds. Disconnected Fedora repeated the Python suite and all three Qt suites at four scales.
 
 **Plan review.** Run the fifth boot only after the Forma guest releases the lab. Verify QEMU’s paused state and worker count, keep the 45-second device timeout and record the first prompt before any recovery. Compare the journal and actual mounts even if serial omits messages. The original guest still uses the earlier DNF timer policy.
+
+## 5g.2. First attempt on the live image
+
+**Checked.** GitHub `main` matched `2a75b059d8d3`. Its 584-file source archive reproduced three times. The [first live trial](testing.md#first-live-forma-trial) reached Anaconda, verified the media and then stopped during the Forma step. We had sent no input after the menu. All ten counters were zero. Independent checks after exit confirmed both original disk hashes, no allocated target data and no installation evidence.
+
+**Plan review.** Keep 5g.2 open. Neither cancellation nor acceptance was exercised. The start marker only proves the script reached the session request. Capture a limited diagnostic before the next guest exits, and compare the real virtual disks with the fixtures. Use new disks for each trial. The standard serial installation remains available separately.
+
+## 5g.6. Explain the wait before disk selection
+
+**Research.** Parch’s Rust installer handles [phase, log and completion events separately](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/src/window.rs#L1160-L1195), with [Persian messages](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/locales/fa-IR.ftl#L259-L275) and a [copy-log control](https://github.com/parchlinux/parch-installer/blob/f280daa2dedf6995a6c4d235a6993c6431d84830/crates/ui/src/pages/install.rs#L222-L234). [Anaconda 45.30](https://github.com/rhinstaller/anaconda/blob/9be834bf2500afddedee3f8f4b3496a474241c32/pyanaconda/kickstart.py#L350-L359) announces pre-installation scripts before our media checks. Our first review spent nearly 27 host minutes reaching that point under software emulation. Report the last known step and leave raw console contents private.
+
+**Checked.** The [read-only host view](../iso/README.md#follow-installer-startup) followed the [original text trial and actual failed Forma trace](testing.md#installer-startup). Repeated English and Persian captures matched pixel for pixel. The previous summary verifier and its refactor agreed on all twelve text and simulated handoff cases. Both menus, 121 Python tests, 24 Qt checks, seven window cases and the 494-package replay passed in 19.5 seconds. Disconnected Fedora repeated the Python tests and Qt checks at four scales.
+
+**Rechecked.** A synthetic unknown media message alongside a valid verification line initially failed only while the summary was incomplete. Once the prompt appeared, both summary paths accepted the extra message. Added three failing cases and required exactly one media message through the first prompt. The original and simulated handoff screens still pass.
+
+**Plan review.** Keep the startup view optional. It cannot tell why a session stopped. Check the failure before repeating the slow graphical trial. Keep the accepted-review branch labeled as simulated until we reach it on a booted image.
