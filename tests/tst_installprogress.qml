@@ -32,6 +32,28 @@ TestCase {
         verify(!!item, name)
         return item
     }
+    function test_wide_stage_survives_resize_and_language_switch() {
+        view.progress = {phase: "installing", current: 23, total: 494, package: "test.x86_64"}
+        const pane = part("content")
+        const art = findChild(view.contentItem, "install-art")
+        for (const [w, h] of [[1280, 800], [380, 350], [1024, 768], [1920, 1080]]) {
+            view.width = w; view.height = h
+            for (const lang of [false, true]) {
+                view.fa = lang
+                verify(waitForPolish(view))
+                compare(part("bar").value, 23)
+                verify(part("close").visible && !part("count").truncated)
+                if (w < 900) {
+                    compare(art.width, w)
+                } else {
+                    compare(art.height, h)
+                    verify(lang ? art.x >= pane.x + pane.width : art.x + art.width <= pane.x)
+                    verify(pane.contentHeight <= pane.height && part("bar").width > 540)
+                    verify(part("heading").size >= 30)
+                }
+            }
+        }
+    }
     function test_boot_snapshot_keeps_the_interruption_even_after_login() {
         const report = bootData({emergency: true, device_timeouts: 4, dependency_failures: 9,
                                  audit_start_failures: 1, login_prompt: true, dracut_generator_error: true})

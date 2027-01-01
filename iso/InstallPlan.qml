@@ -3,50 +3,54 @@ import QtQuick
 import "../forma" as F
 
 // A read-only draft. The caller rechecks the lab devices after the window closes.
-FocusScope {
+HostShortcuts {
     id: root
     required property bool sample
     property bool consoleSession: false
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
-    property bool layout: false
-    property bool testingKeys: false
+    enum Page { Welcome, Disks, Keyboard, Layout }
+    property int page: InstallPlan.Welcome
+    readonly property bool welcome: page === InstallPlan.Welcome
+    readonly property bool picking: page === InstallPlan.Disks
+    readonly property bool testingKeys: page === InstallPlan.Keyboard
+    readonly property bool layout: page === InstallPlan.Layout
     // The installer VM can start at 640 × 480. Show the excluded disk before selection.
     readonly property bool compact: width < 560 || height < 600
-    readonly property int pad: compact ? 16 : 30
     signal printPlan()
     signal dismiss()
-    focus: true
     LayoutMirroring.enabled: fa
     LayoutMirroring.childrenInherit: true
     function tr(en: string, persian: string): string { return fa ? persian : en }
-    function testKeys() {
-        if (layout) return
-        testingKeys = true
+    function moveTo(destination: int, control: Item) {
+        pane.cancelFlick()
+        page = destination
         pane.contentY = 0
-        exercise.forceActiveFocus(Qt.TabFocusReason)
+        control.forceActiveFocus(Qt.TabFocusReason)
     }
+    function testKeys() { if (picking) moveTo(InstallPlan.Keyboard, exercise) }
     function back() {
-        if (!layout && !testingKeys) { dismiss(); return }
-        testingKeys = false
-        layout = false
-        pane.contentY = 0
-        disks.control.forceActiveFocus(Qt.TabFocusReason)
+        if (welcome) { dismiss(); return }
+        if (picking) {
+            disks.chosen = false
+            moveTo(InstallPlan.Welcome, proceed)
+        } else moveTo(InstallPlan.Disks, disks.control)
     }
     function next() {
+        if (welcome) { moveTo(InstallPlan.Disks, disks.control); return }
         if (testingKeys || !disks.chosen) return
         if (layout) { printPlan(); return }
-        layout = true
-        pane.contentY = 0
-        backButton.forceActiveFocus(Qt.TabFocusReason)
+        moveTo(InstallPlan.Layout, backButton)
     }
+    onSwitchLanguage: root.fa = !root.fa
+    onCloseRequested: root.dismiss()
+    onTestKeyboard: root.testKeys()
+    keyboardEnabled: root.picking
     Keys.onEscapePressed: event => { if (!event.isAutoRepeat) root.back() }
-    Shortcut { sequence: "Ctrl+L"; onActivated: root.fa = !root.fa }
-    Shortcut { sequence: "Ctrl+K"; enabled: !root.layout; onActivated: root.testKeys() }
-    Shortcut { sequence: "Ctrl+W"; onActivated: root.dismiss() }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
     component Copy: F.Label {
         width: parent.width; color: F.Style.muted; lineHeight: root.compact ? 1 : 1.14
+        size: mast.roomy ? 17 : mast.wide ? 16 : 14
         wrapMode: Text.Wrap; elide: Text.ElideNone; horizontalAlignment: Text.AlignLeft
     }
     component Partition: Row {
@@ -56,40 +60,47 @@ FocusScope {
         required property string purpose
         width: parent.width; spacing: 14
         Rectangle {
-            y: 2; width: 68; height: 28; radius: 7; color: F.Style.selection
+            y: 2; width: mast.wide ? 84 : 68; height: mast.wide ? 36 : 28; radius: 8; color: F.Style.selection
             F.Label {
                 anchors.centerIn: parent; text: partition.filesystem
-                size: 13; weight: Font.DemiBold; color: F.Style.accent
+                size: mast.wide ? 15 : 13; weight: Font.DemiBold; color: F.Style.accent
             }
         }
         Column {
-            width: parent.width - 82; spacing: root.compact ? 2 : 4
+            width: parent.width - (mast.wide ? 98 : 82); spacing: root.compact ? 2 : 4
             Copy { text: "\u2066" + partition.mount + "\u2069"; font.family: F.Style.mono; color: F.Style.text }
-            Copy { text: partition.purpose; size: 13 }
+            Copy { text: partition.purpose; size: mast.wide ? 15 : 13 }
         }
     }
     Rectangle { anchors.fill: parent; color: F.Style.bg }
     InstallBanner {
-        id: banner
-        width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
-        subtitle: root.sample ? root.tr("Disk planner  ·  Sample", "طرح دیسک  ·  نمونه")
-                              : root.tr("Disk planner  ·  Test VM", "طرح دیسک  ·  ماشین مجازی آزمایشی")
+        id: mast
+        fa: root.fa; compact: root.compact; welcome: root.welcome; kiosk: root.consoleSession
+        subtitle: root.sample ? root.tr("Offline preview  ·  Sample disks", "پیش‌نمایش آفلاین  ·  دیسک‌های نمونه")
+                              : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
+        steps: [root.tr("Language", "زبان"), root.tr("Destination", "مقصد نصب"), root.tr("Disk layout", "طرح دیسک")]
+        step: root.welcome ? 0 : root.layout ? 2 : 1
         onSwitchLanguage: root.fa = !root.fa
     }
-    F.ScrollPane {
+    InstallPane {
         id: pane
         objectName: "plan-content"
-        anchors { top: banner.bottom; left: parent.left; right: parent.right; bottom: footer.top }
-        inset: root.pad; bottomInset: 12; spacing: root.compact ? 8 : 16
+        banner: mast; footer: actions
         function revealTarget() {
-            if (disks.control.activeFocus) reveal(disks.control)
-            if (exercise.activeFocus) reveal(exercise)
+            if (root.Window.window) reveal(root.Window.window.activeFocusItem)
         }
+        onHeightChanged: Qt.callLater(revealTarget)
         Connections {
             target: pane.body
             function onPositioningComplete() { Qt.callLater(pane.revealTarget) }
         }
+        InstallWelcome {
+            visible: root.welcome; width: parent.width; sample: root.sample; consoleSession: root.consoleSession
+            fa: root.fa; wide: mast.wide; compact: root.compact
+            onSelectLanguage: persian => root.fa = persian
+        }
         Column {
+            visible: !root.welcome
             width: parent.width; spacing: root.compact ? 4 : 8
             Item {
                 width: parent.width; height: Math.max(heading.height, keyboard.visible ? keyboard.height : 0)
@@ -99,17 +110,19 @@ FocusScope {
                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                     width: parent.width - (keyboard.visible ? keyboard.width + 12 : 0)
                     Accessible.role: Accessible.Heading
-                    color: F.Style.text; size: root.compact ? 22 : 27; weight: Font.DemiBold
+                    color: F.Style.text; size: root.compact ? 22 : mast.roomy ? 37 : mast.wide ? 31 : 27; weight: Font.DemiBold
+                    font.letterSpacing: root.fa ? 0 : -size * 0.025
                     text: root.testingKeys ? root.tr("Test your keyboard", "آزمایش صفحه‌کلید")
                         : root.layout ? root.tr("Use free space on /dev/vda", "استفاده از فضای آزاد \u2066/dev/vda\u2069")
-                                      : root.tr("Plan the disk layout", "طرح پارتیشن‌بندی دیسک")
+                                      : root.tr("Choose a disk", "انتخاب دیسک")
                 }
                 F.Action {
                     id: keyboard
                     objectName: "plan-keyboard"
-                    visible: !root.layout && !root.testingKeys
+                    visible: root.picking
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     text: root.tr("Test keyboard", "آزمایش صفحه‌کلید"); hint: "Ctrl+K"; hintBelow: true
+                    symbol: mast.wide ? "keyboard" : ""; fontSize: mast.wide ? 15 : 13; height: mast.wide ? 42 : 36
                     onClicked: root.testKeys()
                 }
             }
@@ -118,27 +131,27 @@ FocusScope {
                 text: root.testingKeys ? root.tr("This checks typing only in this Forma window. The serial console receives input separately.",
                                                   "این آزمایش فقط برای تایپ در همین پنجرهٔ فورماست. ورودی کنسول سریال جداست.")
                     : root.layout ? root.tr("Proposed layout for the 20 GiB test disk. Anaconda determines the partition sizes.",
-                                              "طرح پیشنهادی برای دیسک آزمایشی ۲۰ گیبی‌بایتی. آناکوندا اندازهٔ پارتیشن‌ها را تعیین می‌کند.")
+                                              "طرح دیسک ۲۰ گیبی‌بایتی. اندازهٔ پارتیشن‌ها را آناکوندا تعیین می‌کند.")
                     : root.sample ? root.tr("Choose a sample disk to see where Korsi would go. This preview reads no disk information.",
                                              "یک دیسک نمونه را انتخاب کنید تا محل نصب کرسی را ببینید. این پیش‌نمایش اطلاعات دیسک‌ها را نمی‌خواند.")
-                    : root.tr("Choose the disposable disk. Only use a new virtual disk: a disk without partitions may still contain data.",
+                    : root.tr("Choose only a new virtual disk. A disk without partitions may still contain data.",
                               "دیسک آزمایشی را انتخاب کنید. فقط از دیسک مجازی تازه استفاده کنید؛ دیسک بدون پارتیشن هم ممکن است داده داشته باشد.")
             }
         }
         InstallDisks {
             id: disks
-            width: parent.width; visible: !root.layout && !root.testingKeys; spacing: pane.spacing
-            fa: root.fa; planning: true; compact: root.compact
+            width: parent.width; visible: root.picking; spacing: mast.wide ? 14 : pane.spacing
+            fa: root.fa; planning: true; compact: root.compact; wide: mast.wide
         }
-        InstallKeyboard { id: exercise; width: parent.width; visible: root.testingKeys; fa: root.fa }
+        InstallKeyboard { id: exercise; width: parent.width; visible: root.testingKeys; fa: root.fa; wide: mast.wide }
         Rectangle {
             objectName: "plan-layout"
-            width: parent.width; height: rows.height + (root.compact ? 20 : 32); visible: root.layout
+            width: parent.width; height: rows.height + (root.compact ? 20 : mast.wide ? 40 : 32); visible: root.layout
             color: F.Style.panel; radius: 12; border.color: F.Style.border
             Column {
                 id: rows
                 anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter }
-                spacing: root.compact ? 6 : 12
+                spacing: root.compact ? 6 : mast.roomy ? 16 : 12
                 Partition {
                     filesystem: "FAT32"; mount: "/boot/efi"
                     purpose: root.tr("UEFI boot files", "فایل‌های راه‌اندازی UEFI")
@@ -151,12 +164,13 @@ FocusScope {
                 Rectangle { width: parent.width; height: 1; color: F.Style.divider }
                 Partition {
                     filesystem: "Btrfs"; mount: "/  ·  /home"
-                    purpose: root.tr("The system and your files share the remaining space.", "سیستم و فایل‌های شما از فضای باقی‌مانده به‌طور مشترک استفاده می‌کنند.")
+                    purpose: root.tr("The system and your files share the remaining space.", "فضای باقی‌مانده بین سیستم و فایل‌های شما مشترک است.")
                 }
             }
         }
         Copy {
             objectName: "plan-safety"
+            visible: !root.welcome
             text: root.testingKeys ? root.tr("Use your current layout. Ctrl+L changes the language of the instructions. Backspace resets the test. Nothing you type is saved.",
                                              "با چیدمان فعلی تایپ کنید. با \u2066Ctrl+L\u2069 زبان راهنما را تغییر دهید و با \u2066Backspace\u2069 از نو شروع کنید. آنچه می‌نویسید ذخیره نمی‌شود.")
                 : root.layout && root.consoleSession ? root.tr("Continue on the serial console. In Anaconda, select only /dev/vda, uncheck /dev/vdb and choose Use Free Space and Btrfs. This review changes no settings.",
@@ -168,34 +182,37 @@ FocusScope {
                               : root.tr("This planner cannot change a disk or start installation.", "این ابزار نمی‌تواند دیسک را تغییر دهد یا نصب را آغاز کند.")
         }
     }
-    Rectangle {
-        id: footer
-        anchors.bottom: parent.bottom; width: parent.width; height: root.compact ? 62 : 76
-        color: F.Style.panel
-        Rectangle { width: parent.width; height: 1; color: F.Style.divider }
+    InstallFooter {
+        id: actions
+        banner: mast
         F.Action {
             objectName: "plan-cancel"
             flat: true; text: root.tr("Cancel", "لغو")
-            anchors { left: parent.left; leftMargin: root.pad - 10; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: actions.edge - 10; verticalCenter: parent.verticalCenter }
+            height: actions.buttonHeight; fontSize: actions.buttonFont
             onClicked: root.dismiss()
         }
         F.Action {
             id: backButton
             objectName: "plan-back"
-            visible: root.layout || root.testingKeys
+            visible: !root.welcome
             text: root.testingKeys ? root.tr("Back to disks", "بازگشت به دیسک‌ها") : root.tr("Back", "بازگشت")
-            anchors { right: root.testingKeys ? parent.right : proceed.left; rightMargin: root.testingKeys ? root.pad : 10; verticalCenter: parent.verticalCenter }
+            anchors { right: root.testingKeys ? parent.right : proceed.left; rightMargin: root.testingKeys ? actions.edge : 10; verticalCenter: parent.verticalCenter }
+            height: actions.buttonHeight; fontSize: actions.buttonFont; corners: 10
             onClicked: root.back()
         }
         F.Action {
             id: proceed
             objectName: "plan-next"
-            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
-            text: !root.layout ? root.tr("View layout", "دیدن طرح")
+            anchors { right: parent.right; rightMargin: actions.edge; verticalCenter: parent.verticalCenter }
+            focus: true
+            text: root.welcome ? root.tr("Continue", "ادامه") : !root.layout ? root.tr("View layout", "دیدن طرح")
                 : root.consoleSession ? root.tr("Finish review", "پایان بازبینی") : root.tr("Print plan", "نمایش در پایانه")
             symbol: root.layout ? "" : root.fa ? "arrow-left" : "arrow-right"
             visible: !root.testingKeys
-            enabled: !root.testingKeys && disks.chosen; primary: enabled; opacity: 1; height: 38
+            enabled: root.welcome || (!root.testingKeys && disks.chosen); primary: enabled; opacity: 1
+            height: actions.buttonHeight; fontSize: actions.buttonFont; corners: 10
+            width: implicitWidth + (mast.wide ? 20 : 0)
             ink: enabled ? F.Style.accentInk : F.Style.muted
             onClicked: root.next()
         }

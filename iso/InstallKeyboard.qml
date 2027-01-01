@@ -7,6 +7,7 @@ import "../forma" as F
 Rectangle {
     id: root
     required property bool fa
+    required property bool wide
     readonly property string latin: "Aa1!"
     readonly property string persian: "سلام"
     property int example: -1
@@ -32,7 +33,7 @@ Rectangle {
         }
     }
     objectName: "keyboard-exercise"
-    implicitHeight: content.height + 32
+    implicitHeight: content.height + (wide ? 48 : 32)
     color: F.Style.panel; radius: 12
     border.width: activeFocus ? 2 : 1
     border.color: activeFocus ? F.Style.accent : F.Style.border
@@ -58,10 +59,10 @@ Rectangle {
         id: sample
         required property int index
         readonly property bool current: root.example === index
-        width: (examples.width - examples.spacing) / 2; height: 68
+        width: (examples.width - examples.spacing) / 2; height: root.wide ? 108 : 68
         color: current ? F.Style.selection : F.Style.surface; radius: 8
         F.Label {
-            anchors.centerIn: parent; size: 27; weight: Font.DemiBold
+            anchors.centerIn: parent; size: root.wide ? 36 : 27; weight: Font.DemiBold
             font.family: sample.index === 0 ? F.Style.mono : F.Style.persian
             text: sample.index === 0 ? root.latin : root.persian
             color: sample.current ? F.Style.accent : F.Style.text
@@ -80,12 +81,12 @@ Rectangle {
     }
     Column {
         id: content
-        anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter }
-        spacing: 12
+        anchors { left: parent.left; right: parent.right; margins: root.wide ? 24 : 16; verticalCenter: parent.verticalCenter }
+        spacing: root.wide ? 18 : 12
         Copy {
             id: instruction
             text: root.tr("Type either example here. Never enter a password.", "یکی از دو نمونه را اینجا بنویسید. هرگز گذرواژه وارد نکنید.")
-            size: 15; weight: Font.DemiBold
+            size: root.wide ? 17 : 15; weight: Font.DemiBold
         }
         Row {
             id: examples
@@ -96,6 +97,7 @@ Rectangle {
         Copy {
             id: status
             objectName: "keyboard-status"
+            size: root.wide ? 16 : 14
             color: root.mismatch ? F.Style.danger : root.complete ? F.Style.accent : F.Style.muted
             text: !root.activeFocus ? root.tr("Click here or use Tab to focus this box.", "روی این کادر بزنید یا با کلید \u2066Tab\u2069 آن را انتخاب کنید.")
                 : root.complete ? root.tr("Match in Forma. Type again to retry.", "نمونه در فورما درست بود. می‌توانید دوباره بنویسید.")

@@ -131,6 +131,12 @@ def qemu_command(image, memory, log, display, *, virgl=False, icount=False, with
     if directory := os.environ.get('QEMU_DATA_DIR'):
         args += ['-L', directory]
     graphics = 'virtio-vga-gl' if virgl else 'virtio-vga'
+    # GTK can feed its initial 640 × 480 viewport back to virtio. Start at
+    # the firmware's native size for media; keep detached boot comparisons stable.
+    if display == 'gtk' and image is not None:
+        display = 'gtk,zoom-to-fit=off'
+    elif display == 'gtk-fit':
+        display = 'gtk,zoom-to-fit=on'
     display = display + ',gl=on' if virgl else display
     require(accel in ('tcg', 'kvm') and not (icount and accel == 'kvm'), 'Invalid accelerator or guest clock')
     require(not single_thread or (image is None and accel == 'tcg' and not icount),
@@ -933,10 +939,10 @@ def main():
     parser.add_argument('--timeout', type=int, default=3600, help='host seconds per guest')
     parser.add_argument('--accel', choices=('kvm', 'tcg'),
                         help='install and reject require KVM unless slow software emulation is explicitly selected')
-    parser.add_argument('--display', choices=('none', 'gtk', 'sdl'), default='none',
-                        help='QEMU display; use gtk or sdl for the VGA console')
+    parser.add_argument('--display', choices=('none', 'gtk', 'gtk-fit', 'sdl'), default='none',
+                        help='QEMU display; gtk uses native size for the ISO, gtk-fit scales to the viewer')
     parser.add_argument('--virgl', action='store_true',
-                        help='enable OpenGL for the installed guest or Forma review (requires gtk or sdl)')
+                        help='enable OpenGL for the installed guest or Forma review (gtk, gtk-fit or sdl)')
     parser.add_argument('--icount', action='store_true',
                         help='use an instruction-counted guest clock on slow emulation hosts')
     parser.add_argument('--file-ram', action='store_true',
@@ -986,9 +992,9 @@ def main():
     if args.action == 'install' and args.stop_after_review and not planner:
         parser.error('--stop-after-review requires install --with-planner')
     if planner and args.display == 'none':
-        parser.error('install --with-planner requires --display gtk or --display sdl')
+        parser.error('install --with-planner requires --display gtk, gtk-fit or sdl')
     if args.virgl and ((args.action != 'boot' and not planner) or args.display == 'none'):
-        parser.error('--virgl requires boot or install --with-planner and --display gtk or --display sdl')
+        parser.error('--virgl requires boot or install --with-planner and --display gtk, gtk-fit or sdl')
     if args.action == 'corrupt':
         return corrupt(args.original, args.copy)
     if args.action == 'boot-report':

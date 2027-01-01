@@ -6,6 +6,8 @@ This experimental image targets a **disposable x86-64 UEFI VM**. It uses Fedora'
 
 **VM only.** The test package list omits device firmware for many Wi-Fi adapters and graphics cards. Hardware that works in the installer may stop working after the first reboot. [Check the firmware inventory](#check-installer-firmware).
 
+**Just want to see the interface?** [Open the planner](#preview-the-storage-planner) on your desktop with `.venv/bin/python -IB iso/review.py --planner`. It uses fixed samples and works without a VM or ISO. [راهنمای فارسی](#راهنمای-نصب-آزمایشی)
+
 ## Quick installer checks
 
 Run `./tools/check.sh installer` after changing the boot menu, Forma screens or installation checks. It uses Python and [Qt Quick Test or PySide6](../docs/testing.md#routine-checks), runs offline and has a 60-second limit. It needs no ISO, disk images or VM. Add `--windows` for the PySide6 host window tests.
@@ -54,21 +56,23 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 در منوی آغازین، گزینهٔ **Before you install** راهنمای فارسی و انگلیسی را باز می‌کند. با کلید **Esc** به منو برگردید. برای خروج بدون شروع نصب، **Power off** را انتخاب کنید.
 
-برای [تمرین بازبینی نصب](#review-the-disks-in-forma) با داده‌های نمونه، روی میزبان دستور `python3 -IB iso/review.py` را با پایتون مجهز به PySide6 اجرا کنید. با **Ctrl+L** زبان را تغییر دهید. این پیش‌نمایش به دیسک‌های واقعی یا ماشین مجازی دسترسی ندارد.
+برای دیدن [پیش‌نمایش طرح دیسک](#preview-the-storage-planner)، از پوشهٔ پروژه با پایتون مجهز به PySide6 دستور `.venv/bin/python -IB iso/review.py --planner` را اجرا کنید. در [صفحهٔ خوشامدگویی](../docs/images/planner-welcome-fa.webp) **فارسی** و سپس **ادامه** را بزنید. این پنجره فقط دو دیسک نمونه را نشان می‌دهد و به ماشین مجازی یا فایل ایزو نیازی ندارد. با **F11** وارد حالت تمام‌صفحه شوید یا به اندازهٔ قبلی برگردید.
 
 در پنجره‌های راهنمای نصب، گزارش راه‌اندازی و بازبینی روی میزبان، با چیدمان فارسی هم می‌توانید از همان کلیدها استفاده کنید. برای تغییر زبان **Ctrl+م**، برای بستن پنجره **Ctrl+ص** و در نخستین صفحهٔ خلاصه برای دیدن راهنما یا بازگشت از آن **Ctrl+ل** را بزنید. چیدمان صفحه‌کلید عوض نمی‌شود.
 
-در [پیش‌نمایش طرح دیسک](#preview-the-storage-planner)، دیسک نمونهٔ ۲۰ گیبی‌بایتی را برگزینید و **دیدن طرح** را بزنید. فایل‌های راه‌اندازی و فضای مشترک سیستم و پوشهٔ خانگی را بررسی کنید. **نمایش در پایانه** طرح را به صورت JSON نشان می‌دهد. هیچ تغییری روی دیسک انجام نمی‌شود و طرح به آناکوندا فرستاده نمی‌شود. با **Esc** به مرحلهٔ قبل بازگردید یا با **Ctrl+W** پنجره را ببندید.
+در [صفحهٔ انتخاب دیسک](../docs/images/planner-disk-fa.webp) هیچ دیسکی از پیش انتخاب نشده است. دیسک نمونهٔ ۲۰ گیبی‌بایتی را برگزینید و **دیدن طرح** را بزنید. [فایل‌های راه‌اندازی و فضای مشترک سیستم و پوشهٔ خانگی](../docs/images/planner-layout-fa.webp) را بررسی کنید. **نمایش در پایانه** طرح را به صورت JSON نشان می‌دهد. دیسک‌ها تغییر نمی‌کنند و طرح به آناکوندا فرستاده نمی‌شود. با **Esc** به مرحلهٔ قبل بازگردید. بازگشت به صفحهٔ زبان، انتخاب دیسک را پاک می‌کند. با **Ctrl+W** پنجره را ببندید.
 
-در صفحهٔ انتخاب دیسک، برای [آزمایش صفحه‌کلید](#test-typing-in-forma) کلیدهای **Ctrl+K** را بزنید. با چیدمان فعلی، `سلام` یا `Aa1!` را در کادر بنویسید. **هرگز گذرواژه وارد نکنید.** این آزمایش فقط ورودی همین پنجره را بررسی می‌کند. **Ctrl+L** زبان راهنما را عوض می‌کند و چیدمان صفحه‌کلید و ورودی کنسول سریال را تغییر نمی‌دهد. با **Backspace** از نو شروع کنید یا با **Esc** به دیسک‌ها برگردید.
+در صفحهٔ انتخاب دیسک، برای [آزمایش صفحه‌کلید](#test-typing-in-forma) کلیدهای **Ctrl+K** یا با چیدمان فارسی **Ctrl+ن** را بزنید. با چیدمان فعلی، `سلام` یا `Aa1!` را در کادر بنویسید. **هرگز گذرواژه وارد نکنید.** این آزمایش فقط ورودی همین پنجره را بررسی می‌کند. **Ctrl+L** زبان راهنما را عوض می‌کند و چیدمان صفحه‌کلید و ورودی کنسول سریال را تغییر نمی‌دهد. با **Backspace** از نو شروع کنید یا با **Esc** به دیسک‌ها برگردید.
+
+برای [تمرین بازبینی نهایی](#review-the-disks-in-forma) با داده‌های نمونه، همان دستور را بدون `--planner` اجرا کنید. در آزمون کامل، بازبینی نهایی پس از انتخاب مقصد و ساخت حساب در آناکوندا انجام می‌شود.
 
 برای دیدن [مراحل راه‌اندازی نصب‌کننده](#follow-installer-startup)، پس از ساخته شدن گزارش، روی میزبان دستور `python3 -B iso/vm_test.py startup --forma "$work"` را با پایتون مجهز به PySide6 اجرا کنید. **Ctrl+L** زبان را عوض می‌کند. پنجره تا نخستین صفحهٔ خلاصه یا توقف بازبینی، آخرین مرحلهٔ ثبت‌شده را نشان می‌دهد. بستن آن اثری بر ماشین مجازی ندارد. هنگام راه‌اندازی در کنسول سریال چیزی ننویسید.
 
 پنجره‌های راه‌اندازی و روند نصب روی میزبان، تغییر مرحله و هشدارها را به [صفحه‌خوان میزبان](../docs/testing.md#installer-accessibility) اعلام می‌کنند. شمار بسته‌ها روی نوار پیشرفت در دسترس است. نام بسته‌ها و متن کنسول در این اعلان‌ها نمی‌آیند. این قابلیت صفحه‌خوان را در ماشین مجازی فعال نمی‌کند.
 
-در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. ممکن است پیش از باز شدن پنجره، صفحه مدتی سیاه بماند. در نمایشگر کوچک با **Page Down** مشخصات دیسک دوم را ببینید. در [آزمون دوم](../docs/testing.md#cancelling-in-the-installer-vm)، پس از انتخاب دیسک آزمایشی **لغو** را زدیم. هر دو دیسک بدون تغییر ماندند.
+در [تصویر آزمایشی دارای فورما](#review-disks-inside-the-guest)، گزینهٔ **Review disks in Forma (serial install)** برای بازبینی دیسک‌های ماشین مجازی است. ممکن است پیش از باز شدن پنجره، صفحه مدتی سیاه بماند. فورما در ماشین مجازی به‌صورت تمام‌صفحه اجرا می‌شود. اگر پنجرهٔ ماشین مجازی روی نمایشگر میزبان جا نمی‌شود، هنگام آغاز آزمون از `--display gtk-fit` استفاده کنید. در [آزمون دوم](../docs/testing.md#cancelling-in-the-installer-vm)، پس از انتخاب دیسک آزمایشی **لغو** را زدیم. هر دو دیسک بدون تغییر ماندند.
 
-در [پیش‌نمایش تازهٔ فورما](../docs/testing.md#compact-disk-review) هر دو دیسک و راهنمای ایمنی در نمایشگر ۶۴۰ در ۴۸۰ هم‌زمان دیده می‌شوند. فقط `/dev/vda` را انتخاب کنید. دیسک `/dev/vdb` با برچسب `KORSI_KEEP` باید دست‌نخورده بماند. پیش از **پایان بازبینی**، [طرح پیشنهادی](../docs/images/installer-compact-layout-fa.webp) را بخوانید.
+در فورما زبان را انتخاب کنید و **ادامه** را بزنید. در [پنجرهٔ ۶۴۰ در ۴۸۰](../docs/images/planner-small-fa.webp) هر دو دیسک و راهنمای ایمنی هم‌زمان دیده می‌شوند. در پنجره‌های کوچک‌تر از **Page Down** و **Page Up** استفاده کنید. فقط `/dev/vda` را انتخاب کنید. دیسک `/dev/vdb` با برچسب `KORSI_KEEP` باید دست‌نخورده بماند. پیش از **پایان بازبینی**، طرح پیشنهادی را بخوانید.
 
 پس از **پایان بازبینی** یا **لغو**، اگر تصویر عوض نشد، **دوباره کلید نزنید**. نتیجه را در [پنجرهٔ راه‌اندازی روی میزبان](#after-finish-review-or-cancel) ببینید. در آزمون کامل، منتظر نخستین صفحهٔ خلاصهٔ آناکوندا در کنسول سریال بمانید. انتخاب دیسک در فورما به آناکوندا منتقل نمی‌شود.
 
@@ -108,7 +112,7 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 | Destination, after selecting the empty disk | Review · بازبینی نصب |
 | :---: | :---: |
-| [![Only the 20 GiB disk is selectable. The 512 MiB disk is locked.](../docs/images/install-destination.webp)](../docs/images/install-destination.webp) | [![Persian review of the disk, partitioning, preserved drive, administrator and offline source](../docs/images/install-review-fa.webp)](../docs/images/install-review-fa.webp) |
+| [![Only the 20 GiB disk is selectable. The 512 MiB disk is locked.](../docs/images/review-disk-en.webp)](../docs/images/review-disk-en.webp) | [![Persian review of the disk, partitioning, preserved drive, administrator and offline source](../docs/images/review-summary-fa.webp)](../docs/images/review-summary-fa.webp) |
 
 **Preview with sample disks.** With [PySide6 Essentials](../README.md#run-the-preview) installed, run the following as a regular user in a graphical session. No VM or installation image is needed.
 
@@ -118,7 +122,7 @@ The harness uses two new virtual disks and no network. It checks keyboard focus 
 
 Nothing is selected when the window opens. Select the empty disk, choose **Review**, then check the destination against the summary. The second disk is for existing data and cannot be selected in this window. **Finish preview** ends the exercise. The preview reads no disk inventory, collects no passwords and writes no installation record.
 
-**Keyboard:** Tab and Shift+Tab move focus, Space activates the focused control, Page Up/Down scroll, and Ctrl+L switches English and Persian. Esc returns from the review and clears the acknowledgement. Esc again or Ctrl+W closes the window.
+**Keyboard:** Tab and Shift+Tab move focus, Space activates the focused control, Page Up/Down scroll, and Ctrl+L switches English and Persian. Esc returns from the review and clears the acknowledgement. Esc again or Ctrl+W closes the window. **F11** toggles full screen in all the desktop installer windows, including the guides, progress and boot report.
 
 **Persian keyboard:** In the host review, startup, guides, progress and boot report, use the same key positions with the [standard Persian layout](../docs/testing.md#host-shortcuts-in-persian). **Ctrl+م** changes the language and **Ctrl+ص** closes the window. At the first summary, **Ctrl+ل** opens or closes the full installation guide. Your keyboard layout stays selected. The planner inside the VM and the serial console handle input separately.
 
@@ -182,11 +186,28 @@ Compare `sakura`, `lxterminal` and `xfce4-terminal` to see the cost of three VTE
 
 ### Preview the storage planner
 
-| Proposed layout on the sample disk | طرح پیشنهادی روی دیسک نمونه |
-| :---: | :---: |
-| [![UEFI, boot and shared Btrfs storage in the Fedora installer runtime](../docs/images/install-layout-en.webp)](../docs/images/install-layout-en.webp) | [![همان طرح با چینش راست‌به‌چپ](../docs/images/install-layout-fa.webp)](../docs/images/install-layout-fa.webp) |
+**On your desktop.** With [PySide6 Essentials](../README.md#run-the-preview) installed, run this from the source tree as a regular user. No Fedora cache, ISO, VM or special permissions are needed.
 
-This preview runs Forma on the **Fedora installer filesystem**, using Qt and Quickshell from twelve existing RPMs. It uses your Wayland display and sample disks. You can try it without a VM, a completed ISO build or PySide6. Use the [prepared cache and signed test packages](#prepare-the-cache-and-build-offline), `xorriso`, the RPM and GnuPG tools, `squashfuse`, `fusermount3` and Bubblewrap (`bwrap`). The host must allow unprivileged user namespaces and FUSE mounts. Run as a regular user:
+```sh
+.venv/bin/python -IB iso/review.py --planner
+```
+
+| English | فارسی |
+| :---: | :---: |
+| [![Welcome and language choices](../docs/images/planner-welcome-en.webp)](../docs/images/planner-welcome-en.webp) | [![خوشامدگویی و انتخاب زبان](../docs/images/planner-welcome-fa.webp)](../docs/images/planner-welcome-fa.webp) |
+| [![No destination selected and the second disk locked](../docs/images/planner-disk-en.webp)](../docs/images/planner-disk-en.webp) | [![انتخاب دیسک آزمایشی و نمایش دیسک قفل‌شده](../docs/images/planner-disk-fa.webp)](../docs/images/planner-disk-fa.webp) |
+| [![EFI, boot and shared Btrfs space on the sample disk](../docs/images/planner-layout-en.webp)](../docs/images/planner-layout-en.webp) | [![طرح پیشنهادی روی دیسک نمونه](../docs/images/planner-layout-fa.webp)](../docs/images/planner-layout-fa.webp) |
+
+1. Choose **English** or **فارسی** and press **Continue**. The language choice leaves your keyboard layout alone. **Ctrl+L** switches language on any page.
+2. Focus starts on the first sample disk. Neither disk is selected. Optionally [test typing](#test-typing-in-forma). Press **Space** on the 20 GiB disk to select it. The 512 MiB disk labeled `KORSI_KEEP` stays locked.
+3. Choose **View layout** to see the EFI and boot partitions and how Btrfs shares space between `/` and `/home`. **Esc** returns to the disk list with your choice intact. Going back to Language clears it.
+4. **Print plan** writes one JSON draft to the terminal (`sample: true`, `applied: false`). **Cancel**, **Ctrl+W** or **Esc** on the welcome page exits without a draft. The preview never inspects your disks or sends settings to Anaconda.
+
+The desktop window opens at about 90% of your screen’s width and height. Use **F11** or the full-screen button to expand it. On [small displays](../docs/images/planner-small-fa.webp) the artwork moves to the top. **Page Up/Down** scroll the content while the actions stay in view. [Window and keyboard checks](../docs/testing.md#installer-window-sizes)
+
+### Preview in the Fedora installer runtime
+
+To check the same steps with Fedora’s Qt and Quickshell, run the planner on the **Fedora installer filesystem** using twelve existing RPMs. This route uses your Wayland display and sample disks. It needs no VM, completed ISO build or PySide6. Use the [prepared cache and signed test packages](#prepare-the-cache-and-build-offline), `xorriso`, the RPM and GnuPG tools, `squashfuse`, `fusermount3` and Bubblewrap (`bwrap`). The host must allow unprivileged user namespaces and FUSE mounts. Run as a regular user:
 
 ```sh
 python3 -B iso/preview_plan.py --cache "$cache" --signed "$cache/signed" \
@@ -196,11 +217,7 @@ python3 -B iso/preview_plan.py --cache "$cache" --signed "$cache/signed" \
 
 Use `--previous-media /path/to/old.iso` for the pinned 0.4 image. The command verifies the boot input and RPMs, mounts the installer runtime read-only and starts the planner with a private temporary home. It shares the Wayland socket. The preview has no host disks, host home directory or external network. Use a private compositor when testing changes to the code.
 
-1. Optionally [test typing](#test-typing-in-forma). Press **Space** on the 20 GiB sample disk to select it. The disk labeled `KORSI_KEEP` stays locked. **Ctrl+L** switches languages.
-2. Choose **View layout** to see the EFI and boot partitions and how Btrfs shares space between `/` and `/home`. Use **Page Up/Down** on a small display. **Esc** goes back.
-3. Choose **Print plan** to write a JSON draft to standard output (`sample: true`, `applied: false`). **Cancel**, **Ctrl+W** or closing the window exits without a draft. Neither action configures Anaconda or changes a disk.
-
-**Test without a display.** Add `--check-kiosk` to the same command. This runs the planner under the installer’s own GNOME Kiosk compositor on a private 1024 × 768 virtual monitor. It needs no host Wayland session. The [test driver](../tests/KioskPlan.qml) checks the typing exercise programmatically, selects the sample disk, opens the English layout, switches to Persian and checks the mirrored controls. It only runs in the temporary preview. The command requires a single unapplied sample plan and exits after the check. [Results](../docs/testing.md#installer-compositor)
+**Test without a display.** Add `--check-kiosk` to the same command. This runs the planner under the installer’s own GNOME Kiosk compositor on a private 1024 × 768 virtual monitor. It needs no host Wayland session. The [test driver](../tests/KioskPlan.qml) checks both languages on the welcome page, tries the typing exercise programmatically, selects the sample disk and checks the English and mirrored Persian layouts. It only runs in the temporary preview. The command requires a single unapplied sample plan and exits after the check. [Results](../docs/testing.md#installer-compositor)
 
 **Development entry point.** In an existing unprivileged Wayland session on the Fedora installer, use `python3 -IB /run/install/repo/planner/guest.py --sample` with a [planner image](#review-disks-inside-the-guest).
 
@@ -210,9 +227,9 @@ Use `--previous-media /path/to/old.iso` for the pinned 0.4 image. The command ve
 
 | English example | نمونهٔ فارسی |
 | :---: | :---: |
-| [![English instructions and a complete match for Aa1!](../docs/images/install-keyboard-en.webp)](../docs/images/install-keyboard-en.webp) | [![تأیید تایپ نمونهٔ فارسی در فورما](../docs/images/install-keyboard-fa.webp)](../docs/images/install-keyboard-fa.webp) |
+| [![English instructions and a complete match for Aa1!](../docs/images/planner-keyboard-en.webp)](../docs/images/planner-keyboard-en.webp) | [![تأیید تایپ نمونهٔ فارسی در فورما](../docs/images/planner-keyboard-fa.webp)](../docs/images/planner-keyboard-fa.webp) |
 
-On the [planner’s disk screen](#preview-the-storage-planner), choose **Test keyboard** or press **Ctrl+K**. Type `Aa1!` or `سلام` with your current keyboard layout. **Never enter a password here.** A line grows under the example as each character matches. On a mismatch, start again from the first character. **Backspace** clears the result. If focus moves, click the box or use **Tab** to return.
+On the [planner’s disk screen](#preview-the-storage-planner), choose **Test keyboard** or press **Ctrl+K** (**Ctrl+ن** on a standard Persian keyboard). Type `Aa1!` or `سلام` with your current keyboard layout. **Never enter a password here.** A line grows under the example as each character matches. On a mismatch, start again from the first character. **Backspace** clears the result. If focus moves, click the box or use **Tab** to return.
 
 **Esc** or **Back to disks** clears the exercise and restores the disk selection. **Ctrl+W** cancels the whole review. The exercise compares direct key events and keeps only progress and match status. It never reads the clipboard or adds text to the draft. [Test coverage](../docs/testing.md#typing-in-forma)
 
@@ -226,7 +243,7 @@ This checks only what the Forma window receives. **Ctrl+L** switches the instruc
 | :---: | :---: |
 | [![The unselected 20 GiB target and disabled View layout button](../docs/images/installer-vm-disk-en.webp)](../docs/images/installer-vm-disk-en.webp) | [![دیسک دوم قفل است و در طرح نیست](../docs/images/installer-vm-preserved-fa.webp)](../docs/images/installer-vm-preserved-fa.webp) |
 
-The [revised 640 × 480 layout](../docs/testing.md#compact-disk-review) in the [rebuilt image](../docs/testing.md#compact-planner-image) shows both disks without scrolling in the isolated test. Check the device names as well as the sizes. Only `/dev/vda` is selectable. The locked `/dev/vdb` carries `KORSI_KEEP`. The VM screenshots here use the earlier spacing.
+These two VM screenshots predate the [new welcome and layout](#preview-the-storage-planner). The [latest image](../docs/testing.md#installer-image-with-language-selection) requests full screen on the dedicated VM display. Check the device names as well as the sizes. Only `/dev/vda` is selectable. The locked `/dev/vdb` carries `KORSI_KEEP`.
 
 To test the review, add `--with-planner` to the [ISO build](#prepare-the-cache-and-build-offline) and use a new output directory. This adds **Review disks in Forma (serial install)** to GRUB. The standard display and serial entries still use `korsi.ks` and skip Forma. All three choices verify the planner files, repository and RPMs before the installation summary.
 
@@ -241,7 +258,7 @@ python3 -B iso/vm_test.py --display gtk --virgl install --with-planner \
   --stop-after-review "$media" build/korsi-disk-review
 ```
 
-1. The harness selects the extra row only after seeing it gain focus. [Follow startup](#follow-installer-startup) or wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. The second message means the script requested a session on virtual console 6 as `install-user`. The display can go black while loading. Wait for the actual Forma window. **Ctrl+L** changes language. On a small display use **Page Down** to see the whole second disk and **Page Up** to return.
+1. The harness selects the extra row only after seeing it gain focus. [Follow startup](#follow-installer-startup) or wait for `KORSI_MEDIA_VERIFIED` and `KORSI_PLANNER_STARTED` in `install.serial.log`. The second message means the script requested a session on virtual console 6 as `install-user`. The display can go black while loading. Wait for Forma. Choose a language and **Continue**. **Ctrl+L** changes language. On a small display use **Page Down** to see the whole second disk and **Page Up** to return.
 2. Select the 20 GiB test disk, choose **View layout** and review the excluded disk. **Finish review** asks the planner to check the disks again. It sends no storage settings or account details to Anaconda. **Cancel** or closing the window ends the trial. [Wait for the result on the host](#after-finish-review-or-cancel). `KORSI_PLANNER_STOPPED` can also mean that the session failed.
 3. With `--stop-after-review`, the harness stops QEMU on the review result, checks ten write and discard counters and compares both disk hashes. Only a completed review can pass. Cancellation or failure exits unsuccessfully. This command never produces `install.passed`.
 
@@ -435,6 +452,8 @@ Install QEMU, `qemu-img`, x86-64 OVMF, `sfdisk` and `mke2fs`. Set `OVMF_CODE` an
 **Check host space.** Before creating any directories or disks, `install` checks the filesystem that will hold `work`. It requires **2,560 MiB free** for a full run or **64 MiB** with `--stop-after-review` or `--stop-at-summary`. If you use `--file-ram`, add the guest RAM in MiB (default 2,304). These are [minimums for this trial](../docs/testing.md#vm-host-space). The check reserves no space. Leave room for further writes and keep other downloads and builds off the same disk during installation.
 
 **Use KVM for full trials.** On x86-64 hosts with read/write access to `/dev/kvm`, `install`, `reject` and `boot` select KVM and the host CPU. If that device is unavailable, `install` and `reject` stop before creating disks. `boot` can still start an existing installation under software emulation (TCG). The short `menu` and `preview` commands default to TCG. To require hardware acceleration for any guest, put `--accel kvm` before the command. QEMU errors if it cannot start KVM.
+
+**Display size.** With an ISO attached, `--display gtk` opens the viewer at the guest’s native size. Allow space for GTK controls and your window frame. If it does not fit on your host, use `--display gtk-fit` before `install`, `menu` or `preview`. With the ISO detached, `--display gtk boot` keeps the original GTK defaults. F11 in the desktop previews controls the Qt window. The dedicated guest session uses the whole virtual screen. [Display measurements](../docs/testing.md#installer-window-sizes)
 
 For a short boot check, stop at GRUB without choosing an installer entry:
 

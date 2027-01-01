@@ -30,7 +30,7 @@ MODULES = ('QML', 'QtQml', 'QtQml/Models', 'QtQml/WorkerScript', 'QtQuick', 'QtQ
            'QtQuick/Controls/Basic/impl')
 ASSETS = {'brand/korsi.svg', 'wallpapers/fold-dark.webp', 'fonts/Inter.ttf', 'fonts/JetBrainsMono.ttf',
           'fonts/Vazirmatn.ttf', *(f'icons/lucide/{name}.svg' for name in (
-              'check', 'lock-keyhole', 'square', 'arrow-left', 'arrow-right'))}
+              'check', 'lock-keyhole', 'square', 'arrow-left', 'arrow-right', 'wifi-off', 'fullscreen', 'keyboard', 'info'))}
 REVIEWED = 42
 PLANNER = '/run/install/repo/planner/guest.py'
 

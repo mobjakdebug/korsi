@@ -1,6 +1,7 @@
 """Exercise the optional PySide6 windows with disposable QEMU replies and logs."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from PySide6.QtTest import QSignalSpy, QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from installer import PROGRESS, counters, initial_summary, install_drives, install_summary, installer, qemu_stats
+import guest
 import review
 
 
@@ -56,6 +58,46 @@ def exercise(mode, work):
     def drive():
         try:
             window, = [w for w in QGuiApplication.topLevelWindows() if isinstance(w, QQuickWindow)]
+            screen = window.screen().size()
+            original = window.size()
+            assert window.width() == int(screen.width() * .9)
+            assert window.height() == min(screen.height() - 64, int(screen.height() * .9))
+            if mode in ('planner', 'planner-cancel'):
+                def part(name):
+                    return window.findChild(QObject, name)
+
+                assert window.title() == 'Korsi · Disk planner preview'
+                assert window.activeFocusItem() == part('plan-next') and not part('review-target').isVisible()
+                radio = QAccessible.queryAccessibleInterface(part('plan-persian'))
+                assert radio.role() == QAccessible.Role.RadioButton and not radio.state().checked
+                persian_key(window, 'م')
+                assert radio.state().checked and 'پیش‌نمایش' in window.title()
+                QTest.keyClick(window, Qt.Key_F11)
+                QTest.qWait(60)
+                assert window.visibility() == QQuickWindow.FullScreen and window.size() == screen
+                assert 'F11' in part('install-fullscreen').property('hint')
+                part('install-fullscreen').click()
+                QTest.qWait(60)
+                assert window.visibility() == QQuickWindow.Windowed and window.size() == original
+                assert radio.state().checked
+                part('plan-next').click()
+                disk = part('review-target')
+                assert disk.hasActiveFocus() and not disk.property('checked') and not part('plan-next').isEnabled()
+                persian_key(window, 'ن')
+                assert part('keyboard-exercise').hasActiveFocus()
+                QTest.keyClick(window, Qt.Key_Escape)
+                assert disk.hasActiveFocus() and not disk.property('checked')
+                QTest.keyClick(window, Qt.Key_Space)
+                part('plan-next').click()
+                assert part('plan-layout').isVisible() and part('plan-back').hasActiveFocus()
+                if mode == 'planner-cancel':
+                    persian_key(window, 'ص')
+                else:
+                    QTest.keyClick(window, Qt.Key_Tab)
+                    assert window.activeFocusItem() == part('plan-next')
+                    QTest.keyClick(window, Qt.Key_Space)
+                assert not window.isVisible()
+                return
             if mode == 'boot':
                 assert window.title() == 'Korsi · Boot report'
                 assert not window.findChild(QFileSystemWatcher)
@@ -269,7 +311,7 @@ def exercise(mode, work):
             assert window.title() == 'Korsi · Installation review'
             QTest.keyClick(window, Qt.Key_Space)
             assert control.state().checked
-            for key in (Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Tab, Qt.Key_Tab):
+            for key in (Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Tab, Qt.Key_Tab, Qt.Key_Tab):
                 QTest.keyClick(window, key)
             assert window.activeFocusItem().objectName() == 'review-acknowledge'
             assert not proof.exists()
@@ -306,6 +348,16 @@ def exercise(mode, work):
             return code
 
     with patch.object(installer, 'qmp', monitor), patch('PySide6.QtGui.QGuiApplication', Host):
+        if mode in ('planner', 'planner-cancel'):
+            with patch.object(guest, 'inspect', side_effect=AssertionError('Unexpected disk inspection')), \
+                    patch.object(installer, 'console', side_effect=AssertionError('Unexpected console')), \
+                    redirect_stdout(StringIO()) as output:
+                assert review.planner_preview()
+            expected = json.dumps(guest.draft(True), sort_keys=True) + '\n' if mode == 'planner' else ''
+            assert output.getvalue() == expected
+            assert not probes and list(work.iterdir()) == [log] and log.read_bytes() == raw
+            print(f'Installation window: {mode} passed')
+            return
         if mode == 'boot':
             snapshot = (b'[ TIME ] Timed out waiting for device private.\r\nYou are in emergency mode.\r\n'
                         b'private-host login: private-user\r\nKernel panic - not syncing: private session\n')
@@ -361,7 +413,8 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Run tests with assertions enabled')
     if len(sys.argv) == 1:
-        for mode in ('preview', 'cancel', 'changed', 'accept', 'startup', 'stopped', 'progress', 'guide', 'steps', 'boot'):
+        for mode in ('planner', 'planner-cancel', 'preview', 'cancel', 'changed', 'accept', 'startup', 'stopped',
+                     'progress', 'guide', 'steps', 'boot'):
             sp.run([sys.executable, '-IB', __file__, mode], timeout=60, check=True)
     else:
         with tempfile.TemporaryDirectory() as directory:

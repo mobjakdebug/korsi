@@ -11,12 +11,13 @@ Column {
     function tr(en: string, persian: string): string { return fa ? persian : en }
 
     component Copy: F.Label {
+        size: root.width >= 560 ? 16 : 14
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.07; color: F.Style.muted
         Accessible.role: Accessible.StaticText; Accessible.name: text
     }
     component Heading: Copy {
-        size: 16; weight: Font.DemiBold; color: F.Style.text
+        size: root.width >= 560 ? 19 : 16; weight: Font.DemiBold; color: F.Style.text
         Accessible.role: Accessible.Heading
     }
     component Literal: Copy {

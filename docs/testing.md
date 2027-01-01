@@ -642,7 +642,7 @@ Before pressing **b** we reviewed the recorded pages, active devices and summary
 
 **Forma on the host.** The [review window](../iso/README.md#review-the-disks-in-forma) came after the manual confirmation above. We used simulated QEMU replies to check the window separately. The 35 Python installer tests include changed media, stale serial output, an unexpected write, cancelled review and a single successful record. With PySide6 Essentials 6.9.3, `.venv/bin/python -IB tests/installation_window.py` exercises the [window and Python callback](../tests/installation_window.py) together by keyboard. Only the successful case writes a record in the temporary test directory. The changed-summary case intentionally reports a failed review.
 
-The first Fedora 45 compact-window test could focus the acknowledgement below the visible area while the column was still laying out. The view now scrolls to the focused control after layout. All seven Qt checks then passed on Fedora Qt 6.11.2 at 100%, 125%, 150% and 200% scale in a read-only, disconnected desktop root. These tests include a 380 × 370 Persian view. The two published screenshots use the sample mode at 780 × 630 on Qt 6.9.3.
+The first Fedora 45 compact-window test could focus the acknowledgement below the visible area while the column was still laying out. The view now scrolls to the focused control after layout. All seven Qt checks then passed on Fedora Qt 6.11.2 at 100%, 125%, 150% and 200% scale in a read-only, disconnected desktop root. These tests include a 380 × 370 Persian view. The original [destination](images/install-destination.webp) and [review](images/install-review-fa.webp) used sample mode at 780 × 630 on Qt 6.9.3. See the [larger version](#installer-window-sizes) below.
 
 ### First Anaconda summary
 
@@ -921,6 +921,34 @@ We used **Page Down** to read both disk identities, selected `vda` and opened **
 | Final serial log, 114,585 bytes | `26dc71166f39f032f7f94fc5cbd30bfc771eb681fc9b9e9d68948835805d54ad` |
 | Empty target image | `693313d3d5af9d7c4b7f145b141bb3342d439bfa1a445b5ffd1f1cdef5716476` |
 | Preservation disk | `d57ab4395b3610d786944e137ef1b68f678cf4b9e66b394a976d509ada424096` |
+
+### Installer window sizes
+
+**1 January 2027.** The [desktop planner](../iso/README.md#preview-the-storage-planner) opens on two samples. The destination, summary, guides, progress and boot report use the same window sizing. At 1024 × 768 the requested client area is 921 × 691. F11 and the button toggled full screen in the PySide6 preview and preserved the language choice. In the dedicated kiosk the full-screen control is hidden.
+
+| Page | English | فارسی |
+| --- | --- | --- |
+| Language | [1280 × 800](images/planner-welcome-en.webp) | [۱۲۸۰ × ۸۰۰](images/planner-welcome-fa.webp) |
+| Disk choice | [1280 × 800](images/planner-disk-en.webp) | [۱۲۸۰ × ۸۰۰](images/planner-disk-fa.webp) · [۶۴۰ × ۴۸۰](images/planner-small-fa.webp) |
+| Keyboard | [1280 × 800](images/planner-keyboard-en.webp) | [۱۲۸۰ × ۸۰۰](images/planner-keyboard-fa.webp) |
+| Layout | [1024 × 768](images/planner-layout-en.webp) · [1920 × 1080](images/planner-large-en.webp) | [۱۰۲۴ × ۷۶۸](images/planner-layout-fa.webp) |
+| Host review | [Destination](images/review-disk-en.webp) | [بازبینی نصب](images/review-summary-fa.webp) |
+
+These are sample screens from PySide6 6.9.3. All four pages fit without scrolling in both languages at 640 × 480, 921 × 691, 1024 × 768, 1280 × 800 and 1920 × 1080. We checked the content height on all 40 frames and compared the ten published images with the original pixels. [QML tests](../tests/tst_installplan.qml) used the longer VM instructions, also checked 1152 × 720 and exercised scrolling and cancellation at 380 × 370. At 921 × 691 the Persian handoff had overflowed. Shortening the partition descriptions brought the entire note into view.
+
+To regenerate the ten planner pictures and the two 1280 × 800 host review pictures, run `.venv/bin/python -IB tools/screenshots.py --installer` in the checkout. It uses the [two sample windows](../tools/screenshots.py) and replaces those images in `docs/images/`. A second rendering of the planner matched eight originals exactly. One pixel on the English layout and 55 on the compact Persian banner differed by one color level.
+
+The [extended quick check](../iso/README.md#quick-installer-checks) passed both menus, 158 Python tests, 8 review, 21 planner and 18 progress/report QML checks, 12 PySide6 window cases and complete text replay in **38.1 seconds**. The sample planner produced exactly the expected JSON and cancellation produced none. The [Fedora kiosk check](../iso/README.md#preview-in-the-fedora-installer-runtime) passed twice on its private monitor. The background and colord warnings did not prevent the run.
+
+**VM viewer.** On a private 1600 × 1000 X display, QEMU’s GTK viewer measured 640 × 505 with the original defaults and 1280 × 825 with `zoom-to-fit=off`. Both include a 25-pixel menu. We repeated with VirGL off and on. All four firmware screenshots measured 1280 × 800, so a firmware screenshot alone cannot show what the user sees. Each test exercised the keyboard menu and both guides, powered off and preserved both disks and ten zero counters. `--display gtk` now selects native size with media attached. Use `--display gtk-fit` to scale the viewer. [Why the size changed](installation-plan.md#5g38-give-the-installer-more-room)
+
+### Installer image with language selection
+
+Using the same two locally signed 0.6.0-dev.3 RPMs, the two optional planner images were byte-identical at **1,769,820,160 bytes**, SHA-256 `19ab5fc0d20f9ea2ce742dc10bfb5d736d59812060cf2ceda8aaf40dae25abbb`. Both sets of reports matched. The inventory SHA-256 stayed `da5047afb899502ad034f75f193d66563137f79c36889de2c826c309e23f6896`. These are local VM images with disposable keys.
+
+Readback covered 573 non-overlapping files, ten pinned Fedora inputs, the two GRUB configurations, 25 EFI copies, 31 planner files (92,928 bytes), 535 checksums per Kickstart and 492 Fedora plus two Korsi RPMs. The EFI image started at LBA 855812. `sgdisk -v` reported no problems and a partition-three alignment caution. Fedora 45 parsed both extracted Kickstarts, including the tty1, DNF timer and SSH policies. Each disconnected verification script accepted all 494 packages. Each stopped at `planner/iso/InstallWelcome.qml` after altering a disposable copy, before checking any RPM signatures.
+
+The planner now takes 67 regular files (70,572,881 bytes) from the same twelve RPMs. The four additional Lucide icons total 1,985 bytes. All 14 asset digests matched the checkout. No package was added.
 
 ### Compact disk review
 

@@ -5,17 +5,18 @@ Flickable {
     id: root
     default property alias elements: column.data
     property int inset: 24
+    property int topInset: inset
     property int bottomInset: inset
     property alias spacing: column.spacing
     property alias body: column
     clip: true
     contentWidth: width
-    contentHeight: column.implicitHeight + inset + bottomInset
+    contentHeight: column.implicitHeight + topInset + bottomInset
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick
     Column {
         id: column
-        x: root.inset; y: root.inset
+        x: root.inset; y: root.topInset
         width: root.width - root.inset * 2
         spacing: 16
     }

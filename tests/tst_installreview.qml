@@ -68,6 +68,7 @@ Item {
             view.preview = false
             review()
             keyClick(Qt.Key_Tab); verify(part("language").activeFocus)
+            keyClick(Qt.Key_Tab); verify(findChild(view, "install-fullscreen").activeFocus)
             keyClick(Qt.Key_Tab); verify(part("acknowledge").activeFocus)
             keyClick(Qt.Key_Space); verify(part("next").enabled)
             compare(requests.count, 0)
@@ -76,6 +77,30 @@ Item {
             view.outcome = "recorded"
             verify(part("instructions").text.includes("zero writes"))
             part("next").click(); compare(closed.count, 1); compare(requests.count, 1)
+        }
+        function test_resize_preserves_the_review_and_mirrors_both_disks() {
+            host.width = 1280; host.height = 800
+            const pane = part("content")
+            const art = findChild(view, "install-art")
+            for (const fa of [false, true]) {
+                view.fa = fa
+                waitForPolish(pane.body)
+                verify(pane.contentHeight <= pane.height && !view.chosen)
+                verify(fa ? art.x >= pane.x + pane.width : art.x + art.width <= pane.x)
+                verify(part("target").width > 700 && part("preserved").visible)
+            }
+            review()
+            part("acknowledge").click()
+            for (const [w, h] of [[380, 370], [1024, 768], [1920, 1080], [1280, 800]]) {
+                host.width = w; host.height = h
+                view.fa = !view.fa
+                waitForPolish(pane.body)
+                verify(view.reviewing && view.acknowledged && part("summary").visible)
+                if (w >= 960) verify(pane.contentHeight <= pane.height, `${w}: ${pane.contentHeight} in ${pane.height}`)
+            }
+            keyClick(Qt.Key_Escape)
+            verify(!view.acknowledged && part("target").activeFocus)
+            compare(requests.count, 0)
         }
         function test_failed_check_and_cancellation_never_approve() {
             view.preview = false

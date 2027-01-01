@@ -3,28 +3,23 @@ import QtQuick
 import "../forma" as F
 
 // A snapshot of vm_test.boot_report(). No raw serial log or guest connection.
-Window {
+InstallerWindow {
     id: root
     required property var report
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
     readonly property bool compact: width < 560 || height < 500
-    readonly property int pad: compact ? 16 : 26
     readonly property bool failures: report.device_timeouts > 0 || report.dependency_failures > 0
                                      || report.failed_units > 0 || report.audit_start_failures > 0
     function tr(en: string, persian: string): string { return fa ? persian : en }
     function count(n: int): string { return n.toLocaleString(Qt.locale(fa ? "fa_IR" : "en_US"), "f", 0) }
     title: tr("Korsi · Boot report", "کرسی · گزارش راه‌اندازی")
-    color: F.Style.bg
-    minimumWidth: 380; minimumHeight: 350
-    width: Math.max(minimumWidth, Math.min(680, Screen.width - 48))
-    height: Math.max(minimumHeight, Math.min(680, Screen.height - 80))
-    visible: true
     Shortcut { sequence: "Esc"; onActivated: root.close() }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
     onFaChanged: pane.contentY = 0
 
     component Copy: F.Label {
+        size: mast.wide ? 16 : 14
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.1; color: F.Style.muted
         Accessible.role: Accessible.StaticText; Accessible.name: text; Accessible.ignored: !visible
@@ -42,16 +37,16 @@ Window {
         LayoutMirroring.enabled: root.fa
         LayoutMirroring.childrenInherit: true
         InstallBanner {
-            id: banner
-            width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
+            id: mast
+            fa: root.fa; compact: root.compact
             subtitle: root.tr("Boot report  ·  Test VM", "گزارش راه‌اندازی  ·  ماشین مجازی")
             onSwitchLanguage: root.fa = !root.fa
         }
-        F.ScrollPane {
+        InstallPane {
             id: pane
             objectName: "boot-content"
-            anchors { left: parent.left; right: parent.right; top: banner.bottom; bottom: footer.top }
-            inset: root.pad; bottomInset: 12; spacing: root.compact ? 10 : 12
+            banner: mast; footer: actions
+            spacing: root.compact ? 10 : mast.wide ? 18 : 12
             InstallStage {
                 objectName: "boot-heading"
                 compact: root.compact; warning: root.report.kernel_panic || root.report.emergency || root.failures
@@ -122,21 +117,21 @@ Window {
                               "این خلاصه تا نخستین درخواست ورود در کنسول سریال را پوشش می‌دهد. یک مشکل ممکن است چند پیام ایجاد کند. گاهی کنسول همهٔ پیام‌ها را نشان نمی‌دهد.")
             }
         }
-        Rectangle {
-            id: footer
-            anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
-            height: root.compact ? 68 : 76; color: F.Style.panel
-            Rectangle { width: parent.width; height: 1; color: F.Style.divider }
+        InstallFooter {
+            id: actions
+            banner: mast
+            height: Math.max(68, implicitHeight)
             Copy {
                 objectName: "boot-hint"
-                anchors { left: parent.left; leftMargin: root.pad; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                size: 13
+                anchors { left: parent.left; leftMargin: actions.edge; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                size: mast.wide ? 15 : 13
                 text: root.tr("Page Up / Down to scroll. Reopen to update.", "با \u2066Page Up / Down\u2069 پیمایش کنید. برای به‌روزرسانی دوباره باز کنید.")
             }
             F.Action {
                 id: dismiss
                 objectName: "boot-close"
-                anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+                anchors { right: parent.right; rightMargin: actions.edge; verticalCenter: parent.verticalCenter }
+                height: actions.buttonHeight; fontSize: actions.buttonFont; corners: 10
                 focus: true; text: root.tr("Close", "بستن")
                 onClicked: root.close()
             }

@@ -1,4 +1,5 @@
-"""Optional Qt host for the VM review, progress monitor, offline guides and boot report."""
+"""Optional Qt host for the sample planner, VM review, progress, offline guides and boot report."""
+import json
 import os
 from pathlib import Path
 import stat
@@ -22,6 +23,14 @@ def open_window(scene, properties):
         raise RuntimeError(f'Could not open {scene}')
     window: QQuickWindow = engine.rootObjects()[0]
     return app, engine, window
+
+
+def planner_preview():
+    from guest import draft
+
+    app, engine, window = open_window('PlannerPreview.qml', {})
+    window.printSample.connect(lambda: print(json.dumps(draft(True), sort_keys=True), flush=True))
+    return app.exec() == 0
 
 
 def show(account, record):
@@ -126,12 +135,12 @@ def show_boot(path):
 
 if __name__ == '__main__':
     boot = len(sys.argv) == 3 and sys.argv[1] == '--boot-report'
-    if os.geteuid() == 0 or (not boot and sys.argv[1:] not in ([], ['--first-login'], ['--install-guide'])):
-        sys.exit('Run python3 -IB iso/review.py [--first-login | --install-guide | --boot-report LOG] as a regular user.')
+    if os.geteuid() == 0 or (not boot and sys.argv[1:] not in ([], ['--planner'], ['--first-login'], ['--install-guide'])):
+        sys.exit('Run python3 -IB iso/review.py [--planner | --first-login | --install-guide | --boot-report LOG] as a regular user.')
     try:
-        if boot:
+        if boot or sys.argv[1:] == ['--planner']:
             sys.path.insert(0, str(Path(__file__).resolve().parent))  # Isolated Python omits the script directory.
-            ok = show_boot(Path(sys.argv[2]))
+            ok = show_boot(Path(sys.argv[2])) if boot else planner_preview()
         else:
             ok = offline_guide(installation=sys.argv[1] == '--install-guide') if sys.argv[1:] else show('aurora', None)
         sys.exit(0 if ok else 1)

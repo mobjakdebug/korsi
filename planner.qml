@@ -8,8 +8,9 @@ ShellRoot {
     FloatingWindow {
         title: plan.fa ? "کرسی · طرح دیسک" : "Korsi · Disk planner"
         minimumSize: Qt.size(380, 370)
-        implicitWidth: Math.min(780, screen.width - 48)
-        implicitHeight: Math.min(640, screen.height - 48)
+        implicitWidth: Math.max(380, Math.floor(screen.width * 0.9))
+        implicitHeight: Math.max(370, Math.min(screen.height - 64, Math.floor(screen.height * 0.9)))
+        fullscreen: plan.consoleSession
         color: F.Style.bg; visible: true
         onClosed: Qt.quit()
         InstallPlan {

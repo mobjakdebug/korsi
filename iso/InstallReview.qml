@@ -16,7 +16,6 @@ HostShortcuts {
     readonly property bool done: sampleDone || !!outcome
     readonly property bool failed: outcome === "failed"
     readonly property bool compact: width < 560 || height < 480
-    readonly property int pad: compact ? 16 : 30
     signal recordRequested()
     signal dismiss()
     LayoutMirroring.enabled: fa
@@ -52,7 +51,7 @@ HostShortcuts {
 
     component Copy: F.Label {
         width: parent.width
-        size: 14; color: F.Style.muted
+        size: mast.roomy ? 17 : mast.wide ? 16 : 14; color: F.Style.muted
         wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft
         lineHeight: 1.14
@@ -67,7 +66,7 @@ HostShortcuts {
             id: title
             anchors { left: parent.left; top: parent.top; topMargin: 10 }
             width: root.width < 530 ? parent.width : 170
-            text: parent.caption; size: 13
+            text: parent.caption; size: mast.wide ? 15 : 13
         }
         Copy {
             id: content
@@ -79,18 +78,19 @@ HostShortcuts {
 
     Rectangle { anchors.fill: parent; color: F.Style.bg }
     InstallBanner {
-        id: banner
-        width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
+        id: mast
+        fa: root.fa; compact: root.compact
+        steps: [root.tr("Destination", "مقصد نصب"), root.tr("Review", "بازبینی"), root.tr("Result", "نتیجه")]
+        step: root.done ? 2 : root.reviewing ? 1 : 0
         subtitle: root.preview ? root.tr("Preview  ·  Sample disks", "پیش‌نمایش  ·  دیسک‌های نمونه")
                                : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
         onSwitchLanguage: root.fa = !root.fa
     }
 
-    F.ScrollPane {
+    InstallPane {
         id: pane
         objectName: "review-content"
-        anchors { top: banner.bottom; left: parent.left; right: parent.right; bottom: footer.top }
-        inset: root.pad; bottomInset: 12; spacing: root.compact ? 12 : 16
+        banner: mast; footer: actions
         // Focus can arrive before the first layout pass or a language change.
         // Reveal the control again once the column has its final geometry.
         function revealFocus() {
@@ -107,7 +107,8 @@ HostShortcuts {
             Copy {
                 objectName: "review-heading"
                 Accessible.role: Accessible.Heading
-                color: F.Style.text; size: root.compact ? 22 : 27; weight: Font.DemiBold
+                color: F.Style.text; size: root.compact ? 22 : mast.roomy ? 37 : mast.wide ? 31 : 27; weight: Font.DemiBold
+                font.letterSpacing: root.fa ? 0 : -size * 0.025
                 text: root.failed ? root.tr("Stop before installing", "نصب را شروع نکنید")
                     : root.sampleDone ? root.tr("Preview complete", "پایان پیش‌نمایش")
                     : root.done ? root.tr("Checks recorded", "بررسی‌ها ثبت شدند")
@@ -133,20 +134,23 @@ HostShortcuts {
         }
         InstallDisks {
             id: disks
-            visible: !root.reviewing; width: parent.width; spacing: pane.spacing; fa: root.fa
+            visible: !root.reviewing && !root.done; width: parent.width; spacing: mast.wide ? 14 : pane.spacing
+            fa: root.fa; wide: mast.wide; compact: root.compact
         }
         Copy {
-            visible: !root.reviewing
+            visible: !root.reviewing && !root.done
             text: root.tr("Read each disk row. Anaconda can preselect both disks even when Select all is clear.",
                           "در آناکوندا هر دو ردیف را بررسی کنید. حتی وقتی گزینهٔ «Select all» علامت ندارد، ممکن است هر دو دیسک انتخاب شده باشند.")
-            size: 13
+            size: mast.wide ? 16 : 13
         }
         Rectangle {
-            width: parent.width; height: summary.height + 12; visible: root.reviewing && !root.done
-            radius: 12; color: F.Style.panel; border.color: F.Style.border
+            objectName: "review-summary"
+            width: parent.width; height: summary.height + (mast.wide ? 24 : 12); visible: root.reviewing && !root.done
+            radius: 14; color: F.Style.panel; border.color: F.Style.border
             Column {
                 id: summary
-                anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; right: parent.right; margins: mast.wide ? 24 : 16; verticalCenter: parent.verticalCenter }
+                spacing: mast.roomy ? 5 : 0
                 Detail { caption: root.tr("Destination", "مقصد"); value: root.tr("/dev/vda  ·  20 GiB", "\u2066/dev/vda\u2069  ·  ۲۰ گیبی‌بایت") }
                 Detail { caption: root.tr("Partitioning", "پارتیشن‌بندی"); value: root.tr("Use Free Space  ·  Btrfs", "استفاده از فضای آزاد  ·  Btrfs") }
                 Detail { caption: root.tr("Keep unchanged", "بدون تغییر"); value: root.tr("/dev/vdb  ·  512 MiB", "\u2066/dev/vdb\u2069  ·  ۵۱۲ مِبی‌بایت") }
@@ -174,16 +178,15 @@ HostShortcuts {
             }
         }
     }
-    Rectangle {
-        id: footer
-        anchors.bottom: parent.bottom; width: parent.width; height: root.compact ? 62 : 76
-        color: F.Style.panel
-        Rectangle { width: parent.width; height: 1; color: F.Style.divider }
+    InstallFooter {
+        id: actions
+        banner: mast
         F.Action {
             id: cancel
             objectName: "review-cancel"
             visible: !root.done; flat: true; text: root.tr("Cancel", "لغو")
-            anchors { left: parent.left; leftMargin: root.pad - 10; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: actions.edge - 10; verticalCenter: parent.verticalCenter }
+            fontSize: actions.buttonFont; height: actions.buttonHeight
             onClicked: root.dismiss()
         }
         F.Action {
@@ -192,16 +195,19 @@ HostShortcuts {
             visible: root.reviewing && !root.done
             anchors { right: proceed.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
             text: root.tr("Back", "بازگشت"); onClicked: root.back()
+            fontSize: actions.buttonFont; height: actions.buttonHeight; corners: 10
         }
         F.Action {
             id: proceed
             objectName: "review-next"
-            anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+            anchors { right: parent.right; rightMargin: actions.edge; verticalCenter: parent.verticalCenter }
             text: root.done ? root.tr("Close", "بستن") : !root.reviewing ? root.tr("Review", "بازبینی")
                 : root.preview ? root.tr("Finish preview", "پایان پیش‌نمایش") : root.tr("Check and record", "بررسی و ثبت")
             symbol: root.done || root.reviewing ? "" : root.fa ? "arrow-left" : "arrow-right"
             enabled: root.done || (root.chosen && (!root.reviewing || root.acknowledged))
-            primary: enabled; opacity: 1; ink: enabled ? F.Style.accentInk : F.Style.muted; height: 38
+            primary: enabled; opacity: 1; ink: enabled ? F.Style.accentInk : F.Style.muted
+            fontSize: actions.buttonFont; height: actions.buttonHeight; corners: 10
+            width: implicitWidth + (mast.wide ? 20 : 0)
             onClicked: root.next()
         }
     }

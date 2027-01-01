@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture the Qt preview or convert screenshots from the disposable Niri test."""
+"""Capture the Qt previews or convert screenshots from the disposable Niri test."""
 import argparse
 import os
 from pathlib import Path
@@ -8,8 +8,8 @@ os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 os.environ['QT_QUICK_BACKEND'] = 'software'
 os.environ['QT_SCALE_FACTOR'] = '1'
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -26,11 +26,11 @@ def items(item: QQuickItem):
 
 
 class Preview:
-    def __init__(self):
+    def __init__(self, scene='Preview.qml'):
         self.engine = QQmlApplicationEngine()
         self.errors = []
         self.engine.warnings.connect(self.errors.extend)
-        self.engine.load(str(ROOT / 'Preview.qml'))
+        self.engine.load(str(ROOT / scene))
         self.window: QQuickWindow = self.engine.rootObjects()[0]
         self.window.resize(1440, 900)
         self.window.requestActivate()
@@ -66,15 +66,66 @@ class Preview:
         if self.find('use-copy-0').property('text') != label:
             raise RuntimeError(f'Failed to create {label}')
 
-    def save(self, name):
+    def save(self, name, *, lossless=False):
         QTest.mouseMove(self.window, QPoint(2, 2))
         QTest.qWait(650)
         if self.errors:
             raise RuntimeError('\n'.join(error.toString() for error in self.errors))
         path = IMAGES / (name + '.webp')
-        if not self.window.grabWindow().save(str(path), 'WEBP', 96):
+        if not self.window.grabWindow().save(str(path), 'WEBP', 100 if lossless else 96):
             raise RuntimeError(f'Could not save {path}')
         print(path.relative_to(ROOT))
+
+
+def installer():
+    # Use only the two sample windows. No guest, serial transcript or account input.
+    view = Preview('iso/PlannerPreview.qml')
+    window = view.window
+
+    def capture(name, width=1280, height=800):
+        window.resize(width, height)
+        view.save('planner-' + name, lossless=True)
+        pane = view.find('plan-content')
+        if pane.property('contentHeight') > pane.height():
+            raise RuntimeError(f'{name} no longer fits at {width} × {height}')
+
+    for lang, choice, example in [('en', 'plan-english', 'Aa1!'), ('fa', 'plan-persian', 'سلام')]:
+        view.find(choice).click()
+        capture('welcome-' + lang)
+        view.find('plan-next').click()
+        if view.find('review-target').property('checked'):
+            raise RuntimeError('Unexpected preselected disk')
+        capture('disk-' + lang)
+        if lang == 'fa':
+            capture('small-fa', 640, 480)
+        QTest.keyClick(window, Qt.Key_K, Qt.ControlModifier)
+        for letter in example:
+            QGuiApplication.sendEvent(window, QKeyEvent(QEvent.KeyPress, ord(letter), Qt.NoModifier, letter))
+        if not view.find('keyboard-exercise').property('complete'):
+            raise RuntimeError(f'Keyboard example failed: {lang}')
+        capture('keyboard-' + lang)
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.keyClick(window, Qt.Key_Space)
+        view.find('plan-next').click()
+        view.find('plan-layout')
+        capture('layout-' + lang, 1024, 768)
+        if lang == 'en':
+            capture('large-en', 1920, 1080)
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.keyClick(window, Qt.Key_Escape)
+    window.close()
+
+    review = Preview('iso/Review.qml')
+    review.window.resize(1280, 800)
+    if review.window.title() != 'Korsi · Installation review':
+        review.find('review-language').click()
+    review.find('review-target').click()
+    review.save('review-disk-en', lossless=True)
+    review.find('review-next').click()
+    review.find('review-language').click()
+    review.find('review-summary')
+    review.save('review-summary-fa', lossless=True)
+    review.window.close()
 
 
 def convert_session(directory, clipboard=False):
@@ -105,9 +156,12 @@ def main():
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument('--session', type=Path, metavar='DIR', help='Convert PNGs from tools/session-check.sh --capture DIR')
     sources.add_argument('--clipboard', type=Path, metavar='DIR', help='Convert the separate --clipboard captures')
+    sources.add_argument('--installer', action='store_true', help='Capture the sample disk planner and review in both languages')
     options = parser.parse_args()
     app = QGuiApplication(['korsi', 'customize'])
     IMAGES.mkdir(parents=True, exist_ok=True)
+    if options.installer:
+        return installer()
     if options.session:
         return convert_session(options.session)
     if options.clipboard:

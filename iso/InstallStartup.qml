@@ -41,6 +41,7 @@ Column {
     }
 
     component Copy: F.Label {
+        size: root.width >= 560 ? 16 : 14
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.14; color: F.Style.muted
         Accessible.role: Accessible.StaticText; Accessible.name: text

@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Controls
 import "../forma" as F
 
-Window {
+InstallerWindow {
     id: root
     required property var progress
     property bool fa: Qt.locale().name.split("_")[0] === "fa"
@@ -17,7 +17,6 @@ Window {
     onAtSummaryChanged: stepsOpen = false
     onShowStepsChanged: pane.contentY = 0
     readonly property bool compact: width < 560 || height < 480
-    readonly property int pad: compact ? 16 : 30
     readonly property bool warning: phase === "unavailable" || phase === "attention" || (startup && progress.task === "stopped")
     readonly property bool packages: !startup && phase === "installing" && progress.total > 0
     function tr(en: string, persian: string): string { return fa ? persian : en }
@@ -26,16 +25,12 @@ Window {
         : startup ? tr("Korsi · Installer startup", "کرسی · راه‌اندازی نصب‌کننده")
         : standaloneGuide ? tr("Korsi · First login", "کرسی · نخستین ورود")
                           : tr("Korsi · Installation progress", "کرسی · روند نصب")
-    color: F.Style.bg
-    minimumWidth: 380; minimumHeight: 350
-    width: Math.max(minimumWidth, Math.min(720, Screen.width - 48))
-    height: Math.max(minimumHeight, Math.min(phase === "steps" ? 840 : standaloneGuide ? 760 : 520, Screen.height - 80))
-    visible: true
     Shortcut { sequence: "Esc"; onActivated: { if (root.stepsOpen) root.stepsOpen = false; else root.close() } }
     Shortcut { sequence: "PgDown"; onActivated: pane.pageScroll(1) }
     Shortcut { sequence: "PgUp"; onActivated: pane.pageScroll(-1) }
 
     component Copy: F.Label {
+        size: mast.wide ? 17 : 14
         width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
         horizontalAlignment: Text.AlignLeft; lineHeight: 1.14; color: F.Style.muted
     }
@@ -48,19 +43,19 @@ Window {
         LayoutMirroring.enabled: root.fa
         LayoutMirroring.childrenInherit: true
         InstallBanner {
-            id: banner
-            width: parent.width; fa: root.fa; compact: root.compact; pad: root.pad
+            id: mast
+            fa: root.fa; compact: root.compact
             subtitle: root.stepsOpen ? root.tr("Test VM  ·  Page Up / Down", "ماشین مجازی  ·  \u2066Page Up / Down\u2069")
                 : root.showSteps ? root.tr("Full install guide  ·  Test VM", "راهنمای نصب کامل  ·  ماشین مجازی")
                 : root.showGuide ? root.tr("First login  ·  Test VM", "نخستین ورود  ·  ماشین مجازی آزمایشی")
                                      : root.tr("Offline installer  ·  Test VM", "نصب آفلاین  ·  ماشین مجازی آزمایشی")
             onSwitchLanguage: root.fa = !root.fa
         }
-        F.ScrollPane {
+        InstallPane {
             id: pane
             objectName: "progress-content"
-            anchors { left: parent.left; right: parent.right; top: banner.bottom; bottom: footer.top }
-            inset: root.pad; bottomInset: 12; spacing: root.compact || root.showGuide ? 12 : 18
+            banner: mast; footer: actions
+            spacing: root.compact || root.showGuide ? 12 : mast.roomy ? 24 : 18
             Loader {
                 objectName: "progress-startup"
                 width: parent.width; active: root.startup && !root.showSteps; visible: active
@@ -121,13 +116,13 @@ Window {
                     Copy {
                         id: count
                         objectName: "progress-count"
-                        color: F.Style.text; size: 17; weight: Font.DemiBold
+                        color: F.Style.text; size: mast.wide ? 22 : 17; weight: Font.DemiBold
                         text: root.packages ? root.tr("Package %1 of %2", "بستهٔ %1 از %2").arg(root.number(root.progress.current)).arg(root.number(root.progress.total)) : ""
                     }
                     Controls.ProgressBar {
                         id: bar
                         objectName: "progress-bar"
-                        width: parent.width; height: 8
+                        width: parent.width; height: mast.wide ? 12 : 8
                         from: 0; to: root.progress.total || 1; value: root.progress.current || 0
                         Accessible.name: count.text
                         Accessible.ignored: !visible
@@ -142,7 +137,7 @@ Window {
                     Copy {
                         objectName: "progress-package"
                         text: root.packages ? "\u2066" + root.progress.package + "\u2069" : ""
-                        font.family: F.Style.mono; size: 13; wrapMode: Text.WrapAnywhere
+                        font.family: F.Style.mono; size: mast.wide ? 16 : 13; wrapMode: Text.WrapAnywhere
                     }
                 }
             }
@@ -150,7 +145,7 @@ Window {
                 objectName: "progress-configuring"
                 visible: !root.startup && root.phase === "configuring" && !!root.progress.package
                 text: visible ? "\u2066" + root.progress.package + "\u2069" : ""
-                color: F.Style.text; font.family: F.Style.mono; size: 14; wrapMode: Text.WrapAnywhere
+                color: F.Style.text; font.family: F.Style.mono; size: mast.wide ? 17 : 14; wrapMode: Text.WrapAnywhere
             }
             Copy {
                 id: note
@@ -186,15 +181,15 @@ Window {
                 sourceComponent: FirstLogin { fa: root.fa }
             }
         }
-        Rectangle {
-            id: footer
-            width: parent.width; height: root.compact ? 68 : 76
-            anchors.bottom: parent.bottom; color: F.Style.panel
-            Rectangle { width: parent.width; height: 1; color: F.Style.divider }
+        InstallFooter {
+            id: actions
+            banner: mast
+            height: Math.max(68, implicitHeight)
             F.Action {
                 objectName: "progress-toggle-steps"
                 visible: root.atSummary
-                anchors { left: parent.left; leftMargin: root.pad; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; leftMargin: actions.edge; verticalCenter: parent.verticalCenter }
+                height: actions.buttonHeight; fontSize: actions.buttonFont; corners: 10
                 text: root.showSteps ? root.tr("Back to summary", "بازگشت به خلاصه") : root.tr("Full install guide", "راهنمای نصب کامل")
                 hint: "Ctrl+G"
                 Accessible.description: hint
@@ -202,8 +197,8 @@ Window {
             }
             Copy {
                 visible: !root.atSummary
-                anchors { left: parent.left; leftMargin: root.pad; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                size: 13
+                anchors { left: parent.left; leftMargin: actions.edge; right: dismiss.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                size: mast.wide ? 15 : 13
                 Accessible.role: Accessible.StaticText; Accessible.name: text; Accessible.ignored: !visible
                 text: root.startup ? root.tr("Last recorded step. Closing this window leaves the VM alone.",
                                             "آخرین مرحلهٔ ثبت‌شده. بستن پنجره اثری بر ماشین مجازی ندارد.")
@@ -214,7 +209,8 @@ Window {
             F.Action {
                 id: dismiss
                 objectName: "progress-close"
-                anchors { right: parent.right; rightMargin: root.pad; verticalCenter: parent.verticalCenter }
+                anchors { right: parent.right; rightMargin: actions.edge; verticalCenter: parent.verticalCenter }
+                height: actions.buttonHeight; fontSize: actions.buttonFont; corners: 10
                 focus: true; text: root.tr("Close", "بستن")
                 onClicked: root.close()
             }

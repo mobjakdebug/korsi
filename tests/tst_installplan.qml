@@ -27,13 +27,17 @@ Item {
             F.Style.reduceMotion = true
             host.width = 780; host.height = 640
             view = createTemporaryObject(panel, host)
-            tryVerify(() => part("review-target").activeFocus)
+            tryVerify(() => part("plan-next").activeFocus)
+            verify(view.welcome && !part("review-target").visible && !part("review-target").checked)
+            keyClick(Qt.Key_Space)
+            verify(view.picking && part("review-target").activeFocus)
             printed.clear(); closed.clear()
         }
         function cleanup() { view = null }
         function openLayout() {
             keyClick(Qt.Key_Space)
             keyClick(Qt.Key_Tab); verify(part("plan-cancel").activeFocus)
+            keyClick(Qt.Key_Tab); verify(part("plan-back").activeFocus)
             keyClick(Qt.Key_Tab); verify(part("plan-next").activeFocus)
             keyClick(Qt.Key_Space)
             verify(part("plan-back").activeFocus && part("plan-layout").visible)
@@ -49,7 +53,25 @@ Item {
             view.sample = false
             verify(part("plan-note").text.includes("may still contain data"))
             verify(!part("review-target").checked)
+            keyClick(Qt.Key_Escape); verify(view.welcome); compare(closed.count, 0)
             keyClick(Qt.Key_Escape); compare(closed.count, 1); compare(printed.count, 0)
+        }
+        function test_language_choice_and_back_to_welcome_reset_the_destination() {
+            keyClick(Qt.Key_Space); verify(part("review-target").checked)
+            part("plan-back").click()
+            verify(view.welcome && !part("review-target").checked && part("plan-next").activeFocus)
+            verify(part("welcome-safety").text.includes("sample disks"))
+            keyClick(Qt.Key_K, Qt.ControlModifier)
+            verify(view.welcome && !view.testingKeys)
+            part("plan-persian").click()
+            verify(view.fa && part("plan-persian").checked && !part("plan-english").checked)
+            verify(part("welcome-heading").text.includes("کرسی"))
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            verify(!view.fa && part("plan-english").checked)
+            part("plan-next").click()
+            verify(view.picking && part("review-target").activeFocus && !part("plan-next").enabled)
+            part("plan-back").click(); part("plan-cancel").click()
+            compare(closed.count, 1); compare(printed.count, 0)
         }
         function test_return_deselect_and_cancel() {
             openLayout()
@@ -132,13 +154,26 @@ Item {
             keyClick(Qt.Key_Tab); verify(next.activeFocus)
             keyClick(Qt.Key_Space); compare(printed.count, 1); compare(closed.count, 0)
         }
-        function test_console_at_640_by_480_data() {
-            return [{tag: "English", fa: false}, {tag: "Persian", fa: true}]
+        function test_console_sizes_data() {
+            const cases = []
+            for (const [w, h] of [[640, 480], [921, 691], [1024, 768], [1152, 720], [1280, 800], [1920, 1080]]) {
+                for (const fa of [false, true]) cases.push({tag: `${w}x${h}-${fa ? 'fa' : 'en'}`, w, h, fa})
+            }
+            return cases
         }
-        function test_console_at_640_by_480(data) {
-            host.width = 640; host.height = 480
+        function test_console_sizes(data) {
+            host.width = data.w; host.height = data.h
             view.sample = false; view.consoleSession = true; view.fa = data.fa
             const pane = part("plan-content")
+            const banner = part("install-banner")
+            compare(banner.wide, data.w >= 900)
+            verify(!part("install-fullscreen").visible)
+            function checkText(item) {
+                if (!item.visible) return
+                if (item instanceof Text)
+                    verify(!item.truncated && item.paintedWidth <= item.width + 1, item.text + " exceeds " + item.width)
+                for (const child of item.children) checkText(child)
+            }
             function fullyVisible(name) {
                 const item = part(name)
                 const top = item.mapToItem(pane, 0, 0).y
@@ -147,11 +182,20 @@ Item {
             }
             function page(items) {
                 waitForPolish(pane.body)
+                checkText(view)
                 compare(pane.contentY, 0)
-                for (const name of ["plan-heading", "plan-note", ...items, "plan-safety"])
+                for (const name of view.welcome ? ["plan-welcome"] : ["plan-heading", "plan-note", ...items, "plan-safety"])
                     fullyVisible(name)
                 verify(pane.contentHeight <= pane.height, "Scroll range: " + (pane.contentHeight - pane.height))
+                if (banner.wide) {
+                    const art = part("install-art")
+                    verify(art.width >= host.width * 0.31 && art.height === data.h)
+                    verify(view.fa ? art.x >= pane.x + pane.width : art.x + art.width <= pane.x)
+                }
             }
+            view.back()
+            page([])
+            keyClick(Qt.Key_Space)
             const disks = ["review-target", "review-preserved"]
             page(disks)
             verify(!part("review-target").checked && !part("plan-next").enabled)

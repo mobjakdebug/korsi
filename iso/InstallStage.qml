@@ -12,7 +12,7 @@ F.Label {
     readonly property string message: instructions ? text + " " + instructions : text
     width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone
     horizontalAlignment: Text.AlignLeft; lineHeight: 1.14
-    size: compact ? 22 : 27; weight: Font.DemiBold
+    size: compact ? 22 : width >= 720 ? 36 : width >= 560 ? 30 : 27; weight: Font.DemiBold
     color: warning ? F.Style.danger : F.Style.text
     Accessible.role: Accessible.Heading
     Accessible.name: text

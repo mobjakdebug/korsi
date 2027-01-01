@@ -154,6 +154,9 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('planner/planner.qml', staged)
         self.assertIn('planner/iso/InstallDisks.qml', staged)
         self.assertIn('planner/iso/InstallKeyboard.qml', staged)
+        for part in ('InstallPane', 'InstallFooter', 'InstallWelcome', 'HostShortcuts'):
+            self.assertIn(f'planner/iso/{part}.qml', staged)
+        self.assertNotIn('planner/iso/PlannerPreview.qml', staged)
         self.assertFalse(any('KioskPlan' in name for name in staged))
         self.assertNotIn('KioskPlan', (self.work / 'planner/planner.qml').read_text())
         self.assertTrue(all(name.startswith('planner/') and not name.endswith(('.so', '.rpm')) for name in staged))
@@ -2863,6 +2866,15 @@ systemctl() {
                 path.write_bytes(too_long)
                 with self.assertRaisesRegex(ValueError, '1 MiB'):
                     review.show_boot(path)
+
+    def test_gtk_install_native_size_and_small_display_escape_hatch(self):
+        firmware = self.work / 'code.fd', self.work / 'vars.fd'
+        with patch.object(installer, 'locate_firmware', return_value=firmware):
+            for display, expected in [('gtk', 'gtk,zoom-to-fit=off'), ('gtk-fit', 'gtk,zoom-to-fit=on'),
+                                      ('sdl', 'sdl')]:
+                for gl in (False, True):
+                    args = installer.qemu_command(self.work / 'lab.iso', 2304, 'menu.log', display, virgl=gl)
+                    self.assertEqual(args[args.index('-display') + 1], expected + (',gl=on' if gl else ''))
 
     def test_qemu_is_offline_and_boot_has_no_iso(self):
         firmware = self.work / 'code.fd', self.work / 'vars.fd'
